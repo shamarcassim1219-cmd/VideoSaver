@@ -8,10 +8,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:videosaver/core/account_circle.dart';
+import 'package:videosaver/core/chat_keep.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
 import 'package:videosaver/core/look.dart';
+import 'package:videosaver/core/wake.dart';
+import 'package:videosaver/screens/steady_page.dart';
+import 'package:videosaver/screens/chat_cards.dart' show StickerBubble;
 import 'package:videosaver/core/nav.dart';
 import 'package:videosaver/screens/chats_tab.dart';
 import 'package:videosaver/screens/cmd_page.dart';
@@ -22,6 +27,8 @@ import 'package:videosaver/core/packages.dart';
 import 'package:videosaver/screens/splash_screen.dart';
 import 'package:videosaver/core/plan_badge.dart';
 import 'package:videosaver/screens/drop_gift.dart';
+import 'package:videosaver/screens/poll_sheet.dart';
+import 'package:videosaver/screens/v2ray_page.dart';
 import 'package:videosaver/screens/tg_connect.dart';
 import 'package:videosaver/screens/tg_chat.dart';
 import 'package:videosaver/screens/tg_tools.dart';
@@ -46,6 +53,7 @@ import 'package:videosaver/core/bot_api.dart';
 import 'package:videosaver/core/christmas.dart';
 import 'package:videosaver/core/lang.dart';
 import 'package:videosaver/core/session.dart';
+import 'package:videosaver/core/pill_nav.dart';
 import 'package:videosaver/core/theme.dart';
 import 'package:videosaver/core/updater.dart';
 import 'package:videosaver/screens/auth_screen.dart';
@@ -96,6 +104,8 @@ Future<void> _fonts() async {
     inter.addFont(Future.value(ByteData.sublistView(File('assets/fonts/Poppins-$w.ttf').readAsBytesSync())));
   }
   await inter.load();
+  final em = File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf');
+  if (em.existsSync()) await (FontLoader('NotoEmoji')..addFont(Future.value(ByteData.sublistView(em.readAsBytesSync())))).load();
   for (final (name, file) in const [('NotoSi', 'NotoSansSinhala'), ('NotoTa', 'NotoSansTamil')]) {
     final l = FontLoader(name);
     for (final w in ['Regular', 'Bold']) {
@@ -107,7 +117,7 @@ Future<void> _fonts() async {
   HttpOverrides.global = null; // the letters come from Google Fonts, everything else from the answers below
 }
 
-ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFamilyFallback: const ['NotoSi', 'NotoTa']), appBarTheme: t.appBarTheme.copyWith(titleTextStyle: (t.appBarTheme.titleTextStyle ?? t.textTheme.titleLarge)?.copyWith(fontFamily: 'Poppins', fontFamilyFallback: const ['NotoSi', 'NotoTa'])));
+ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFamilyFallback: const ['NotoSi', 'NotoTa', 'NotoEmoji']), appBarTheme: t.appBarTheme.copyWith(titleTextStyle: (t.appBarTheme.titleTextStyle ?? t.textTheme.titleLarge)?.copyWith(fontFamily: 'Poppins', fontFamilyFallback: const ['NotoSi', 'NotoTa', 'NotoEmoji'])));
 final _net = IOClient(HttpClient());
 
 bool _savedNow = false;
@@ -382,6 +392,10 @@ final _mock = MockClient((r) async {
       _ => {'list': []},
     }});
   }
+  if (p == '/api/poll') return _j({'ok': true, 'poll': _poll});
+  if (p == '/api/v2ray') return _j(_v2ray);
+  if (p == '/api/v2ray/make') { _v2rayMade.add(jsonDecode(r.body) as Map); return _j(_v2rayAfterMake ?? _v2ray); }
+  if (p == '/api/poll/vote') { _votes.add(jsonDecode(r.body) as Map); return _j({'ok': true}); }
   if (p == '/api/drop/status') return _j({'ok': true, 'now': now, 'drop': null, 'next': 0});
   if (p == '/api/drop/claim') return _j({'ok': true, 'days': 3, 'what': 'all', 'plan': {'type': 'paid', 'until': now + 3 * 86400000, 'now': now}});
   if (p == '/api/tgu/chats') {
@@ -493,6 +507,7 @@ final _mock = MockClient((r) async {
   if (p == '/api/support/thread' && _help == 'live') {
     return _j({'thread': {'id': 'x', 'type': 'help', 'subject': 'Help', 'status': 'open', 'ai': false, 'live': true, 'typing': true, 'messages': [
       {'from': 'admin', 'ai': true, 'joined': true, 'at': now - 90000, 'text': 'x'}, {'from': 'admin', 'at': now - 80000, 'text': 'ආයුබෝවන්! මොකක්ද වුණේ?'}, {'from': 'user', 'at': now - 70000, 'text': 'වැරදි package එකක් ගත්තා'},
+      {'from': 'admin', 'at': now - 60000, 'text': '🎤 Voice message (0:12). Update Zonara to hear it.', 'snd': 'voice-1.m4a', 'secs': 12, 'agent': {'id': 'h1', 'name': 'Nimali'}}, {'from': 'admin', 'at': now - 50000, 'text': '▶ How to link a bot', 'vid': {'id': 'v1', 'title': 'How to link a bot', 'cover': 'https://x.invalid/c.jpg'}, 'agent': {'id': 'h1', 'name': 'Nimali'}},
     ]}});
   }
   if (p == '/api/support/thread') {
@@ -514,9 +529,10 @@ String _tgIn = '';
 final _tgSaid = <String, dynamic>{};
 bool _kinds3 = false, _ways = false, _claimed = false;
 int _sent = 0;
+const _known = ['schedule', 'replies', 'vcall', 'auto', 'numcheck']; // the risk popups that were answered
 Future<void> _start(WidgetTester t, {bool login = true}) async {
   _size(t);
-  SharedPreferences.setMockInitialValues(login ? {'accountToken': 'x', 'accountEmail': 'nimal@gmail.com', 'accountProvider': 'google'} : {});
+  SharedPreferences.setMockInitialValues(login ? {for (final k in _known) '${k}Risk': true, 'accountToken': 'x', 'accountEmail': 'nimal@gmail.com', 'accountProvider': 'google'} : {});
   final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   m.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => Directory.systemTemp.path);
   m.setMockMethodCallHandler(const MethodChannel('vidro/native'), (c) async => switch (c.method) { 'versionCode' => 14, 'verify' => true, 'isOnline' => true, 'iosSign' => <String, String>{}, _ => 'phone-123456' });
@@ -524,6 +540,18 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   for (final n in ['zane/music', 'zane/music/events', 'zane/media', 'ms/update', 'zane/running', 'plugins.flutter.io/google_sign_in']) {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
+  m.setMockMethodCallHandler(const MethodChannel('zane/steady'), (c) async {
+    if (c.method == 'set') {
+      for (final e in (c.arguments as Map).entries) {
+        _steadySet['${e.key}'] = e.value;
+      }
+      return true;
+    }
+    if (c.method == 'games') return <Map>[{'id': 'a.b', 'name': 'Free Fire'}, {'id': 'c.d', 'name': 'PUBG MOBILE'}];
+    if (c.method != 'view') { _steadyDid.add(c.method); return true; }
+    return {..._steady, 'pings': [for (var i = 0; i < 34; i++) i == 21 ? -1 : 38 + (i * 37) % 60], 'log': [for (var i = 0; i < 20; i++) {'at': 1767180000000 - i * 5000, 't': i == 4 ? 'stuck' : '${40 + i} ms'}],
+      'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]};
+  });
   m.setMockMethodCallHandler(const MethodChannel('zane/media'), (c) async => switch (c.method) {
         'thumb' => '${(c.arguments as Map)['uri']}'.endsWith('gone') ? null : File('tools/preview/pics/box_wa.png').readAsBytesSync(),
         'galleryAsk' => true,
@@ -541,6 +569,17 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
 
 Widget _app(Widget w) => MaterialApp(debugShowCheckedModeBanner: false, theme: _roboto(appTheme()), builder: (c, child) => Smaller(child: SnowLayer(child: child!)), home: Backdrop(child: w));
 
+Map? _poll;
+final _votes = <Map>[];
+final _v2rayMade = <Map>[];
+Map? _v2rayAfterMake;
+final _now2 = DateTime.now().millisecondsSinceEpoch;
+Map<String, Object?> _v2ray = {'ok': true, 'on': false};
+const _v2rayConnected = {'ok': true, 'on': true, 'config': 'vless://11111111-2222-3333-4444-555555555555@vpn.example.com:443?encryption=none&security=tls&type=ws&host=vpn.example.com&path=%2F&sni=vpn.example.com#Nimal', 'protocol': 'vless', 'name': 'Nimal', 'package': 'zoom', 'sim': 'mobitel', 'usedBytes': 7730941132, 'cap': 21474836480, 'off': false, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}};
+const _v2rayUsedUp = {'ok': true, 'on': true, 'config': null, 'off': true, 'offWhy': 'data', 'name': 'Nimal', 'package': 'normal', 'usedBytes': 21474836480, 'cap': 21474836480, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}};
+const _pollNow = {'id': 'p1', 'q': 'What should come next?', 'other': true, 'options': [{'k': 'o0', 'icon': 'vpn', 'text': 'V2Ray', 'sub': 'Your own fast VPN'}, {'k': 'o1', 'icon': 'theme', 'text': 'New themes', 'sub': ''}, {'k': 'o2', 'icon': 'chat', 'text': 'More for chats', 'sub': ''}]};
+Map<String, Object?> _steady = {'on': false, 'state': 'off', 'ping': -1, 'speed': 5, 'auto': false, 'screen': false, 'address': '', 'touch': false, 'tile': false, 'sdk': 34};
+final _steadySet = <String, Object?>{}, _steadyDid = <String>[];
 List<Song> songsNow() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
 Map _ran = const {};
 
@@ -1056,6 +1095,14 @@ void main() {
     await _wait(t, 2);
     expect(WaPush.I.grp, true);
     await t.runAsync(() => WaPush.I.set(on: true));
+    await _wait(t, 3);
+    await t.scrollUntilVisible(find.text('Test notification'), 120, scrollable: find.byType(Scrollable).first);
+    await t.tap(find.text('Test notification'));
+    await _wait(t, 10);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z6_test.png'));
+    await t.tap(find.text('OK'));
+    await _wait(t, 3);
   });
   shot('c6_notg', () {
     BotApi.platformCache = {'tg': {'on': false}};
@@ -1073,7 +1120,7 @@ void main() {
     BotApi.platformCache = {'tg': {'on': true}};
     return const WhatsNewPage();
   }, then: (t) async {
-    for (var i = 1; i < 6; i++) {
+    for (var i = 1; i < 4; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));
@@ -1084,6 +1131,94 @@ void main() {
     addTearDown(() => VC.apply(false));
     await t.tap(find.text('Next'));
     await _wait(t, 14);
+  });
+  Widget pollPage() => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: PollSheet(Map.of(_pollNow))));
+  shot('pl1_ask', () { _votes.clear(); return pollPage(); }, then: (t) async {
+    await t.tap(find.text('Vote'));
+    await _wait(t, 2);
+    expect(_votes, isEmpty); // nothing is chosen by itself
+    await t.tap(find.text('V2Ray'));
+    await _wait(t, 3);
+  });
+  shot('pl2_thanks', () { _votes.clear(); return pollPage(); }, then: (t) async {
+    await t.tap(find.text('V2Ray'));
+    await _wait(t, 2);
+    await t.tap(find.text('Vote'));
+    await t.tap(find.text('Vote'), warnIfMissed: false); // twice, quickly
+    await _wait(t, 6);
+    expect(_votes, hasLength(1));
+    expect(_votes.first, containsPair('k', 'o0'));
+    expect(find.text('Thank you'), findsOneWidget);
+    expect(find.textContaining('%'), findsNothing);
+  });
+  shot('pl3_dark', () { VC.apply(true); _votes.clear(); return pollPage(); }, then: (t) async {
+    addTearDown(() => VC.apply(false));
+    await t.ensureVisible(find.text('Something else'));
+    await t.tap(find.text('Something else'));
+    await _wait(t, 3);
+    await t.ensureVisible(find.text('Vote'));
+    await t.tap(find.text('Vote'));
+    await _wait(t, 2);
+    expect(_votes, isEmpty);
+    await t.enterText(find.byType(TextField), 'Bigger text in chats');
+    await _wait(t, 2);
+    expect(find.text('Write your idea').hitTestable(), findsNothing); // the red line is gone
+  });
+  testWidgets('the poll comes up once, and once more after three days', (t) => http.runWithClient(() async {
+    await _start(t);
+    addTearDown(() => _poll = null);
+    late BuildContext c;
+    await t.pumpWidget(_app(Scaffold(body: Builder(builder: (x) { c = x; return const SizedBox.expand(); }))));
+    Future<bool> look() async {
+      final f = PollAsk.check(() => c, () => true);
+      await _wait(t, 6);
+      final up = find.byType(PollSheet).evaluate().isNotEmpty;
+      if (up) {
+        await t.tap(find.byIcon(Icons.close_rounded));
+        await _wait(t, 4);
+        await f;
+      }
+      return up;
+    }
+    _poll = null;
+    expect(await look(), false);
+    _poll = _pollNow;
+    PollAsk.later = true;
+    expect(await look(), false);
+    PollAsk.later = false;
+    expect(await look(), true);
+    expect(await look(), false);
+    final p = await SharedPreferences.getInstance();
+    await p.setString('poll_p1', '1 ${DateTime.now().millisecondsSinceEpoch - 4 * 86400000}');
+    expect(await look(), true);
+    await p.setString('poll_p1', '2 0');
+    expect(await look(), false); // never a third time
+    _poll = null;
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 32));
+  }, () => _mock));
+  shot('v2ray_pick', () { _v2rayMade.clear(); _v2rayAfterMake = null; _v2ray = {'ok': true, 'on': true, 'config': null, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}, 'now': _now2}; return const V2RayPage(); }, then: (t) async {
+    expect(find.text('Your package'), findsOneWidget);
+    await t.tap(find.text('Zoom'));
+    _v2rayAfterMake = {..._v2rayConnected, 'now': _now2, 'endsAt': _now2 + 9 * 86400000};
+    await t.enterText(find.byType(TextField), 'Nimal');
+    await t.tap(find.text('Start'));
+    await _wait(t, 5);
+    expect(_v2rayMade.single, containsPair('package', 'zoom'));
+    expect(_v2rayMade.single, containsPair('name', 'Nimal'));
+  });
+  shot('v2ray_connected', () { _v2ray = {..._v2rayConnected, 'now': _now2, 'endsAt': _now2 + 9 * 86400000}; return const V2RayPage(); }, then: (t) async {
+    expect(find.text('Copy for NetMod'), findsOneWidget);
+    expect(find.text('VLESS'), findsOneWidget);
+    expect(find.textContaining('9'), findsWidgets);
+  });
+  shot('v2ray_usedup', () { VC.apply(true); _v2ray = {..._v2rayUsedUp, 'now': _now2, 'endsAt': _now2 - 1000}; return const V2RayPage(); }, then: (t) async {
+    addTearDown(() => VC.apply(false));
+    expect(find.text('Data is used up'), findsOneWidget);
+    expect(find.text('Get Pro'), findsOneWidget);
+  });
+  shot('v2ray_notready', () { _v2ray = {'ok': true, 'on': false}; return const V2RayPage(); }, then: (t) async {
+    expect(find.text('Coming soon'), findsOneWidget);
   });
   shot('c5_welcome', () => const WelcomePage());
   shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
@@ -1125,6 +1260,30 @@ void main() {
     await _wait(t, 3);
     expect((_trAsk.last['like'] as Map)['on'], false);
     expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+  });
+  // the heart and "watched" stay after going back, although the list from the server says nothing about them
+  shot('rt_kept', () { _rt = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    Future<void> open() async {
+      await t.tapAt(t.getTopLeft(find.text('Sahan').last) + const Offset(-40, 14));
+      await _wait(t, 8);
+    }
+    await open();
+    await t.tap(find.byKey(const ValueKey('st-like')));
+    await _wait(t, 4);
+    await t.pump(const Duration(milliseconds: 900));
+    await t.tap(find.byIcon(Icons.arrow_back_rounded));
+    await _wait(t, 5);
+    await open();
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    await t.tap(find.text('Reply').last);
+    await _wait(t, 6);
+    expect(find.text('🙏'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_reply.png'));
+    await t.tapAt(const Offset(20, 60)); // outside: closed
+    await _wait(t, 4);
+    await t.tap(find.byKey(const ValueKey('st-like'))); // taken back, so the other tests start clean
+    await _wait(t, 3);
   });
   shot('rt_likes', () { _likes = true; return const StatusesPage(); }, then: (t) async {
     addTearDown(() => _likes = false);
@@ -1365,6 +1524,107 @@ void main() {
     expect(find.textContaining('Upgrade'), findsNothing);
     expect(find.textContaining('Buy'), findsNothing);
     expect(find.descendant(of: find.byType(LogoPic), matching: find.byType(Icon)).evaluate().length, find.byType(LogoPic).evaluate().length);
+  });
+  // Pro (a package with some parts) or Premium: never the "Get Pro" page, always the packages
+  shot('pro_part', () => const Scaffold(body: SizedBox()), then: (t) async {
+    late SharedPreferences p;
+    String? tier;
+    await t.runAsync(() async {
+      p = await SharedPreferences.getInstance();
+      tier = p.getString('accountTier');
+      await p.remove('accountTier');
+      await p.setBool('botProCached', false);
+      await p.setStringList('botPacks', ['chats']);
+    });
+    expect(BotApi.I.proCached, false);
+    expect(hasPro, true);
+    openPro(t.element(find.byType(Scaffold).first), feature: 'chats');
+    await _wait(t, 10);
+    expect(find.byType(BuyScreen), findsOneWidget);
+    expect(find.byType(ProPage), findsNothing);
+    await t.runAsync(() async {
+      await p.setStringList('botPacks', []);
+      if (tier != null) await p.setString('accountTier', tier!);
+    });
+  });
+  // a chat of this phone: old messages stay, the newest part comes from the server, and it stands there with no wait
+  shot('ck_open', () => const Scaffold(body: SizedBox()), then: (t) async {
+    Map m(int i, [String x = '']) => {'id': 'k$i', 'at': 1000 + i, 'text': 'old $i$x', 'kind': 'text', 'fromMe': false};
+    final had = [for (var i = 0; i < 100; i++) m(i)], came = [for (var i = 80; i < 105; i++) m(i, '!')];
+    final all = ChatKeep.join(had, came);
+    expect(all.length, 105);
+    expect(all[79]['text'], 'old 79');
+    expect(all[80]['text'], 'old 80!');
+    expect(ChatKeep.gap(had, came), false);
+    expect(ChatKeep.gap(had, [m(200)]), true);
+    expect(ChatKeep.join(had, const []), had);
+    _stuck = true; // the server says nothing
+    addTearDown(() => _stuck = false);
+    ChatKeep.shut = false;
+    ChatKeep.put(BotApi.I.number, 'kept@s.whatsapp.net', {'name': 'Kept', 'msgs': [m(1)]}, disk: false);
+    await t.pumpWidget(_app(const ChatPage(jid: 'kept@s.whatsapp.net', name: 'Kept')));
+    await t.pump(); // the very first picture
+    expect(find.textContaining('old 1', findRichText: true), findsWidgets);
+    await _wait(t, 6);
+    await t.pumpWidget(_app(const Scaffold(body: SizedBox())));
+    await _wait(t, 3);
+  });
+  shot('ac_circle', () { _managing = true; activeTab.value = 'chats'; return const Scaffold(body: SizedBox()); }, then: (t) async {
+    addTearDown(() => _managing = false);
+    final was = BotApi.I.number, wasToken = BotApi.I.token;
+    await t.runAsync(() async {
+      await BotApi.I.saveLogin('94770000011', 'a');
+      await BotApi.I.saveLogin('94770000022', 'b');
+    });
+    // three at most, and unlinking one keeps the others
+    await t.runAsync(() async {
+      await BotApi.I.saveLogin('94770000033', 'c');
+      await BotApi.I.newWa();
+      expect(BotApi.I.number, '94770000033');
+      await BotApi.I.clearLogin();
+      expect(BotApi.I.waList.where((a) => a.id == '94770000033'), isEmpty);
+      await BotApi.I.switchWa('94770000022');
+      await BotApi.I.newWa();
+      if (BotApi.I.waList.length < 3) expect(BotApi.I.linked, false);
+      await BotApi.I.switchWa('94770000011');
+      expect(BotApi.I.number, '94770000011');
+    });
+    await t.pumpWidget(_app(const Scaffold(body: ChatsTab(key: ValueKey('acc')))));
+    await _wait(t, 10);
+    expect(find.byType(AccountCircle), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/ac_head.png'));
+    await t.tap(find.byType(AccountCircle));
+    await _wait(t, 6);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/ac_open.png'));
+    await t.tapAt(const Offset(20, 600));
+    await _wait(t, 4);
+    // the other account comes to the screen
+    await t.runAsync(() => BotApi.I.switchWa('94770000022'));
+    await _wait(t, 8);
+    expect(BotApi.I.number, '94770000022');
+    await t.runAsync(() async {
+      final p = await SharedPreferences.getInstance();
+      await p.remove('waAccounts');
+      if (was.isEmpty) { await p.remove('botNumber'); await p.remove('botToken'); } else { await p.setString('botNumber', was); await p.setString('botToken', wasToken); }
+    });
+  });
+  shot('tg_free', () { activeTab.value = 'chats'; return const Scaffold(body: ChatsTab()); }, then: (t) async {
+    await t.runAsync(() async {
+      final p = await SharedPreferences.getInstance();
+      await p.remove('accountTier'); await p.setBool('botProCached', false); await p.setStringList('botFeats', []);
+      await p.setString('chatsApp', 'tg');
+    });
+    chatsApp.value = 'tg';
+    await _wait(t, 8);
+    // Upgrade goes to the packages at once
+    await t.tap(find.byType(BigButton));
+    await _wait(t, 10);
+    expect(find.byType(BuyScreen), findsOneWidget);
+    expect(find.text('Telegram is locked'), findsNothing);
+    await t.runAsync(() async {
+      final p = await SharedPreferences.getInstance();
+      await p.remove('chatsApp'); await p.setString('accountTier', 'pro');
+    });
   });
   List<Map> how() => [
         {'id': 'a', 'title': 'WhatsApp link කරන හැටි', 'text': 'Number එක දාලා code එක WhatsApp එකට දෙන්න. තත්පර 30යි යන්නේ.\n\nWhatsApp > Linked devices', 'w': 720, 'h': 1280, 'secs': 74.2, 'cover': 'https://x.test/a.jpg', 'files': [{'q': 720, 'url': 'https://x.test/a.mp4', 'size': 1}, {'q': 480, 'url': 'https://x.test/b.mp4', 'size': 1}]},
@@ -1668,6 +1928,99 @@ void main() {
     expect(l.first.title, 'Kandulu sad');
     expect(l.any((x) => x.title == 'DJ Remix'), false); // no party song after a sad one
   });
+  test('a message goes again when the net was gone, never twice', () async {
+    var knows = false, dead = 0;
+    final cids = <String>[];
+    final c = MockClient((r) async {
+      final b = jsonDecode(r.body) as Map;
+      if (r.url.path == '/api/chat/send') cids.add('${b['cid']}');
+      if (dead > 0) {
+        dead--;
+        throw const SocketException('gone');
+      }
+      return http.Response('{"ok":true}', 200, headers: {'content-type': 'application/json', if (knows) 'x-once': '1'});
+    });
+    await http.runWithClient(() async {
+      dead = 1;
+      await expectLater(BotApi.I.runOnce('m0', () => BotApi.I.chatSend('a@s', 'x'), () => true), throwsA(isA<BotError>())); // an older server: not again
+      expect(cids, ['m0']);
+      knows = true;
+      await BotApi.I.runOnce('m1', () => BotApi.I.chatSend('a@s', 'x'), () => true);
+      cids.clear();
+      dead = 2;
+      expect((await BotApi.I.runOnce('m2', () => BotApi.I.chatSend('a@s', 'x'), () => true))['ok'], true);
+      expect(cids, ['m2', 'm2', 'm2']);
+      cids.clear();
+      dead = 9;
+      await expectLater(BotApi.I.runOnce('m3', () => BotApi.I.chatSend('a@s', 'x'), () => cids.length < 2), throwsA(isA<BotError>())); // deleted meanwhile
+      expect(cids.length, 2);
+    }, () => c);
+  });
+  test('the own vibe', () async {
+    Song s(String t, String a) => Song(id: t.padRight(11, '_'), title: t, artist: a, ms: 200000);
+    SharedPreferences.setMockInitialValues({});
+    final was = Vibe.make(DateTime.now().millisecondsSinceEpoch ~/ 60000);
+    for (var i = 0; i < 12; i++) {
+      Taste.I.add(s('V$i', 'Vibe Singer'), 900000, fresh: true);
+      Taste.I.add(s('N$i', 'Other Man'), 4000, fresh: true); // skipped every time
+    }
+    Taste.I.add(s('end', 'x'), 900000, fresh: true);
+    final v = Vibe.make(DateTime.now().millisecondsSinceEpoch ~/ 60000);
+    expect(was.of(s('new', 'Vibe Singer')), 0);
+    expect(v.of(s('new', 'Vibe Singer')), greaterThan(.5));
+    expect(v.of(s('new', 'Other Man')), lessThan(0));
+    expect(v.of(s('N1', 'Other Man')), lessThan(-2));
+    final l = v.order([s('o', 'Other Man'), s('p', 'P'), s('q', 'Q'), s('a', 'Vibe Singer'), s('b', 'Vibe Singer'), s('r', 'R')]);
+    expect(l.length, 6);
+    expect(l.first.artist, 'Vibe Singer');
+    expect(l[1].artist, isNot('Vibe Singer')); // never twice in a row
+    expect(l.last.artist, 'Other Man');
+    expect(Feel.tongue(s('Kabira', 'Arijit Singh')), 'hindi');
+    expect(Feel.tongue(s('Manike', 'Yohani')), 'sinhala');
+    expect(Feel.tongueOf('aluth sindu 2026'), 'sinhala');
+    Vibe.forget();
+  });
+  test('Trending is new every time', () => http.runWithClient(() async {
+    Shelf.fresh();
+    Shelf t(int turn) => Shelf('Trending', const ['new sinhala songs', 'viral hits', 'new tamil songs'], turn: turn, quick: true);
+    final a = t(0), b = t(1);
+    await a.more(4);
+    await b.more(4);
+    expect(a.songs, isNotEmpty);
+    expect(b.songs, isNotEmpty);
+    expect(b.songs.where(a.songs.contains), isEmpty);
+    final hot = [for (var i = 0; i < 5; i++) Song(id: 'hot_______$i', title: 'Hot $i', artist: 'H', thumb: 'x', ms: 200000)];
+    b.put(hot);
+    expect(b.songs.where(hot.contains).length, 3);
+    expect(b.songs.first, hot.first);
+  }, () => _mock));
+  final steadyOff = Map.of(_steady);
+  shot('sn1_off', () { _steady = Map.of(steadyOff); return const SteadyPage(); }, then: (t) async {
+    await t.tap(find.text('10s'));
+    await _wait(t, 3);
+    expect(_steadySet['speed'], 10);
+    _steadyDid.clear();
+    await t.tap(find.byIcon(Icons.power_settings_new_rounded));
+    await _wait(t, 8);
+    expect(_steadyDid, isEmpty); // the first time it says that it costs battery
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/sn1_popup.png'));
+    await t.tap(find.text('Turn on'));
+    await _wait(t, 8);
+    expect(_steadyDid, ['start']);
+  });
+  shot('sn2_on', () { _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46, 'down': 2430000, 'up': 86000}; return const SteadyPage(); }, then: (t) async => expect(find.text('46'), findsOneWidget));
+  shot('sn3_stuck', () { VC.apply(true); _steady = {...steadyOff, 'on': true, 'state': 'stuck'}; return const SteadyPage(); }, then: (t) async { expect(find.text('The net is stuck'), findsOneWidget); });
+  shot('sn4_allow', () { _steady = Map.of(steadyOff); return const SteadyTouchPage(); }, then: (t) async { _steadyDid.clear(); await t.tap(find.text('Open settings')); expect(_steadyDid, ['touch']); });
+  shot('sn5_games', () => const SteadyGames(), then: (t) async => expect(find.text('Free Fire'), findsOneWidget));
+  shot('sn6_report', () => SteadyReport({'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]}), then: (t) async => expect(find.text('6'), findsNWidgets(2)));
+  shot('sn7_log', () { _steady = {...steadyOff, 'on': true}; return const SteadyLog(); });
+  shot('m8_home_down', () { _musicDown = true; Music.I.test(songsNow(), position: 61000); Music.I.recent = songsNow(); return const MusicPageHome(); }, then: (t) async {
+    addTearDown(() => _musicDown = false);
+    await _wait(t, 12);
+    expect(find.text('No internet. Try again.'), findsNothing); // his own songs stand there instead
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m8_home_down1.png'));
+    _musicDown = false;
+  });
   shot('m7_down', () { _musicDown = true; Music.I.test([]); return const SongList('Hindi', _none); }, then: (t) async { expect(find.text('Try again'), findsOneWidget); _musicDown = false; });
   shot('9_voice', () => const VoicePage());
   shot('8_line', () { _help = 'line'; return const ThreadScreen(threadId: 'x', helpMode: true); }, then: (t) async {
@@ -1687,6 +2040,8 @@ void main() {
   });
   // every page on a small phone, an iPhone 8 Plus and a phone with big letters, in both languages: nothing may run out of its place
   final pages = <String, Widget Function()>{
+    'steady': () => const SteadyPage(),
+    'steadyAllow': () => const SteadyTouchPage(),
     'auth': () => AuthScreen(onDone: () {}),
     'wait': () => LoginWaitScreen(wait: w1, onDone: () {}),
     'email': () => LoginWaitScreen(wait: w2, onDone: () {}),
@@ -1719,6 +2074,8 @@ void main() {
     'welcome': () => const WelcomePage(),
     'search': () => const ChatSearchPage(),
     'whatsnew': () => const WhatsNewPage(),
+    'poll': () => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: PollSheet(Map.of(_pollNow)))),
+    'v2ray': () { _v2ray = {..._v2rayConnected, 'now': _now2, 'endsAt': _now2 + 9 * 86400000}; return const V2RayPage(); },
     'mhome': () => const MusicPageHome(),
     'mexplore': () => const MusicPageHome(tab: 1),
     'mlibrary': () => const MusicPageHome(tab: 2),
@@ -2092,10 +2449,8 @@ void main() {
       });
       await t.pumpWidget(_app(Scaffold(body: Builder(builder: (c) => TextButton(onPressed: () => appUpdater.check(c, force: true), child: const Text('go'))))));
       await t.tap(find.text('go'));
-      await _wait(t, 60);
-      expect(find.textContaining('0%'), findsNothing);
-      await t.tap(find.byType(FilledButton));
-      await _wait(t, 90);
+      // no second button to tap: opening it is asking for it
+      await _wait(t, 150);
       debugPrint('UPDATE asked: $asked');
       expect(done, isNotNull);
       expect(File(done!).readAsBytesSync(), data);
@@ -2125,6 +2480,531 @@ void main() {
         await t.pumpWidget(const SizedBox());
         await _wait(t, 5);
       }, () => _mock));
+  testWidgets('a small update waits in Settings with its size and starts nothing by itself', (t) => http.runWithClient(() async {
+        await _start(t);
+        final calls = <String>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ms/update'), (c) async {
+          calls.add(c.method);
+          return switch (c.method) {
+            'dlStatus' => {'state': 'none'},
+            'versionCode' => 1,
+            'versionName' => '1.5.3',
+            _ => null,
+          };
+        });
+        appUpdater.available.value = {'code': 999, 'name': '1.5.3', 'notes': '', 'url': 'https://worker.test/apk', 'small': true, 'bytes': 1320823};
+        await t.pumpWidget(_app(const Scaffold(body: SettingsScreen())));
+        await _wait(t, 10);
+        expect(find.text('1.3 MB'), findsOneWidget);
+        expect(calls, isNot(contains('dlStart')));
+        appUpdater.available.value = null;
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 5);
+      }, () => _mock));
+  testWidgets('a tool with a risk says so once', (t) => http.runWithClient(() async {
+        await _start(t);
+        final p = await SharedPreferences.getInstance();
+        await p.remove('numcheckRisk');
+        Widget page() => _app(Builder(builder: (c) => Scaffold(body: TextButton(onPressed: () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const NumberCheckerScreen())), child: const Text('go')))));
+        await t.pumpWidget(page());
+        await t.tap(find.text('go'));
+        await _wait(t, 6);
+        expect(find.text('I understand'), findsOneWidget);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/risk.png'));
+        await t.tap(find.text('Cancel'));
+        await _wait(t, 6);
+        expect(find.byType(NumberCheckerScreen), findsNothing); // Cancel leaves the tool
+        await t.tap(find.text('go'));
+        await _wait(t, 6);
+        await t.tap(find.text('I understand'));
+        await _wait(t, 4);
+        expect(p.getBool('numcheckRisk'), true);
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(page());
+        await t.tap(find.text('go'));
+        await _wait(t, 6);
+        expect(find.text('I understand'), findsNothing); // never again
+        expect(find.byType(NumberCheckerScreen), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 3);
+      }, () => _mock));
+  testWidgets('pages stand there at once with what the phone keeps', (t) async {
+    final disk = <String, String>{};
+    var asleep = Completer<void>(); // the server does not answer until this is done
+    final slow = MockClient((r) async {
+      if (const {'/api/wallet', '/api/pay/info', '/api/support/list', '/api/support/thread'}.contains(r.url.path)) await asleep.future;
+      if (r.url.path == '/api/support/list') return _j({'threads': [{'id': 'h1', 'type': 'help', 'status': 'open', 'unread': 0}]});
+      if (r.url.path == '/api/support/thread') return _j({'thread': {'id': 'h1', 'type': 'help', 'subject': 'Help', 'status': 'open', 'messages': [{'from': 'user', 'at': 1700000000000, 'text': 'my bot stopped'}]}});
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      ChatKeep.forget();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ms/update'), (c) async {
+        if (c.method != 'keep') return null;
+        final a = c.arguments as Map, k = '${a['acc']} ${a['chat']}';
+        if (a['what'] == 'put') disk[k] = '${a['text']}';
+        if (a['what'] == 'drop') disk.removeWhere((x, _) => '${a['acc']}'.isEmpty || x.startsWith('${a['acc']}'));
+        return a['what'] == 'get' ? disk[k] : null;
+      });
+      // the first time: from the server
+      asleep.complete();
+      for (final w in [const WalletScreen(), const BuyScreen(), const HelpChatScreen()]) {
+        await t.pumpWidget(_app(w));
+        await _wait(t, 10);
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 3);
+      }
+      expect(find.byType(WalletScreen), findsNothing);
+      // the app was closed, the server is slow
+      ChatKeep.forget();
+      WalletInfo.I.value = '';
+      asleep = Completer<void>();
+      await t.pumpWidget(_app(const WalletScreen()));
+      await _wait(t, 4);
+      expect(find.textContaining('1,300').evaluate().isNotEmpty || find.textContaining('1300').evaluate().isNotEmpty, true, reason: 'the balance is there');
+      await t.pumpWidget(_app(const BuyScreen()));
+      await _wait(t, 6);
+      expect(find.textContaining('MONTHLY'), findsWidgets);
+      await t.tap(find.textContaining('MONTHLY').first);
+      await _wait(t, 6);
+      final go = find.textContaining('Continue');
+      await t.ensureVisible(go.first);
+      await _wait(t, 2);
+      await t.tap(go.first);
+      await _wait(t, 4);
+      expect(find.byType(LinearProgressIndicator), findsWidgets); // it waits: no payment with old prices
+      expect(find.textContaining('MONTHLY'), findsWidgets);
+      asleep.complete();
+      await _wait(t, 8);
+      expect(find.textContaining('Continue  ·'), findsNothing, reason: 'the payment is open now');
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 3);
+      // log out: nothing stays
+      expect(disk, isNotEmpty);
+      await BotApi.I.forgetAccount();
+      await _wait(t, 3);
+      expect(disk, isEmpty);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+    }, () => slow);
+  });
+  testWidgets('a mention opens the status, and a heart follows WhatsApp', (t) async {
+    final now = DateTime.now().millisecondsSinceEpoch, sent = <String>[];
+    Map<String, Object> heart = {};
+    var rev = 0;
+    const who = '94770000009@s.whatsapp.net';
+    final srv = MockClient((r) async {
+      final p = r.url.path;
+      if (p == '/api/status/like') {
+        final on = (jsonDecode(r.body) as Map)['on'] != false;
+        sent.add('$on');
+        heart = on ? {'like': 1} : {'unl': 1};
+        rev++;
+        return _j({'ok': true});
+      }
+      if (p == '/api/statuses') {
+        return _j({'ok': true, 'rev': 'r$rev', 'statuses': [
+          {'id': 'sB', 'jid': who, 'name': 'Sahan', 'at': now - 60000, 'kind': 'text', 'text': 'Party with you', ...heart},
+          {'id': 'sA', 'jid': who, 'name': 'Sahan', 'at': now - 900000, 'kind': 'text', 'text': 'First one'},
+        ]});
+      }
+      if (p == '/api/chat') {
+        return _j({'ok': true, 'msgs': [
+          {'id': 'M0', 'kind': 'text', 'text': 'hi', 'fromMe': false, 'at': now - 100000},
+          {'id': 'M1', 'kind': 'text', 'text': '🟢 Mentioned you in a status', 'fromMe': false, 'at': now - 50000, 'ms': 'sB', 'msj': who, 'msk': 'text', 'mst': 'Party with you'},
+          {'id': 'M2', 'kind': 'text', 'text': '🟢 Mentioned you in a status', 'fromMe': false, 'at': now - 40000, 'ms': 'gone'},
+        ]});
+      }
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: who, name: 'Sahan')));
+      await _wait(t, 8);
+      expect(find.text('Mentioned you in a status'), findsNWidgets(2));
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/mention.png'));
+      await t.tap(find.byKey(const ValueKey('men-M2')));
+      await _wait(t, 4);
+      expect(find.byKey(const ValueKey('st-like')), findsNothing); // over: it only says so
+      await t.pump(const Duration(seconds: 5));
+      await t.tap(find.byKey(const ValueKey('men-M1')));
+      await _wait(t, 6);
+      expect(find.byKey(const ValueKey('st-like')), findsOneWidget);
+      expect(find.text('First one'), findsNothing); // at once the one with the mention
+      expect(find.byIcon(Icons.favorite_rounded), findsNothing);
+      // a heart in WhatsApp
+      heart = {'like': 1};
+      rev++;
+      Future<void> ask() async {
+        for (var i = 0; i < 4 && find.byKey(const ValueKey('st-like')).evaluate().isEmpty; i++) {
+          await _wait(t, 1);
+        }
+        final hold = await t.startGesture(const Offset(200, 420)); // held: the status waits
+        await t.pump(const Duration(seconds: 7));
+        await _wait(t, 4);
+        await hold.up();
+        await _wait(t, 1);
+      }
+      await ask();
+      expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+      // taken back in WhatsApp
+      heart = {'unl': 1};
+      rev++;
+      await ask();
+      expect(find.byIcon(Icons.favorite_rounded), findsNothing);
+      // and from here
+      await t.tap(find.byKey(const ValueKey('st-like')));
+      await _wait(t, 3);
+      expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('st-like')));
+      await _wait(t, 3);
+      expect(sent, ['true', 'false']);
+      expect(find.byIcon(Icons.favorite_rounded), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 5);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+    }, () => srv);
+  });
+  testWidgets('emoji and stickers in the place of the keyboard', (t) async {
+    final did = <String>[];
+    final box = <String, dynamic>{'fav': false, 'packs': <Map>[{'id': 'p1', 'name': 'Cats', 's': ['sv-${'a' * 32}']}]};
+    final srv = MockClient((r) async {
+      final p = r.url.path, b = r.method == 'POST' && r.body.startsWith('{') ? jsonDecode(r.body) as Map : const {};
+      if (p == '/api/chat/stickers') return _j({'ok': true, 'stickers': [if (box['fav'] == true) 'sv-${'b' * 32}', 'arr1', 'arr2', 'arr3'], 'sounds': ['arr2'], 'packs': box['packs']});
+      if (p == '/api/chat/sticker-info') return _j({'ok': true, 'name': 'Funny people', 'by': 'Nimal', 'id': 'sv-${'b' * 32}', 'fav': box['fav'], 'moving': false, 'same': ['arr1', 'arr2']});
+      if (p == '/api/chat/save-sticker') {
+        did.add(b['remove'] != null ? 'unfav' : 'fav');
+        box['fav'] = b['remove'] == null;
+        return _j({'ok': true, 'id': 'sv-${'b' * 32}'});
+      }
+      if (p == '/api/chat/sticker-pack') {
+        did.add('${b['op']} ${b['pack'] ?? b['name']} ${b['id']}');
+        if (b['op'] == 'new') (box['packs'] as List).add({'id': 'p2', 'name': b['name'], 's': [if (b['id'] != null) 'sv-${'b' * 32}']});
+        return _j({'ok': true, 'packs': box['packs']});
+      }
+      if (p == '/api/chat/send-sticker') did.add('send ${b['id']} ${b['reply']}');
+      if (p == '/api/chat/send-sticker' || p == '/api/chat') {
+        final n = DateTime.now().millisecondsSinceEpoch;
+        return _j({'ok': true, 'msgs': [{'id': '1', 'kind': 'text', 'text': 'Hello there', 'fromMe': false, 'at': n - 90000}, {'id': 'STK', 'kind': 'sticker', 'fromMe': false, 'at': n - 60000}, {'id': '2', 'kind': 'text', 'text': 'See you', 'fromMe': true, 'st': 3, 'at': n - 30000}]});
+      }
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    Future<void> pic(String n) => expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/panel_$n.png'));
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: '94770000009@s.whatsapp.net', name: 'Sahan')));
+      await _wait(t, 8);
+      final field = find.byType(TextField).first;
+      TextField f() => t.widget<TextField>(field);
+      double y() => t.getTopLeft(field).dy;
+      // a swipe answers, and the keyboard comes by itself
+      expect(f().focusNode!.hasFocus, false);
+      await t.drag(find.text('Hello there'), const Offset(120, 0));
+      await _wait(t, 3);
+      expect(f().focusNode!.hasFocus, true);
+      expect(t.testTextInput.isVisible, true);
+      addTearDown(t.view.resetViewInsets);
+      for (final k in [100.0, 220.0, 310.0]) {
+        t.view.viewInsets = FakeViewPadding(bottom: k * 2);
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      await t.pump(const Duration(milliseconds: 400));
+      final up = y();
+      // the panel takes the place of the keyboard: the message box stays where it is
+      await t.tap(find.byIcon(Icons.emoji_emotions_outlined).last);
+      await t.pump();
+      expect(f().focusNode!.hasFocus, false);
+      for (final k in [310.0, 220.0, 100.0, 0.0]) {
+        t.view.viewInsets = FakeViewPadding(bottom: k * 2);
+        await t.pump(const Duration(milliseconds: 16));
+        expect((y() - up).abs() < 1.5, true, reason: 'the message box jumps to ${y()} from $up at $k');
+      }
+      await _wait(t, 4);
+      expect((y() - up).abs() < 1.5, true);
+      await pic('emoji');
+      await t.enterText(field, 'Hi '); // the box has the keyboard again
+      await _wait(t, 5);
+      expect(find.byIcon(Icons.emoji_emotions_outlined), findsWidgets);
+      await t.tap(find.byIcon(Icons.emoji_emotions_outlined).last);
+      await _wait(t, 3);
+      await t.tap(find.text('😀').first);
+      await t.pump();
+      await t.tap(find.text('😃').first);
+      await t.pump();
+      expect(f().controller!.text, 'Hi 😀😃');
+      await t.tap(find.byIcon(Icons.backspace_outlined));
+      await t.pump();
+      expect(f().controller!.text, 'Hi 😀');
+      // the last group, and a hand that is held
+      await t.tap(find.byIcon(Icons.flag_outlined));
+      await _wait(t, 2);
+      expect(find.text('🏁'), findsWidgets);
+      await t.tap(find.byIcon(Icons.search_rounded).last);
+      await _wait(t, 2);
+      await t.enterText(find.byType(TextField).last, 'waving hand');
+      await _wait(t, 2);
+      expect(find.text('👋'), findsOneWidget);
+      await pic('search');
+      await t.longPress(find.text('👋'));
+      await _wait(t, 2);
+      await t.tap(find.text('👋🏽'));
+      await _wait(t, 2);
+      expect(f().controller!.text, 'Hi 😀👋🏽');
+      await t.tap(find.byIcon(Icons.backspace_outlined).evaluate().isEmpty ? find.byIcon(Icons.arrow_back_rounded).last : find.byIcon(Icons.backspace_outlined));
+      await _wait(t, 2);
+      // pulled up, and down again
+      final before = y();
+      await t.drag(find.text('Emoji'), const Offset(0, -260));
+      await _wait(t, 3);
+      debugPrint('TALL $before -> ${y()}');
+      expect(y() < before - 60, true);
+      await pic('tall');
+      await t.drag(find.text('Emoji'), const Offset(0, 300));
+      await _wait(t, 3);
+      expect((y() - before).abs() < 2, true);
+      // stickers
+      await t.tap(find.text('Sticker').last);
+      await _wait(t, 6);
+      expect(find.text('Create sticker'), findsOneWidget);
+      await pic('stickers');
+      await t.tap(find.byKey(const ValueKey('stk-arr2')));
+      await _wait(t, 5);
+      expect(did.last, 'send arr2 1'); // the answer to the message that was swiped
+      expect(f().controller!.text, 'Hi 😀👋🏽'); // what is being written stays
+      // held: the sheet with everything
+      await t.longPress(find.byKey(const ValueKey('stk-arr1')));
+      await _wait(t, 5);
+      expect(find.text('Funny people'), findsOneWidget);
+      await pic('sheet');
+      await t.tap(find.text('Add to Favourites'));
+      await _wait(t, 5);
+      expect(did.last, 'fav');
+      await t.longPress(find.byKey(const ValueKey('stk-arr1')));
+      await _wait(t, 5);
+      await t.tap(find.text('Add to sticker pack'));
+      await _wait(t, 4);
+      expect(find.text('Cats'), findsOneWidget);
+      await pic('packs');
+      await t.tap(find.text('New pack'));
+      await _wait(t, 4);
+      await t.enterText(find.byType(TextField).last, 'Dogs');
+      await _wait(t, 2);
+      await t.tap(find.text('Save'));
+      await _wait(t, 5);
+      expect(did.last, 'new Dogs arr1');
+      // the sheet of a sticker in the chat, and the others of its pack
+      expect(find.byIcon(Icons.keyboard_alt_outlined), findsOneWidget);
+      await t.binding.handlePopRoute(); // back closes the panel, not the chat
+      await _wait(t, 3);
+      expect(find.byIcon(Icons.keyboard_alt_outlined), findsNothing);
+      expect(find.byType(ChatPage), findsOneWidget);
+      await t.pump(const Duration(seconds: 5));
+      await t.tap(find.byType(StickerBubble).first);
+      await _wait(t, 5);
+      expect(find.text('Remove from Favourites'), findsOneWidget);
+      expect(find.text('Reply'), findsOneWidget);
+      await pic('tapped');
+      await t.tap(find.text('View sticker pack'));
+      await _wait(t, 5);
+      expect(find.byType(GridView), findsOneWidget);
+      await pic('view');
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 3);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+      debugPrint('PANEL KEEP $did');
+    }, () => srv);
+  });
+  testWidgets('an open chat asks again at once when the app comes back', (t) async {
+    final n = DateTime.now().millisecondsSinceEpoch;
+    var replied = false;
+    final srv = MockClient((r) async {
+      if (r.url.path == '/api/chat') {
+        final old = r.url.queryParameters['rev'] == (replied ? 'r2' : 'r1');
+        if (r.url.queryParameters['wait'] != null && old) return Completer<http.Response>().future; // the line under it died: never an answer
+        return _j({'ok': true, 'rev': replied ? 'r2' : 'r1', 'msgs': [
+          {'id': '1', 'kind': 'text', 'text': 'Where are you', 'fromMe': false, 'at': n - 60000},
+          if (replied) {'id': '2', 'kind': 'text', 'text': 'On my way', 'fromMe': true, 'st': 2, 'at': n},
+        ]});
+      }
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: '94770000077@s.whatsapp.net', name: 'Kasun')));
+      await _wait(t, 12);
+      expect(find.textContaining('Where are you'), findsWidgets);
+      replied = true; // answered from the notification
+      await _wait(t, 6);
+      expect(find.textContaining('On my way'), findsNothing);
+      Wake.now();
+      await _wait(t, 6);
+      expect(find.textContaining('On my way'), findsWidgets, reason: 'the reply is not on the screen');
+      expect(find.textContaining('Where are you'), findsWidgets);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 40));
+    }, () => srv);
+  });
+  testWidgets('a chat that was read has no count when one goes back', (t) async {
+    final n = DateTime.now().millisecondsSinceEpoch;
+    var slow = false, came = false;
+    final srv = MockClient((r) async {
+      final p = r.url.path;
+      // a server that still says "unread", and answers late
+      if (p == '/api/chats') {
+        if (slow) await Future<void>.delayed(const Duration(seconds: 3));
+        return _j({'ok': true, 'rev': 'x$slow$came', 'chats': [{'jid': '94770000031@s.whatsapp.net', 'name': 'Sahan', 'number': '94770000031', 'last': 'Hello there', 'at': came ? n + 90000 : n - 60000, 'unread': came ? 1 : 3, 'fromMe': false}]});
+      }
+      if (p == '/api/chat') return _j({'ok': true, 'rev': 'r', 'msgs': [{'id': '1', 'kind': 'text', 'text': 'Hello there', 'fromMe': false, 'at': n - 60000}]});
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatsPage()));
+      await _wait(t, 8);
+      expect(find.widgetWithText(CountDot, '3'), findsOneWidget);
+      slow = true;
+      await t.tap(find.text('Sahan').last);
+      await _wait(t, 8);
+      expect(find.byType(ChatPage), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.byType(CountDot), findsNothing, reason: 'the count is still there when the list comes back');
+      expect(ChatsPage.unread.value, 0);
+      await _wait(t, 20);
+      expect(find.byType(CountDot), findsNothing, reason: 'the count came back with an old answer');
+      came = true; // a new message counts again
+      slow = false;
+      await _wait(t, 30);
+      expect(find.widgetWithText(CountDot, '1'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 3);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+    }, () => srv);
+  });
+  testWidgets('a group where only admins write has no message box', (t) async {
+    var shut = 'admins', rev = 0;
+    final srv = MockClient((r) async {
+      if (r.url.path == '/api/chat') return _j({'ok': true, 'group': true, 'number': '', 'rev': '${rev++}', 'shut': shut, 'msgs': [{'id': '1', 'kind': 'text', 'text': 'The shop is closed today', 'who': 'Nimal', 'fromMe': false, 'at': DateTime.now().millisecondsSinceEpoch - 60000}]});
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: '120363000000000077@g.us', name: 'Shop news')));
+      await _wait(t, 8);
+      expect(find.text('Only admins can send messages'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byIcon(Icons.mic_rounded), findsNothing);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/photo_admins.png'));
+      await t.drag(find.text('The shop is closed today'), const Offset(120, 0));
+      await _wait(t, 3);
+      expect(find.textContaining('Replying to'), findsNothing);
+      shut = ''; // made an admin, or opened for everybody: the box is there without going out and in
+      await _wait(t, 20);
+      expect(find.byType(TextField), findsOneWidget);
+      await t.tap(find.byIcon(Icons.emoji_emotions_outlined).last);
+      await _wait(t, 3);
+      shut = 'left';
+      await _wait(t, 20);
+      expect(find.text('You are not in this group any more'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Emoji'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 3);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+    }, () => srv);
+  });
+  testWidgets('photos lie in the chat like in WhatsApp', (t) async {
+    Future<List<int>> draw(double w, double h) async {
+      final rec = ui.PictureRecorder(), c = Canvas(rec);
+      c.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(w, h), const [Color(0xFFE8D9B8), Color(0xFF6E8CA8)]));
+      c.drawCircle(Offset(w / 2, h / 2), w / 4, Paint()..color = const Color(0xFFB5533C));
+      final i = await rec.endRecording().toImage(w.toInt(), h.toInt());
+      return (await i.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+    }
+
+    final tall = (await t.runAsync(() => draw(300, 540)))!, flat = (await t.runAsync(() => draw(500, 300)))!;
+    // pictures do not go through the client below: they come from a small server on this computer
+    final pics = (await t.runAsync(() => HttpServer.bind(InternetAddress.loopbackIPv4, 0)))!;
+    pics.listen((q) {
+      q.response
+        ..headers.contentType = ContentType('image', 'png')
+        ..add('${q.uri}'.contains('TALL') ? tall : flat)
+        ..close();
+    });
+    debugNetworkImageHttpClientProvider = () => HttpClient()..connectionFactory = (_, __, ___) => Socket.startConnect(InternetAddress.loopbackIPv4, pics.port);
+    final srv = MockClient((r) async {
+      final p = r.url.path, n = DateTime.now().millisecondsSinceEpoch;
+      if (p == '/api/chat') {
+        return _j({'ok': true, 'msgs': [
+          {'id': 'TALL', 'kind': 'image', 'fromMe': true, 'st': 4, 'at': n - 90000, 'w': 300, 'h': 540, 'caption': ''},
+          {'id': 'FLAT', 'kind': 'image', 'fromMe': false, 'at': n - 60000, 'w': 500, 'h': 300, 'caption': ''},
+          {'id': 'WORDS', 'kind': 'image', 'fromMe': true, 'st': 3, 'at': n - 50000, 'w': 500, 'h': 300, 'caption': 'At the beach'},
+        ]});
+      }
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: '94770000009@s.whatsapp.net', name: 'Sahan')));
+      await _wait(t, 12);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/photo_chat.png'));
+      debugNetworkImageHttpClientProvider = null;
+      expect(find.byIcon(Icons.reply_all_rounded), findsNWidgets(3));
+      await t.tap(find.byIcon(Icons.reply_all_rounded).last);
+      await _wait(t, 5);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 3);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+    }, () => srv);
+  });
+  testWidgets('a sticker from the tray keeps its picture', (t) async {
+    final asked = <String>[];
+    var sent = false;
+    final srv = MockClient((r) async {
+      final p = r.url.path;
+      if (p == '/api/chat/stickers') return _j({'ok': true, 'stickers': ['tray1'], 'sounds': []});
+      if (p == '/api/chat/send-sticker' || p == '/api/chat') {
+        if (p != '/api/chat') sent = true;
+        return _j({'ok': true, 'msgs': [{'id': '1', 'kind': 'text', 'text': 'hi', 'fromMe': false, 'at': 1}, if (sent) {'id': 'REAL', 'kind': 'sticker', 'fromMe': true, 'st': 1, 'at': DateTime.now().millisecondsSinceEpoch}]});
+      }
+      if (p.contains('media')) asked.add('${r.url}');
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: '94770000009@s.whatsapp.net', name: 'Sahan')));
+      await _wait(t, 8);
+      await t.tap(find.byIcon(Icons.emoji_emotions_outlined).first);
+      await _wait(t, 8);
+      await t.tap(find.text('Sticker').last);
+      await _wait(t, 8);
+      await t.tap(find.byKey(const ValueKey('stk-tray1')));
+      await _wait(t, 10);
+      debugPrint('STICKER sent=$sent same=${StickerBubble.same} asked=$asked');
+      expect(sent, true);
+      expect(StickerBubble.same['REAL'], 'tray1');
+      expect(asked.where((u) => u.contains('REAL')), isEmpty);
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 5);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+    }, () => srv);
+  });
   testWidgets('forget', (t) => http.runWithClient(() async {
         await _start(t);
         await t.runAsync(() => BotApi.I.refreshDevicePro());

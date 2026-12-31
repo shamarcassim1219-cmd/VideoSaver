@@ -81,6 +81,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         ZenNotify.appFront = true
+        SteadyBridge.home(this)
     }
 
     override fun onPause() {
@@ -144,7 +145,15 @@ class MainActivity : FlutterActivity() {
             try {
                 when (call.method) {
                     "versionCode" -> result.success(versionCode())
+                    "versionName" -> result.success(UpdateDownloader.versionName(this))
+                    // where the small update of this phone is (reads the APK once: not on the screen's thread)
+                    "smallUrl" -> {
+                        val code = call.argument<Int>("code") ?: 0
+                        val name = call.argument<String>("name") ?: ""
+                        Thread { val u = UpdateDownloader.smallUrl(applicationContext, code, name); runOnUiThread { result.success(u) } }.start()
+                    }
                     "cacheDir" -> result.success(cacheDir.absolutePath)
+                    "keep" -> ChatStore.ask(this, call.argument<String>("what").orEmpty(), call.argument<String>("acc").orEmpty(), call.argument<String>("chat").orEmpty(), call.argument<String>("text").orEmpty()) { result.success(it) }
                     // which screen this launch/resume should jump to, set by a notification tap (see
                     // PushService.kt). Read once then cleared, so re-opening the app normally doesn't repeat it.
                     "pendingRoute" -> {
@@ -240,8 +249,7 @@ class MainActivity : FlutterActivity() {
                     "awakeBattery" -> { Awake.battery(this); result.success(true) }
                     "awakeStart" -> { Awake.start(this); result.success(true) }
                     "waHere" -> {
-                        WaNotify.here = call.argument<String>("chat").orEmpty()
-                        if (WaNotify.here.isNotEmpty()) WaNotify.cancel(this, WaNotify.here)
+                        WaNotify.open(this, call.argument<String>("chat").orEmpty())
                         result.success(true)
                     }
                     // no screenshots and no screen recording while a photo of Zen Chat is open
@@ -270,7 +278,14 @@ class MainActivity : FlutterActivity() {
                     "deviceId" -> result.success(deviceId(this))
                     "deviceName" -> result.success(deviceName())
                     "osVersion" -> result.success("${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                    "sim" -> result.success(simName())
                     "versionCode" -> result.success(versionCode())
+                    "glyphs" -> {
+                        // the emoji of the list that this phone's font can draw
+                        val all = call.argument<List<String>>("all") ?: emptyList()
+                        val p = android.graphics.Paint()
+                        result.success(if (Build.VERSION.SDK_INT < 23) all else all.filter { p.hasGlyph(it) || p.hasGlyph(it.replace("\uFE0F", "")) })
+                    }
                     "sigHash" -> result.success(sigHash())
                     "integrityFlags" -> result.success(integrityFlags())
                     "isOnline" -> result.success(isOnline())
@@ -325,6 +340,12 @@ class MainActivity : FlutterActivity() {
                 result.success(false)
             }
         }
+        // SteadyNet
+        val steady = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/steady")
+        steady.setMethodCallHandler { call, result ->
+            try { SteadyBridge.call(this, call, result) } catch (e: Exception) { result.error("steady", e.message, null) }
+        }
+        SteadyBridge.lines(this, steady)
         // Voice Call Recorder tool
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/callrec").setMethodCallHandler { call, result ->
             try {
@@ -434,6 +455,12 @@ class MainActivity : FlutterActivity() {
         if (android.os.Debug.isDebuggerConnected()) flags.add("debugger")
         return flags.joinToString(",")
     }
+
+    /** The SIM card's carrier name (Dialog, Mobitel, ...), for picking the right V2Ray setup. Empty when there is no SIM. */
+    private fun simName(): String = try {
+        val tm = getSystemService(Context.TELEPHONY_SERVICE) as android.telephony.TelephonyManager
+        tm.simOperatorName.ifBlank { tm.networkOperatorName ?: "" }
+    } catch (e: Exception) { "" }
 
     private fun isDeviceRooted(): Boolean {
         val paths = arrayOf(

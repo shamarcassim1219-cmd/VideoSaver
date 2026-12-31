@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -7,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'accounts.dart';
+import 'chat_keep.dart';
 import 'config.dart';
 import 'ios_gate.dart';
 import 'native.dart';
@@ -43,6 +46,7 @@ class BotApi {
       final v = _p.getString(k) ?? '';
       if (v.isNotEmpty && fixNumber(v) != v) await _p.setString(k, fixNumber(v));
     }
+    await _backToOne();
   }
 
   String get device => _device;
@@ -55,11 +59,108 @@ class BotApi {
   Future<void> setPendingNumber(String n) => _p.setString('botPendingNumber', n);
 
   Future<void> saveLogin(String n, String t) async {
+    final l = waList;
     await _p.setString('botNumber', n);
     await _p.setString('botToken', t);
+    final i = l.indexWhere((a) => a.id == n);
+    i < 0 ? l.add(Acc(n, t)) : l[i] = Acc(n, t);
+    await _keepWa(l);
   }
 
+  // ---- several accounts on one phone ----
+  /// The app was closed while no account was on the screen: the first one comes back.
+  Future<void> _backToOne() async {
+    if (!linked && waList.isNotEmpty) await switchWa(waList.first.id);
+    if (tguToken.isEmpty && tgList.isNotEmpty) await switchTg(tgList.first.token);
+  }
+
+  /// The WhatsApp numbers of this phone, in the order they were added. The one on the screen is among them.
+  List<Acc> get waList {
+    final l = [
+      for (final s in _p.getStringList('waAccounts') ?? const <String>[])
+        if (s.split('|').length == 2) Acc(s.split('|')[0], s.split('|')[1])
+    ];
+    if (linked && !l.any((a) => a.id == number)) l.add(Acc(number, token));
+    return l;
+  }
+
+  Future<void> _keepWa(List<Acc> l) => _p.setStringList('waAccounts', [for (final a in l) '${a.id}|${a.token}']);
+
+  Future<void> switchWa(String n) async {
+    final l = waList, i = l.indexWhere((a) => a.id == n);
+    if (i < 0 || n == number) return;
+    await _keepWa(l);
+    await _p.setString('botNumber', l[i].id);
+    await _p.setString('botToken', l[i].token);
+    await _p.remove('botPendingNumber');
+    Accounts.switched.value++;
+  }
+
+  /// No number on the screen, so the next one can be linked. The others stay.
+  Future<void> newWa() async {
+    final l = waList;
+    if (l.length >= Accounts.max) return;
+    await _keepWa(l);
+    await _p.remove('botNumber');
+    await _p.remove('botToken');
+    await _p.remove('botPendingNumber');
+    Accounts.switched.value++;
+  }
+
+  /// The Telegram accounts of this phone.
+  List<Acc> get tgList => [
+        for (final s in _p.getStringList('tgAccounts') ?? const <String>[])
+          if (s.contains('|')) Acc(s.substring(0, s.indexOf('|')).split('.').first, s.substring(0, s.indexOf('|')), s.substring(s.indexOf('|') + 1))
+      ];
+  Future<void> _keepTgList(List<Acc> l) => _p.setStringList('tgAccounts', [for (final a in l) '${a.token}|${a.name}']);
+
+  /// The Telegram login on the screen is complete: it goes into the list.
+  Future<void> keepTgu([String name = '']) async {
+    if (tguToken.isEmpty) return;
+    final l = tgList, i = l.indexWhere((a) => a.token == tguToken);
+    if (i < 0) {
+      l.add(Acc(tguToken.split('.').first, tguToken, name));
+    } else if (name.isNotEmpty) {
+      l[i] = Acc(l[i].id, l[i].token, name);
+    }
+    await _keepTgList(l);
+  }
+
+  Future<void> switchTg(String t) async {
+    if (t == tguToken) return;
+    await _p.setString('tguToken', t);
+    Accounts.switched.value++;
+  }
+
+  Future<void> newTg() async {
+    if (tgList.length >= Accounts.max) return;
+    await _p.remove('tguToken');
+    Accounts.switched.value++;
+  }
+
+  /// Unread messages of an account that is not on the screen.
+  Future<int> unreadOf(String app, Acc a) async {
+    try {
+      final r = app == 'wa'
+          ? await http.get(Uri.parse('${Config.botServer}/api/chats').replace(queryParameters: {'device': _device, 'locked': '0', 'archived': '0'}), headers: {..._headers, 'x-number': a.id, 'x-token': a.token}).timeout(const Duration(seconds: 15))
+          : await http.post(Uri.parse('${Config.botServer}/api/tgu/chats').replace(queryParameters: {'device': _device}), headers: {..._headers, 'x-tgu': a.token}, body: jsonEncode({'device': _device, 'did': _device, 'limit': 40})).timeout(const Duration(seconds: 30));
+      if (r.statusCode != 200) return 0;
+      final l = (jsonDecode(utf8.decode(r.bodyBytes)) as Map)['chats'] as List? ?? const [];
+      return l.fold<int>(0, (s, m) => s + (((m as Map)['unread'] as num?) ?? 0).toInt());
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// The headers that show the photo of [a]'s own WhatsApp.
+  Map<String, String> headersOf(Acc a) => {..._headers, 'x-number': a.id, 'x-token': a.token};
+
+  /// The notification wishes of this phone, for one of its numbers.
+  Future<Map<String, dynamic>> pushPhoneFor(Acc a, Map<String, dynamic> want) => _call('/api/push/phone', body: {'number': a.id, 'token': a.token, ...want});
+
   Future<void> clearLogin() async {
+    final rest = [for (final a in waList) if (a.id != number) a];
+    await _keepWa(rest);
     await _p.remove('botNumber');
     await _p.remove('botToken');
     // Pro belongs to the account: unlinking a number does not take it away
@@ -71,9 +172,12 @@ class BotApi {
 
   /// After log out: this phone keeps nothing of the account (its Pro, its number, its Telegram bot).
   Future<void> forgetAccount() async {
+    await ChatKeep.drop();
     await clearLogin();
     await clearTg();
     await clearTgu();
+    await _p.remove('waAccounts');
+    await _p.remove('tgAccounts');
     for (final k in ['botProCached', 'botFeats', 'planUntil', 'planType', 'botPendingNumber']) {
       await _p.remove(k);
     }
@@ -88,14 +192,14 @@ class BotApi {
   Future<void> refreshDevicePro() async {
     try {
       final mail = _p.getString('accountEmail') ?? '';
-      final r = await _call('/api/device/plan', body: {if (tguToken.isEmpty) 'tgu': 1});
+      final r = await _call('/api/device/plan', body: {if (tguToken.isEmpty && tgList.isEmpty) 'tgu': 1});
       if ((_p.getString('accountEmail') ?? '') != mail) return; // logged out meanwhile
       await _p.setBool('planByAccount', r['account'] == true);
       final bots = r['bots'];
       if (bots is Map) {
         final wa = bots['wa'], tg = bots['tg'];
-        if (wa is Map && !linked) await saveLogin(wa['number'].toString(), wa['token'].toString());
-        if ((bots['tgu'] ?? '').toString().isNotEmpty && tguToken.isEmpty) await saveTgu(bots['tgu'].toString());
+        if (wa is Map && !linked && waList.isEmpty) await saveLogin(wa['number'].toString(), wa['token'].toString());
+        if ((bots['tgu'] ?? '').toString().isNotEmpty && tguToken.isEmpty && tgList.isEmpty) await saveTgu(bots['tgu'].toString());
         if (tg is Map && !tgLinked) await saveTg(tg['id'].toString(), tg['token'].toString());
       }
       if (r['pro'] is bool) await setProCached(r['pro'] as bool);
@@ -244,8 +348,28 @@ class BotApi {
   /// Stays open between translations: a new line each time costs half a second on a phone.
   static http.Client? _line;
 
+  bool _once = false; // this server knows a message that is sent again
+
+  /// Sends a message, and again when the net was gone for a moment, for up to two minutes. [on]: still wanted?
+  Future<Map<String, dynamic>> runOnce(String cid, Future<Map<String, dynamic>> Function() go, bool Function() on) async {
+    final w = Stopwatch()..start(), acc = number;
+    for (var n = 0;; n++) {
+      try {
+        return await runZoned(go, zoneValues: {#cid: cid});
+      } on BotError catch (e) {
+        final gone = e.code == 'net' || (e.code == 'server' && RegExp(r'\(5\d\d\)').hasMatch(e.message));
+        if (!_once || !gone || w.elapsed.inSeconds > 120 || !on() || number != acc) rethrow;
+      }
+      await Future<void>.delayed(Duration(milliseconds: const [600, 1500, 3000, 5000][math.min(n, 3)]));
+      if (!on() || number != acc) throw BotError('net', tx('Something went wrong. Please try again.'));
+    }
+  }
+
   Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}, bool again = false}) async {
+    // the name of a message (see runOnce): it goes with every try, so that it never arrives twice
+    if (Zone.current[#cid] case final String cid when body != null && path.startsWith('/api/chat/send')) body = {...body, 'cid': cid};
     await IosGate.ensure();
+    final quick = body == null && path == '/api/chat' && !query.containsKey('wait'); // opening a chat: rather asked twice than waited for long
     final http.Response r;
     try {
       final u = Uri.parse('${Config.botServer}$path').replace(queryParameters: {'device': _device, ...query});
@@ -253,7 +377,8 @@ class BotApi {
               ? http.get(u, headers: _headers)
               : (path == '/api/chat/tr' ? _line ??= http.Client() : null)?.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})) ??
                   http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/chat/tr' ? 12 : path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/chat/send-media' || path == '/api/chat/forward' || path == '/api/status/reply' ? 120 : path == '/api/voice/try' || path == '/api/friends/send' ? 60 : 30));
+          .timeout(Duration(seconds: path == '/api/chat/tr' ? 12 : path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/chat/send-media' || path == '/api/chat/forward' || path == '/api/status/reply' ? 120 : path == '/api/voice/try' || path == '/api/friends/send' ? 60 : path == '/api/chat/send' && _once ? 12 : quick ? 10 : 30));
+      if (r.headers['x-once'] == '1') _once = true;
     } catch (e) {
       if (path == '/api/chat/tr') {
         // the kept line was cut: a new one, at once
@@ -262,7 +387,7 @@ class BotApi {
         if (!again && e is! TimeoutException) return _call(path, body: body, query: query, again: true);
       }
       // A VPN that switches on, off or to another server cuts open lines: asking (not sending) once more is safe.
-      if (body == null && !again && e is! TimeoutException) {
+      if (body == null && !again && (quick || e is! TimeoutException)) {
         await Future<void>.delayed(const Duration(milliseconds: 700));
         return _call(path, query: query, again: true);
       }
@@ -352,7 +477,11 @@ class BotApi {
     } on BotError catch (e) {
       if (e.code != 'bad_token') rethrow; // bad_token = the server already removed this bot
     }
+    await ChatKeep.drop(number); // its chats leave this phone with it
     await clearLogin();
+    // another number of this phone takes its place
+    final rest = waList;
+    if (rest.isNotEmpty) await switchWa(rest.first.id);
     return whatsapp;
   }
 
@@ -401,7 +530,10 @@ class BotApi {
   // ---- the person's OWN Telegram account (all chats), not the bot ----
   String get tguToken => _p.getString('tguToken') ?? '';
   Future<void> saveTgu(String t) => _p.setString('tguToken', t);
-  Future<void> clearTgu() => _p.remove('tguToken');
+  Future<void> clearTgu() async {
+    await _keepTgList([for (final a in tgList) if (a.token != tguToken) a]);
+    await _p.remove('tguToken');
+  }
   /// status {ready, linked, name} | start {phone} | code {code} | password {password} | chats {limit} | chat {chat, before} | send {chat, text, data} | logout
   Future<Map<String, dynamic>> tgu(String what, [Map<String, dynamic> body = const {}]) => _call('/api/tgu/$what', body: body);
   String tgPhotoUrl(String chat) => '${Config.botServer}/api/tg/photo?chat=${Uri.encodeQueryComponent(chat)}';
@@ -451,6 +583,10 @@ class BotApi {
   /// The gift of a special day (set in Shamar): what is there now, and taking it.
   Future<Map<String, dynamic>> dropStatus() => _call('/api/drop/status');
   Future<Map<String, dynamic>> dropClaim(String id) => _call('/api/drop/claim', body: {'gift': id});
+  Future<Map<String, dynamic>> poll() => _call('/api/poll');
+  Future<Map<String, dynamic>> v2ray() => _call('/api/v2ray');
+  Future<Map<String, dynamic>> v2rayMake(String package, String sim, String name) => _call('/api/v2ray/make', body: {'package': package, 'sim': sim, 'name': name});
+  Future<Map<String, dynamic>> pollVote(String id, String k, String text) => _call('/api/poll/vote', body: {'poll': id, 'k': k, 'text': text});
   Future<Map<String, dynamic>> giftClaim() => _call('/api/gift/claim', body: const {});
   Future<Map<String, dynamic>> inviteMe() => _call('/api/invite/me');
   Future<Map<String, dynamic>> inviteJoin(String code) => _call('/api/invite/join', body: {'code': code});
@@ -509,10 +645,21 @@ class BotApi {
   /// Keeps a sticker of a chat in your stickers for good (with its sound).
   Future<void> saveSticker(String id) => api('/api/chat/save-sticker', body: {'id': id});
   Future<void> unsaveSticker(String id) => api('/api/chat/save-sticker', body: {'remove': id});
+  /// Keeps a picture that was made in the app as a sticker. -> its id
+  Future<String> newSticker(List<int> png) async => (await api('/api/chat/save-sticker', body: {'data': base64Encode(png)}))['id'].toString();
+  /// {name, by, id, fav, moving, same: [ids of the same pack]}
+  Future<Map<String, dynamic>> stickerInfo(String id) => api('/api/chat/sticker-info', body: {'id': id});
+  /// The own packs: op = new | name | drop | add | take. -> all packs as they are now
+  Future<List<Map>> stickerPack(String op, {String? pack, String? name, String? id}) async {
+    final r = await api('/api/chat/sticker-pack', body: {'op': op, if (pack != null) 'pack': pack, if (name != null) 'name': name, if (id != null) 'id': id});
+    return stickerPacks = [for (final p in (r['packs'] as List?) ?? const []) p as Map];
+  }
+  List<Map>? stickerPacks; // {id, name, s: [ids]}; null = the bot server has none yet
   Set<String> stickerSounds = {}; // which of [myStickers] have a sound
   Future<List<String>> myStickers() async {
     final r = await api('/api/chat/stickers');
     stickerSounds = {...((r['sounds'] as List?) ?? const []).map((e) => e.toString())};
+    stickerPacks = (r['packs'] as List?)?.map((e) => e as Map).toList();
     return <String>{...((r['stickers'] as List?) ?? const []).map((e) => e.toString())}.toList();
   }
   /// Removes one chat from the chat list (the bot keeps working; a new message starts the chat again).
@@ -567,10 +714,16 @@ class BotApi {
   /// The app is open on the screen (once a minute), or was just left ([off]).
   Future<void> here({bool off = false}) => _call('/api/here', body: {if (off) 'off': true});
   Future<void> supportTyping(String id) => _call('/api/support/typing', body: {'id': id});
+  /// Stars for the helper who was in this chat.
+  Future<void> supportRate(String id, int stars) => _call('/api/support/rate', body: {'id': id, 'stars': stars});
+  String helperPhotoUrl(String name) => '${Config.botServer}/api/support/helper?name=${Uri.encodeQueryComponent(name)}&device=${Uri.encodeQueryComponent(_device)}';
   /// Leaves the AI helper: from now on the Local Team answers this chat.
   /// A photo sent in a help chat (load it with [headers]).
   String supportImgUrl(String id, String name) =>
       '${Config.botServer}/api/support/img?id=${Uri.encodeQueryComponent(id)}&name=${Uri.encodeQueryComponent(name)}&device=${Uri.encodeQueryComponent(_device)}';
+  /// A voice message of a helper in the Help chat.
+  String supportVoiceUrl(String id, String name) =>
+      '${Config.botServer}/api/support/voice?id=${Uri.encodeQueryComponent(id)}&name=${Uri.encodeQueryComponent(name)}&device=${Uri.encodeQueryComponent(_device)}';
 }
 
 /// A file as the body of a request, read bit by bit so that the page can show how much has gone.

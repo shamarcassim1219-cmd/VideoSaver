@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -6,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/account_api.dart';
+import '../core/accounts.dart';
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/config.dart';
 import '../core/icon_grid.dart';
 import '../core/lang.dart';
@@ -16,13 +19,19 @@ import '../core/packages.dart';
 import '../core/pill_nav.dart';
 import '../core/remote.dart';
 import '../core/smooth_route.dart';
+import '../core/native.dart';
+import '../core/steady.dart';
 import '../core/theme.dart';
+import '../core/wa_push.dart';
 import '../music/music.dart';
 import '../music/music_page.dart';
 import '../music/social.dart';
 import 'buy_screen.dart';
 import 'cmd_page.dart';
 import 'downloads_page.dart';
+import 'steady_page.dart';
+import '../core/v2ray_state.dart';
+import 'v2ray_page.dart';
 import 'support_screen.dart';
 import 'telegram_manage.dart';
 import 'terms_screen.dart';
@@ -113,8 +122,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Future<void> _loadPlatforms() async {
     if (Music.here) Social.I.look();
+    final acc = AccountApi.I.email;
+    if (BotApi.platformCache.isEmpty) {
+      PageKeep.get('boxes').then((m) {
+        if (!mounted || m == null || BotApi.platformCache.isNotEmpty) return;
+        setState(() => BotApi.platformCache = m);
+      });
+    }
     try {
-      await BotApi.I.platforms();
+      final had = jsonEncode(BotApi.platformCache), now = await BotApi.I.platforms();
+      if (jsonEncode(now) != had) PageKeep.put('boxes', now, acc: acc);
       if (mounted) setState(() {});
     } catch (_) {}
   }
@@ -133,10 +150,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     return v > 0 ? BotApi.I.platformLogoUrl(k, v) : null;
   }
 
+  void _v2ray() { if (mounted) setState(() {}); }
+
   @override
   void initState() {
     super.initState();
     homeOpen.addListener(_asked);
+    V2RayState.on.addListener(_v2ray);
+    V2RayState.refresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _asked();
@@ -146,6 +167,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     ChatsPage.count();
     _tgCount();
     chatsNow.addListener(_tgCount);
+    Accounts.switched.addListener(_otherAccount);
     _loadPlatforms();
     // the cached account tier can be stale (e.g. the Local Team just changed it from the admin panel)
     AccountApi.I.refreshMe().then((_) {
@@ -181,6 +203,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     });
   }
 
+  /// Another account was put on the screen: nothing of the old one stays here.
+  void _otherAccount() {
+    if (!mounted) return;
+    setState(() {
+      _st = null;
+      _code = null;
+      _codeEnds = null;
+      _err = null;
+      _errCode = null;
+      _check = null;
+      _num.text = BotApi.I.linked ? BotApi.I.number : BotApi.I.pendingNumber;
+    });
+    if (BotApi.I.linked) _refresh();
+  }
+
   /// Telegram's chats are only asked for while Telegram is the chosen app.
   void _tgCount() {
     if (chatsNow.value == 'tg') TgAccountPage.count();
@@ -204,7 +241,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void dispose() {
     homeOpen.removeListener(_asked);
+    V2RayState.on.removeListener(_v2ray);
     chatsNow.removeListener(_tgCount);
+    Accounts.switched.removeListener(_otherAccount);
     _fold.dispose();
     _rise.dispose();
     _tall.dispose();
@@ -251,6 +290,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           _setCodeEnds(s);
         }
       });
+      // a number that was linked just now gets its notifications at once, not only when the app is opened the next time
+      if (st == 'connected') unawaited(WaPush.I.sync());
       // straight from the code to the bot: a short welcome, then its page
       if (justLinked && !_planEnded && ModalRoute.of(context)?.isCurrent != false) _openPage(const WelcomePage()).then((_) async {
         if (!mounted) return;
@@ -261,6 +302,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     } on BotError catch (e) {
       if (e.code == 'bad_token') {
         await BotApi.I.clearLogin();
+        final rest = BotApi.I.waList;
+        if (rest.isNotEmpty) await BotApi.I.switchWa(rest.first.id);
         if (mounted) setState(() => _st = null);
       } else if (mounted) {
         setState(() => _err = e.message);
@@ -478,7 +521,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   final high = head + 78 + gap, low = high + (music && !short ? 70 + gap : 0);
                   _room = math.max(1, low - high);
                   final top = whole ? head : low - _room * _tall.value;
-                  final away = (1 - f * 1.8).clamp(0.0, 1.0), tw = (w - 40 - 20) / 3;
+                  final away = (1 - f * 1.8).clamp(0.0, 1.0), tw = (w - 40 - 10 * (apps.length - 1)) / apps.length;
                   // every part has a name (key): a part goes away when the keyboard comes up, and without names the panel was then
                   // built again from nothing: the box for the number lost the keyboard at once
                   return Stack(clipBehavior: Clip.none, children: [
@@ -519,9 +562,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         _App('wa', 'WhatsApp', Icons.chat_rounded, logo: _logo('wa'), off: !_on('wa'), count: ChatsPage.unread),
         _App('tg', 'Telegram', Icons.send_rounded, logo: _logo('tg'), off: !_on('tg'), count: TgAccountPage.unread),
         _App('dl', tx('Downloads'), Icons.download_rounded),
+        if (Steady.here) const _App('net', 'SteadyNet', Icons.network_check_rounded),
+        if (!isIos && V2RayState.on.value) const _App('v2ray', 'V2Ray', Icons.vpn_lock_rounded),
       ];
 
-  void _tapApp(_App x) => x.off ? _notAvailable(context, x.name) : _tap(x.key);
+  void _tapApp(_App x) {
+    if (x.off) {
+      _notAvailable(context, x.name);
+    } else if (x.key == 'net') {
+      Navigator.of(context).push(smoothRoute(const SteadyPage()));
+    } else if (x.key == 'v2ray') {
+      Navigator.of(context).push(smoothRoute(const V2RayPage()));
+    } else {
+      _tap(x.key);
+    }
+  }
 
   // ---- the panel ----
   Widget _panel(double bottom) {
@@ -608,7 +663,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ToolIcon(tx('Link'), Icons.phonelink_rounded, const Color(0xFF22B84A), _linkCard),
       ToolIcon(tx('Automatic'), Icons.tune_rounded, const Color(0xFF7C808C), () => _openPage(const WhatsAppManagePage())),
       ToolIcon('.Cmd', Icons.terminal_rounded, const Color(0xFF111114), () => _openPage(const CmdPage())),
-      ToolIcon('Pro', Icons.workspace_premium_rounded, const Color(0xFFE08A00), () => openPro(context).then((ok) => ok && mounted ? _refresh() : null)),
+      // what Pro adds is told to free accounts only
+      if (!_pro && !hasPro) ToolIcon('Pro', Icons.workspace_premium_rounded, const Color(0xFFE08A00), () => openPro(context).then((ok) => ok && mounted ? _refresh() : null)),
     ]);
   }
 
@@ -633,8 +689,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       });
 
   Widget _tg() {
-    void go(Widget w) => BotApi.I.tgLinked || BotApi.I.tguToken.isNotEmpty ? _openPage(w) : openIfAllowed(context, 'tg', () => _openPage(w));
-    final locked = !_mine('tg') && !BotApi.I.tgLinked && BotApi.I.tguToken.isEmpty;
+    void go(Widget w) => openIfAllowed(context, 'tg', () => _openPage(w));
+    final locked = !_mine('tg');
     return IconGrid([
       ToolIcon(tx('Chats'), Icons.chat_bubble_rounded, const Color(0xFF1F95E8), () => chatsApp.value = 'tg'),
       if (!BotApi.I.tgLinked)

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../core/risk.dart';
 import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/flow.dart';
@@ -753,6 +754,7 @@ class _BulkPageState extends State<BulkPage> {
   void initState() {
     super.initState();
     _load();
+    riskFirst(this, 'bulk', 'WhatsApp can ban your number for bulk messages. You use this at your own risk.');
   }
 
   @override

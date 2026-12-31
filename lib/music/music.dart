@@ -128,6 +128,7 @@ class Music extends ChangeNotifier {
     if (isIos) IosSound.start();
     unawaited(_sendSound());
     unawaited(Social.I.look());
+    warm(recent.take(1));
     _sub ??= _ev.receiveBroadcastStream().listen((e) => _event(e as Map), onError: (_) {});
     try {
       // Zanebot was closed while the music went on: the list is still in the player
@@ -137,6 +138,12 @@ class Music extends ChangeNotifier {
         _event(s);
       }
     } catch (_) {}
+  }
+
+  /// These songs are looked at now: their addresses are asked for before the tap, so that they begin at once.
+  void warm(Iterable<Song> l) {
+    if (isIos) return;
+    unawaited(_ch.invokeMethod<void>('warm', {'ids': [for (final s in l.take(3)) if (!s.isLocal) s.id]}).catchError((_) {}));
   }
 
   @visibleForTesting
@@ -466,13 +473,21 @@ class Music extends ChangeNotifier {
         l.addAll(got.where((s) => !queue.contains(s) && !l.contains(s) && !Taste.I.known(s.id) && (s.ms == 0 || s.ms < 900000)));
         seed = got.reversed.map((s) => s.id).firstWhere((x) => !asked.contains(x), orElse: () => '');
       }
+      // the neighbours of a song this person loves come in between: the list keeps to the own vibe and does not drift away
+      final love = mood == Mood.any && !queue.last.isLocal ? Vibe.now.anchor(queue.last) : null;
+      if (love != null && !asked.contains(love.id)) {
+        final more = (await MusicApi.radio(love.id).catchError((_) => <Song>[])).where((s) => !queue.contains(s) && !l.contains(s) && !Taste.I.known(s.id) && (s.ms == 0 || s.ms < 900000)).take(12).toList();
+        for (final (i, s) in more.indexed) {
+          l.insert(min(2 + i * 3, l.length), s);
+        }
+      }
       if (mood != Mood.any) l.addAll((await _moodSongs()).where((s) => !queue.contains(s) && !l.contains(s) && !Taste.I.known(s.id)));
       if (mood == Mood.any && !queue.last.isLocal) await Feel.learn(queue.last);
       if (queue.isEmpty) return;
-      final close = Feel.near(queue.last, l, mood);
+      final close = Vibe.now.order(Feel.near(queue.last, l, mood).take(40).toList());
       l
         ..clear()
-        ..addAll(close.take(25));
+        ..addAll(close.take(15)); // not too many: a skip changes what comes after them
       if (l.isEmpty || queue.isEmpty || queue.last.id != from) return;
       queue = [...queue, ...l];
       notifyListeners();
@@ -499,7 +514,8 @@ class Music extends ChangeNotifier {
     try {
       final got = <Song>{...(await MusicApi.radio(n.isLocal ? (recent.where((s) => !s.isLocal).firstOrNull?.id ?? '') : n.id).catchError((_) => <Song>[])), if (m != Mood.any) ...await _moodSongs()};
       if (now != n || mood != m) return;
-      final l = Feel.near(n, got.where((s) => s != n && !Taste.I.known(s.id) && (s.ms == 0 || s.ms < 900000)).toList(), m).take(25).toList();
+      final l = Feel.near(n, got.where((s) => s != n && !Taste.I.known(s.id) && (s.ms == 0 || s.ms < 900000)).toList(), m).take(40).toList();
+      l.replaceRange(0, l.length, Vibe.now.order(l).take(25).toList());
       if (l.isEmpty) return;
       queue = [...queue.sublist(0, at + 1), ...l];
       _unshuffled = null;

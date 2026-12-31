@@ -23,7 +23,7 @@ jobs:
           # the pictures use the same letters as the app; a test cannot download them by itself
           sed -i "s/static const appVersion = '.*';/static const appVersion = '1.0.0';/" lib/core/config.dart 2>/dev/null || true
           cp tools/preview/preview_test.dart test/
-          (sudo apt-get update -q; sudo apt-get install -yq fonts-noto-core) > /dev/null 2>&1 || true   # Sinhala and Tamil letters
+          (sudo apt-get update -q; sudo apt-get install -yq fonts-noto-core fonts-noto-color-emoji) > /dev/null 2>&1 || true   # Sinhala and Tamil letters
           (flutter pub get && flutter analyze --no-fatal-infos --no-fatal-warnings lib && echo ANALYZE-OK; timeout 1100 flutter test test/preview_test.dart --update-goldens --timeout 150s; echo "TEST-EXIT $?") > /tmp/log/log.txt 2>&1 || true
           cp test/shots/*.png /tmp/log/shots/ || true
           (cd server/bot && node -v && { npm ci --omit=dev --fund=false || npm install --omit=dev --fund=false; } 2>&1 | tail -25; cp ../../tools/preview/call-engine.mjs . && timeout 120 node call-engine.mjs; echo "ENGINE-EXIT $?"; (sudo apt-get install -yq ffmpeg fonts-dejavu-core >/dev/null 2>&1; sudo useradd -r msbot; sudo mkdir -p /opt/ms-bot && sudo ln -sfn "$PWD" /opt/ms-bot/app; for d in "$HOME" "$PWD" "$PWD/.." "$PWD/../.." "$PWD/../../.." "$PWD/../../../.."; do sudo chmod a+x "$d"; done; sudo bash ../vps/media.sh 2>&1 | tail -10; sudo chmod -R a+rX /opt/ms-bot/tools; set -a; . <(sudo cat /etc/ms-bot.env); set +a; export ENHANCE_MODEL=/opt/ms-bot/tools/models/x4plus.onnx; echo; timeout 60 node wapushtest.mjs; timeout 60 node smstest.mjs; LICENSE_SERVER=http://127.0.0.1:9 timeout 1500 node cmdtest.js 2>&1 | tail -190) > /tmp/log/commands.txt; for t in community guide report tgplus tr limits chat helpers fails plan; do cp ../../tools/preview/${t}_test.mjs . && timeout 300 node ${t}_test.mjs; done; cp ../../tools/preview/audit.mjs . && timeout 400 node audit.mjs; echo "AUDIT-EXIT $?"; npm audit --omit=dev 2>&1 | tail -40; NODE_ENV=production node -e "import('./videocall.js').then(()=>console.log('videocall ok'))") > /tmp/log/engine.txt 2>&1 || true
@@ -129,6 +129,57 @@ jobs:
           git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview-small
 
+  # A small update from one version to the next, on an emulated phone, and the kept chats in the new one.
+  update:
+    if: contains(github.event.head_commit.message, '[update]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build
+        run: |
+          mkdir -p /tmp/phone /tmp/upd
+          keytool -genkeypair -keystore /tmp/t.jks -storepass testtest -keypass testtest -alias t -keyalg RSA -validity 100 -dname CN=t 2>/dev/null
+          export SIGNING_KEYSTORE_B64=$(base64 -w0 /tmp/t.jks) SIGNING_STORE_PASSWORD=testtest SIGNING_KEY_ALIAS=t SIGNING_KEY_PASSWORD=testtest SIGNING_CERT_SHA256=x
+          python3 tools/phone/steps.py "Add the Android project files" "Add Firebase Messaging to the Android app" "Configure private release signing" "Sync the in-app version label" "Turn on R8 code shrinking & obfuscation (release build)" "Turn off release lint" > /tmp/phone/steps.txt
+          # the test server on this machine stands for GitHub and for our server
+          sed -i 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml
+          sed -i 's#"https://github.com/shamarcassim1219-cmd/VideoSaver/releases/download"#"http://10.0.2.2:8099/dl"#; s#return "https://zanebot.online/get/#return "" + "http://10.0.2.2:8099/whole.apk?#; s#startsWith("https://")#startsWith("http")#g' android/app/src/main/kotlin/com/shamar/videosaver/UpdateDownloader.kt
+          flutter pub get > /dev/null && bash tools/ci/media3.sh && bash tools/ci/small_apk.sh gradle
+          B="flutter build apk --release --obfuscate --split-debug-info=build/symbols --target-platform android-x64"
+          ($B 2>&1 | tail -30) > /tmp/phone/build.txt; cp build/app/outputs/flutter-apk/app-release.apk /tmp/upd/old.apk
+          cp tools/phone/keep_main.dart lib/keep_main.dart
+          ($B -t lib/keep_main.dart --build-number 99999 --build-name 9.9.9 2>&1 | tail -30) >> /tmp/phone/build.txt
+          J=android/app/src/main/java; mkdir /tmp/delta; javac -nowarn -d /tmp/delta $J/com/jcraft/jzlib/*.java $J/com/shamar/videosaver/Delta.java tools/ci/delta/Repack.java
+          java -cp /tmp/delta Repack build/app/outputs/flutter-apk/app-release.apk /tmp/a.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); $BT/zipalign -f -p 4 /tmp/a.apk /tmp/b.apk
+          $BT/apksigner sign --ks /tmp/t.jks --ks-pass pass:testtest --ks-key-alias t --out /tmp/upd/whole.apk /tmp/b.apk
+          pip install -q bsdiff4 --break-system-packages || pip install -q bsdiff4
+          python3 tools/ci/delta/make.py /tmp/upd/old.apk /tmp/upd/whole.apk /tmp/upd/good.patch
+          sha256sum /tmp/upd/old.apk | cut -c1-16 > /tmp/upd/id; cp /tmp/upd/good.patch /tmp/upd/$(cat /tmp/upd/id).patch; ls -l /tmp/upd >> /tmp/phone/build.txt
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          disable-animations: true
+          script: bash tools/phone/upd.sh
+      - name: Hand over the results
+        if: always()
+        run: |
+          cd /tmp/phone && git init -q -b preview-upd && git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview-upd
+
   # Zane Music on an emulated phone, made like the released app: looks up a song's sound, plays it, and goes on with the screen off.
   music:
     if: contains(github.event.head_commit.message, '[music]')
@@ -173,6 +224,53 @@ jobs:
           cd /tmp/phone && git init -q -b "preview-music-${{ matrix.api }}" && git add -A
           git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "preview-music-${{ matrix.api }}"
+
+  # SteadyNet on emulated phones: the service asks, the tile works, and Airplane mode is switched on and off again by itself.
+  steady:
+    if: contains(github.event.head_commit.message, '[steady]')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 33, 35]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build
+        run: |
+          mkdir -p /tmp/phone
+          python3 tools/phone/steps.py "Add the Android project files" "Add Firebase Messaging to the Android app" "Turn on R8 code shrinking & obfuscation (release build)" "Turn off release lint" > /tmp/phone/steps.txt
+          flutter pub get > /dev/null && bash tools/ci/media3.sh
+          bash tools/ci/small_apk.sh gradle   # packed as in the release: nothing that the songs need may be missing
+          # the graphics of the pretend phone are done by the processor: Vulkan makes the emulator itself fall over
+          sed -i 's|</application>|<meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" /></application>|' android/app/src/main/AndroidManifest.xml
+          cp tools/phone/steady_main.dart lib/steady_main.dart
+          (flutter build apk --release --obfuscate --split-debug-info=build/symbols -t lib/steady_main.dart --target-platform android-x64 2>&1 | tail -60) > /tmp/phone/build.txt || true
+          ls -l build/app/outputs/flutter-apk/ >> /tmp/phone/build.txt || true
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          ram-size: 4096M
+          cores: 4
+          disable-animations: true
+          script: bash tools/phone/steady.sh
+      - name: Hand over the results
+        if: always()
+        run: |
+          cd /tmp/phone && git init -q -b "preview-steady-${{ matrix.api }}" && git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "preview-steady-${{ matrix.api }}"
 
   # The change of the signing key, tried on emulated phones with throw-away keys: does the update install, is the data kept, and is
   # an APK that has only the old key refused?

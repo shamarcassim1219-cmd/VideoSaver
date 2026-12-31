@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
+import '../core/risk.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/native.dart';
@@ -48,6 +49,7 @@ class _VideoCallPageState extends State<VideoCallPage> {
   @override
   void initState() {
     super.initState();
+    riskFirst(this, 'vcall');
     _load();
     if (widget.video != null) WidgetsBinding.instance.addPostFrameCallback((_) => _take(widget.video!));
   }

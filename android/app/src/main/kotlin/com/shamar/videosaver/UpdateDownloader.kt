@@ -40,6 +40,10 @@ object UpdateDownloader {
         if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
     } catch (e: Exception) { 0 }
 
+    fun versionName(c: Context): String = try {
+        c.packageManager.getPackageInfo(c.packageName, 0).versionName.orEmpty()
+    } catch (e: Exception) { "" }
+
     /** Starts the download, or keeps the one that is already running / finished. false = this phone cannot do it. */
     @Synchronized
     fun start(c: Context, url: String, code: Int, name: String, metered: Boolean, url2: String = ""): Boolean {
@@ -54,18 +58,21 @@ object UpdateDownloader {
             // a Wi-Fi only download becomes a normal one when the person asks for it
             if (state == "running" && !stuck && (!metered || p.getBoolean("metered", false))) return true
         }
+        val noSmall = p.getInt("noSmall", 0) == code
         clear(c)
+        // first only what changed; when there is no such file for the APK of this phone, the whole one
+        val small = if (noSmall) "" else smallUrl(c, code, name)
         return try {
-            val req = DownloadManager.Request(Uri.parse(url))
+            val req = DownloadManager.Request(Uri.parse(small.ifEmpty { url }))
                 .setTitle("Zonara $name")
                 .setDescription("Update")
                 .setMimeType("application/vnd.android.package-archive")
-                .setDestinationInExternalFilesDir(c, null, "update-$code.apk")
+                .setDestinationInExternalFilesDir(c, null, if (small.isEmpty()) "update-$code.apk" else "update-$code.patch")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
                 .setAllowedOverMetered(metered)
                 .setAllowedOverRoaming(metered)
             val id = dm(c).enqueue(req)
-            p.edit().putLong("id", id).putInt("code", code).putString("name", name).putString("url", url).putString("url2", url2).putBoolean("metered", metered).putLong("at", System.currentTimeMillis()).apply()
+            p.edit().putLong("id", id).putInt("code", code).putString("name", name).putString("url", url).putString("url2", url2).putBoolean("metered", metered).putBoolean("small", small.isNotEmpty()).putLong("at", System.currentTimeMillis()).apply()
             true
         } catch (e: Exception) { false }
     }
@@ -76,8 +83,60 @@ object UpdateDownloader {
         val p = prefs(c)
         val id = p.getLong("id", -1L)
         if (id >= 0) try { dm(c).remove(id) } catch (e: Exception) { }
-        c.getExternalFilesDir(null)?.listFiles()?.filter { it.name.startsWith("update-") && it.name.endsWith(".apk") }?.forEach { it.delete() }
-        p.edit().remove("id").remove("code").remove("name").remove("url").remove("metered").remove("ready").apply()
+        c.getExternalFilesDir(null)?.listFiles()?.filter { it.name.startsWith("update-") && (it.name.endsWith(".apk") || it.name.endsWith(".patch") || it.name.endsWith(".part")) }?.forEach { it.delete() }
+        p.edit().remove("small").remove("id").remove("code").remove("name").remove("url").remove("metered").remove("ready").apply()
+    }
+
+    private const val FILES = "https://github.com/shamarcassim1219-cmd/VideoSaver/releases/download"
+
+    /** Where the small update for exactly the APK of this phone would be, "" = it cannot be known. */
+    fun smallUrl(c: Context, code: Int, name: String): String {
+        if (!Regex("[0-9.]+").matches(name)) return ""
+        val id = myId(c)
+        return if (id.isEmpty()) "" else "$FILES/msbot-v$name-$code/$id.patch"
+    }
+
+    /** The first 16 of the SHA-256 of the installed APK; read once for each installed version. */
+    private fun myId(c: Context): String = try {
+        val p = prefs(c)
+        val f = File(c.applicationInfo.sourceDir)
+        val k = "${f.path} ${f.length()} ${f.lastModified()}"
+        if (p.getString("mineOf", "") == k) p.getString("mine", "").orEmpty()
+        else Delta.hex(Delta.sha(f)).take(16).also { p.edit().putString("mineOf", k).putString("mine", it).apply() }
+    } catch (e: Exception) { "" }
+
+    @Volatile private var joining = 0
+
+    /** The small update is here: the new APK is made from the installed one, beside the screen. */
+    private fun join(c: Context, code: Int, file: File) {
+        joining = code
+        Thread {
+            val patch = File(file.parentFile, "update-$code.patch")
+            val made = try { Delta.apply(File(c.applicationInfo.sourceDir), patch, file); verify(c, file.absolutePath) } catch (e: Throwable) {
+                android.util.Log.w("ZonaraUpdate", "small update: ${e.message}"); false
+            }
+            synchronized(this) {
+                val p = prefs(c)
+                if (p.getInt("code", 0) == code && p.getBoolean("small", false)) {
+                    if (made) { patch.delete(); p.edit().putBoolean("ready", true).apply() } else whole(c)
+                } else file.delete()   // stopped meanwhile
+                joining = 0
+            }
+            if (made) finished(c)
+        }.start()
+    }
+
+    /** No small update, or it did not fit: the whole APK, without asking again. */
+    private fun whole(c: Context): Boolean {
+        val p = prefs(c)
+        val code = p.getInt("code", 0)
+        val url = p.getString("url", "").orEmpty()
+        val url2 = p.getString("url2", "").orEmpty()
+        val name = p.getString("name", "").orEmpty()
+        val metered = p.getBoolean("metered", false)
+        p.edit().putInt("noSmall", code).apply()
+        clear(c)
+        return start(c, url, code, name, metered, url2)
     }
 
     /** state: none | running | ready | failed; wait: "wifi" / "net" while it is waiting; got / total in bytes; path when ready. */
@@ -99,6 +158,13 @@ object UpdateDownloader {
             fun n(col: String) = q.getLong(q.getColumnIndexOrThrow(col))
             val got = n(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
             val total = n(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            if (p.getBoolean("small", false)) when (n(DownloadManager.COLUMN_STATUS).toInt()) {
+                DownloadManager.STATUS_SUCCESSFUL -> {
+                    if (joining != code) join(c.applicationContext, code, file)
+                    return mapOf("state" to "running", "code" to code, "got" to total, "total" to total, "small" to true, "join" to true)
+                }
+                DownloadManager.STATUS_FAILED -> return if (whole(c)) mapOf("state" to "running", "code" to code, "got" to 0L, "total" to 0L) else mapOf("state" to "failed", "code" to code)
+            }
             return when (n(DownloadManager.COLUMN_STATUS).toInt()) {
                 DownloadManager.STATUS_SUCCESSFUL ->
                     if (verify(c, file.absolutePath)) {
@@ -106,9 +172,9 @@ object UpdateDownloader {
                         mapOf("state" to "ready", "code" to code, "path" to file.absolutePath)
                     } else { clear(c); mapOf("state" to "failed", "code" to code, "bad" to true) }
                 DownloadManager.STATUS_FAILED -> mapOf("state" to "failed", "code" to code)
-                DownloadManager.STATUS_PAUSED -> mapOf("state" to "running", "code" to code, "got" to got, "total" to total,
+                DownloadManager.STATUS_PAUSED -> mapOf("state" to "running", "code" to code, "got" to got, "total" to total, "small" to p.getBoolean("small", false),
                     "wait" to (if (n(DownloadManager.COLUMN_REASON).toInt() == DownloadManager.PAUSED_QUEUED_FOR_WIFI) "wifi" else "net"))
-                else -> mapOf("state" to "running", "code" to code, "got" to got, "total" to total)
+                else -> mapOf("state" to "running", "code" to code, "got" to got, "total" to total, "small" to p.getBoolean("small", false))
             }
         }
         clear(c)   // cancelled by the person in the notification bar
@@ -161,6 +227,8 @@ object UpdateDownloader {
             con.readTimeout = 10_000
             val j = try { org.json.JSONObject(con.inputStream.bufferedReader().readText()) } finally { con.disconnect() }
             val name = j.optString("name"); val code = j.optInt("code")
+            // a small update (same version) waits in Settings: nothing by itself, no notification
+            if (name == versionName(c) && !j.optBoolean("force") && j.optInt("min") <= versionCode(c)) return
             start(c, near(name, code).ifEmpty { j.optString("url") }, code, name, false, j.optString("url"))
         } catch (e: Exception) { }
     }

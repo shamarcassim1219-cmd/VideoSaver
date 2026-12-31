@@ -80,7 +80,8 @@ class Updater {
     return {
       ...j,
       'url': 'https://zanebot.online/get/Zanebot-$name-$code$part.apk',
-      'url2': 'https://github.com/shamarcassim1219-cmd/VideoSaver/releases/download/msbot-v$name-$code/Zanebot-$name.apk',
+      // the second way has only this phone's part too, so a broken download never turns into the big file
+      'url2': 'https://github.com/shamarcassim1219-cmd/VideoSaver/releases/download/msbot-v$name-$code/Zanebot-$name${part.isEmpty ? '.apk' : '$part.pkg'}',
       'url3': j['url'],
       if (part.isNotEmpty) 'size': 0, // the server's size is the one of the file for all phones
     };
@@ -112,10 +113,53 @@ class Updater {
     await readDownload();
   }
 
-  /// Everything that follows from the server's answer: the banner, and the quiet download on Wi-Fi.
-  Future<void> _found(Map<String, dynamic> j, bool newer) async {
-    available.value = newer ? j : null;
-    if (newer) await startBackground(j, metered: false);
+  final Map<int, int> _bytes = {};
+
+  /// A small update: the version stays the same, only a part changed. It waits in Settings with its size.
+  Future<bool> _small(Map<String, dynamic> j, int mine) async {
+    if (j['force'] == true || ((j['min'] as num?)?.toInt() ?? 0) > mine) return false;
+    try {
+      return await _ch.invokeMethod<String>('versionName') == (j['name'] ?? '').toString();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// What will really come down: the file with only the changes, or this phone's whole file when there is none.
+  Future<int> _size(Map<String, dynamic> j) async {
+    final code = (j['code'] as num).toInt();
+    final known = _bytes[code];
+    if (known != null) return known;
+    var urls = <String>[];
+    try {
+      urls.add(await _ch.invokeMethod<String>('smallUrl', {'code': code, 'name': (j['name'] ?? '').toString()}) ?? '');
+    } catch (_) {}
+    urls = [...urls, (j['url2'] ?? '').toString()];
+    for (final u in urls) {
+      if (!u.startsWith('https://')) continue;
+      try {
+        final r = await http.head(Uri.parse(u)).timeout(const Duration(seconds: 12));
+        final n = int.tryParse(r.headers['content-length'] ?? '') ?? 0;
+        if (r.statusCode == 200 && n > 0) return _bytes[code] = n;
+      } catch (_) {}
+    }
+    return 0;
+  }
+
+  /// Everything that follows from the server's answer: the banner, and (for a new version) the quiet download on Wi-Fi.
+  /// True when it is a small update.
+  Future<bool> _found(Map<String, dynamic> j, bool newer, int mine) async {
+    if (!newer) {
+      available.value = null;
+      return false;
+    }
+    if (await _small(j, mine)) {
+      available.value = {...j, 'small': true, 'bytes': await _size(j)};
+      return true;
+    }
+    available.value = j;
+    await startBackground(j, metered: false);
+    return false;
   }
 
   /// Quiet look for a new version (no sheet): feeds [available]. At most every 10 minutes unless [force].
@@ -135,7 +179,7 @@ class Updater {
       final j = await _straight(jsonDecode(r.body) as Map<String, dynamic>);
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
-      await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
+      await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'), mine);
     } catch (_) {}
   }
 
@@ -181,30 +225,28 @@ class Updater {
   /// "Update" was tapped: the download starts at once, with what is known already. When it is here, Android's "Install" comes by itself.
   Future<void> start(BuildContext context) async {
     final j = available.value;
-    if (isIos || j == null || !(j['url'] ?? '').toString().startsWith('https://')) return check(context, force: true, tellIfNone: true, autoStart: true);
+    if (isIos || j == null || !(j['url'] ?? '').toString().startsWith('https://')) return check(context, force: true, tellIfNone: true);
     if (_showing) return;
     _showing = true;
     try {
-      await _sheet(context, j, j['force'] == true, true);
+      await _sheet(context, j, j['force'] == true);
     } finally {
       _showing = false;
     }
   }
 
-  Future<void> _sheet(BuildContext context, Map<String, dynamic> j, bool forced, bool autoStart) => showModalBottomSheet<void>(
+  Future<void> _sheet(BuildContext context, Map<String, dynamic> j, bool forced) => showModalBottomSheet<void>(
         context: context,
         // never dismiss by tapping outside: that was closing it by accident and it kept coming back
         isDismissible: false,
         enableDrag: false,
         isScrollControlled: true,
-        builder: (_) => _UpdateSheet(updater: this, info: j, forced: forced, autoStart: autoStart),
+        builder: (_) => _UpdateSheet(updater: this, info: j, forced: forced),
       );
 
   /// Checks (at most every 30 minutes unless [force]) and shows the update sheet when a newer version exists.
   /// [forceSheet] makes the sheet non-skippable (used by the "Update needed" block screen).
-  /// [autoStart] starts the download the moment the sheet opens, with no extra tap — used when the
-  /// person already asked for this update by tapping the "update ready" notification themselves.
-  Future<void> check(BuildContext context, {bool force = false, bool forceSheet = false, bool tellIfNone = false, bool autoStart = false}) async {
+  Future<void> check(BuildContext context, {bool force = false, bool forceSheet = false, bool tellIfNone = false}) async {
     if (isIos) {
       if (_showing) return;
       final j = await _iphone();
@@ -231,7 +273,9 @@ class Updater {
       final j = await _straight(jsonDecode(r.body) as Map<String, dynamic>);
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
-      await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
+      final small = await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'), mine);
+      // a small update never jumps up by itself
+      if (small && !force && !forceSheet) return;
       if (code <= mine) {
         if (tellIfNone && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text('updNone', 'You have the newest version.'))));
@@ -251,7 +295,7 @@ class Updater {
       if (!forced && !force && !forceSheet && await _snoozed(code)) return;
       if (!context.mounted) return;
       _showing = true;
-      await _sheet(context, j, forced, autoStart);
+      await _sheet(context, j, forced);
     } catch (_) {
       // offline or server problem: try again next time. Somebody who asked for it is told.
       if (tellIfNone && context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text('updFailed', 'Download failed. Check the internet and try again.'))));
@@ -421,24 +465,21 @@ class _UpdateSheet extends StatefulWidget {
   final Updater updater;
   final Map<String, dynamic> info;
   final bool forced;
-  final bool autoStart;
-  const _UpdateSheet({required this.updater, required this.info, required this.forced, this.autoStart = false});
+  const _UpdateSheet({required this.updater, required this.info, required this.forced});
   @override
   State<_UpdateSheet> createState() => _UpdateSheetState();
 }
 
 class _UpdateSheetState extends State<_UpdateSheet> {
-  double? _progress; // null = not downloading
+  double? _progress = 0; // null = not downloading
   String? _msg;
   String? _apk;
 
   @override
   void initState() {
     super.initState();
-    // Tapped the "update ready" notification themselves — they already asked for this update, so
-    // don't make them tap "Update now" again: start the download the moment the sheet is on screen.
-    // Otherwise a download that is already going (or finished) is shown as it is, not as a new "Update now".
-    WidgetsBinding.instance.addPostFrameCallback((_) => widget.autoStart ? _go() : _join());
+    // "Update" was tapped already: the download starts (or the one that is going is shown) without a second tap
+    WidgetsBinding.instance.addPostFrameCallback((_) => _go());
   }
 
   @override
@@ -450,40 +491,20 @@ class _UpdateSheetState extends State<_UpdateSheet> {
 
   int get _code => (widget.info['code'] as num?)?.toInt() ?? 0;
 
-  Future<void> _join() async {
-    final d = await u.readDownload();
-    if (!mounted || _working || (d['code'] as num?)?.toInt() != _code) return;
-    if (d['state'] == 'ready') return setState(() => _apk = (d['path'] ?? '').toString());
-    if (d['state'] != 'running' || d['wait'] == 'wifi') return; // waiting for Wi-Fi: "Update now" gets it on mobile data
-    setState(() => _progress = (u.fraction ?? 0).clamp(0.0, 0.99).toDouble());
-    final path = await _background(join: true);
-    if (!mounted || path == null || path.isEmpty) return;
-    setState(() {
-      _apk = path;
-      _progress = null;
-    });
-  }
-
   Updater get u => widget.updater;
   String t(String k, String f, [Map<String, String> a = const {}]) => u.text(k, f, a);
   bool get _working => _progress != null; // downloading / verifying / installing
   bool _bg = false; // Android is downloading: the sheet may be closed, the download goes on
-  String _wait = '';
-  bool _stuck = false; // Android's downloader did not get anything
+  String _wait = '', _mb = '';
 
   /// Through Android's DownloadManager. Returns the APK's path, '' = closed meanwhile, null = download it here instead.
-  /// [join] = only follow the download that is already going: it never starts one that the person did not ask for.
-  Future<String?> _background({bool join = false}) async {
+  Future<String?> _background() async {
     var restarts = 0, still = 0;
 
     num last = -1;
     // starting a running download again would throw away what it has got so far
     final now = await u.readDownload();
     final going = now['state'] == 'running' && now['wait'] != 'wifi' && (now['code'] as num?)?.toInt() == _code;
-    if (_stuck) {
-      await u.clearDownload();
-      return null; // Android's downloader did nothing before: straight to the app's own download
-    }
     if (!going && !await u.startBackground(widget.info, metered: true)) return null;
     if (mounted) setState(() => _bg = true);
     while (mounted) {
@@ -492,13 +513,6 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       if (d['state'] == 'ready') {
         setState(() => _bg = false);
         return (d['path'] ?? '').toString();
-      }
-      if (join && (d['state'] != 'running' || d['wait'] == 'wifi')) {
-        setState(() { // stopped or waiting for Wi-Fi: the person decides with "Update now"
-          _bg = false;
-          _progress = null;
-        });
-        return '';
       }
       if ((d['state'] == 'failed' || d['wait'] == 'wifi') && restarts++ < 2) {
         if (!await u.startBackground(widget.info, metered: true)) return null;
@@ -512,22 +526,16 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         break; // failed again
       }
       final got = (d['got'] as num?) ?? 0;
-      still = got == last ? still + 1 : 0;
+      still = got == last && d['join'] != true ? still + 1 : 0;
       last = got;
       // some phones never let the DownloadManager begin: get it inside the app instead
       // (or it keeps "waiting for the internet" although there is one): nothing came for 10 seconds
-      if (still >= 11 && (got <= 0 || d['wait'] == 'net')) {
-        if (!join) break;
-        setState(() { // never sit at 0%: the person gets the "Update now" button back
-          _bg = false;
-          _progress = null;
-          _stuck = true;
-        });
-        return '';
-      }
+      if (still >= 11 && (got <= 0 || d['wait'] == 'net')) break;
       setState(() {
         _progress = (u.fraction ?? 0).clamp(0.0, 0.99).toDouble();
         _wait = (d['wait'] ?? '').toString();
+        final all = (d['total'] as num?) ?? 0;
+        _mb = all > 0 ? '${(all / 1048576).toStringAsFixed(1)} MB' : '';
       });
       await Future.delayed(const Duration(milliseconds: 900));
     }
@@ -670,90 +678,69 @@ class _UpdateSheetState extends State<_UpdateSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final notes = (widget.info['notes'] ?? '').toString();
     // follows the app's light / dark colours
     final dark = Theme.of(context).brightness == Brightness.dark;
     final green = dark ? const Color(0xFFEADCC6) : const Color(0xFF6B5638);
-    final soft = dark ? const Color(0xFF29292A) : const Color(0xFFF0E9DD);
-    final circle = dark ? const Color(0xFF35322C) : const Color(0xFFF1E7D6);
     final sub = dark ? const Color(0xFFABA8A2) : const Color(0xFF6E6559);
-    final text = dark ? const Color(0xFFFAF8F5) : const Color(0xFF211B14);
     final track = dark ? const Color(0xFF373738) : const Color(0xFFE2D9CA);
     final red = dark ? const Color(0xFFFF6B5E) : const Color(0xFFC9362B);
-    // back button: blocked while working or forced; otherwise "Later" (remembers the snooze)
+    // back button: blocked while installing or forced; otherwise it closes (and remembers the snooze)
+    final canClose = !widget.forced && (!_working || _bg);
     return PopScope(
-      canPop: !widget.forced && (!_working || _bg),
+      canPop: canClose,
       onPopInvoked: (didPop) {
-        if (didPop) u._remember((widget.info['code'] as num?)?.toInt() ?? 0);
+        if (didPop) u._remember(_code);
       },
       child: SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(24, widget.forced ? 24 : 12, 24, 20),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (!widget.forced)
-            Center(child: Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: track, borderRadius: BorderRadius.circular(2)))),
-          Container(
-            width: 64,
-            height: 64,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: circle, shape: BoxShape.circle),
-            child: Icon(Icons.system_update_rounded, color: green, size: 32),
-          ),
-          const SizedBox(height: 14),
-          Text(t('updTitle', 'Update available'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 4),
-          Text(t('updNew', '${u.appName} ${widget.info['name']} is ready', {'app': u.appName, 'v': '${widget.info['name']}'}),
-              textAlign: TextAlign.center, style: TextStyle(color: sub)),
-          if (notes.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Container(
-              constraints: const BoxConstraints(maxHeight: 180),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: soft, borderRadius: BorderRadius.circular(12)),
-              child: SingleChildScrollView(child: Text(notes, style: TextStyle(fontSize: 14, color: text))),
-            ),
-          ],
-          const SizedBox(height: 18),
-          if (_progress != null) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(value: _progress == 0 ? null : _progress, minHeight: 8, color: green, backgroundColor: track),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _progress! >= 1 ? t('updInstalling', 'Installing…') : t('updDownloading', 'Downloading… ${((_progress ?? 0) * 100).round()}%', {'p': '${((_progress ?? 0) * 100).round()}'}),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: sub),
-            ),
-            if (_bg) ...[
-              if (_wait.isNotEmpty) Text(t('updWait', 'Waiting for the internet…'), textAlign: TextAlign.center, style: TextStyle(color: red, fontSize: 13)),
-              const SizedBox(height: 4),
-              Text(t('updBgInfo', 'You can close the app. The download goes on and a notification tells you when it is ready.'),
-                  textAlign: TextAlign.center, style: TextStyle(color: sub, fontSize: 12.5)),
-              if (!widget.forced)
-                TextButton(onPressed: () => Navigator.pop(context), child: Text(t('updBg', 'Continue in the background'))),
-            ],
-          ] else ...[
-            if (_msg != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_msg!, textAlign: TextAlign.center, style: TextStyle(color: red))),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 16, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SizedBox(
-              height: 52,
-              child: FilledButton(
-                onPressed: _go,
-                style: FilledButton.styleFrom(backgroundColor: green, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                child: Text(_apk != null ? t('updInstall', 'Install now') : t('updNow', 'Update now'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-              ),
+              height: 40,
+              child: Row(children: [
+                Expanded(child: Text('${u.appName} ${widget.info['name'] ?? ''}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+                if (canClose)
+                  IconButton(
+                      onPressed: () {
+                        u._remember(_code);
+                        Navigator.pop(context);
+                      },
+                      icon: Icon(Icons.close_rounded, color: sub)),
+              ]),
             ),
-            if (!widget.forced)
-              TextButton(
-                  onPressed: () {
-                    u._remember((widget.info['code'] as num?)?.toInt() ?? 0);
-                    Navigator.pop(context);
-                  },
-                  child: Text(t('updLater', 'Later'))),
-          ],
-        ]),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: _progress != null
+                  ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(value: _progress == 0 ? null : _progress, minHeight: 8, color: green, backgroundColor: track),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _progress! >= 1 ? t('updInstalling', 'Installing…') : '${(_progress! * 100).round()}%${_mb.isEmpty ? '' : '  ·  $_mb'}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: sub),
+                      ),
+                      if (_bg && _wait.isNotEmpty)
+                        Text(t('updWait', 'Waiting for the internet…'), textAlign: TextAlign.center, style: TextStyle(color: red, fontSize: 13)),
+                    ])
+                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      if (_msg != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_msg!, textAlign: TextAlign.center, style: TextStyle(color: red))),
+                      SizedBox(
+                        height: 52,
+                        child: FilledButton(
+                          onPressed: _go,
+                          style: FilledButton.styleFrom(backgroundColor: green, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                          child: Text(_apk != null ? t('updInstall', 'Install') : t('updNow', 'Update'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    ]),
+            ),
+          ]),
+        ),
       ),
-    ),
     );
   }
 }

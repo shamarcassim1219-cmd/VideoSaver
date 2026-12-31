@@ -79,6 +79,7 @@ class _MusicSearchState extends State<MusicSearch> {
         final l = await MusicApi.songs(q);
         if (!mounted || n != _n) return;
         _songs = l;
+        Music.I.warm(l.take(2));
       } else {
         final l = await MusicApi.pages(q, _what);
         if (!mounted || n != _n) return;
@@ -123,7 +124,7 @@ class _MusicSearchState extends State<MusicSearch> {
         for (final (i, s) in top.indexed)
           Row(children: [
             SizedBox(width: 38, child: Text('${i + 1}', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: i == 0 ? VC.green : VC.sub))),
-            Expanded(child: SongRow(s, onTap: () => Music.I.play(top, i))),
+            Expanded(child: SongRow(s, onTap: () => Music.I.play([s]))),
           ]),
       Padding(padding: const EdgeInsets.fromLTRB(6, 18, 6, 10), child: Text(tx('Moods'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: VC.text))),
       const _Moods(),

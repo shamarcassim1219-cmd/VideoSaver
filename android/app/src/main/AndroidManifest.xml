@@ -17,6 +17,9 @@
     <!-- Zane Music plays with the screen off -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- SteadyNet keeps the mobile internet awake, also after the phone was started again -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Chat "Location" attach: share your current location -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -110,6 +113,57 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+        <service
+            android:name=".SteadyService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the mobile data connection awake with a very small request, switched on by the user." />
+        </service>
+        <service
+            android:name=".SteadyTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_msbot"
+            android:label="SteadyNet"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <!-- switches Airplane mode for "Refresh", only when the person chose Zonara as the digital assistant app -->
+        <service
+            android:name=".SteadyAssist"
+            android:exported="true"
+            android:label="Zonara"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/steady_assist" />
+        </service>
+        <service
+            android:name=".SteadySessions"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service
+            android:name=".SteadySpeech"
+            android:exported="true"
+            android:label="Zonara">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name=".SteadyBoot"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name=".ApkProvider"
             android:authorities="com.shamar.videosaver.apk"
@@ -126,6 +180,14 @@
     </application>
 
     <queries>
+        <!-- the games of the phone, for the Game mode of SteadyNet -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />

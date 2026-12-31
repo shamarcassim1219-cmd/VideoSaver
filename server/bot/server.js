@@ -15,6 +15,8 @@ import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './sp
 import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
 import { once } from './once.js'
+import { v2rayStatus, v2rayMake, v2rayReport, v2rayLive, v2rayAdmin } from './v2ray.js'
+const V2RAY_AGENT_KEY = process.env.V2RAY_AGENT_KEY || ''
 import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
 import { communityAdmin } from './community.js'
 import { initGuide, guidePublic, guideFile, guideAdmin, howtoList, howtoFile, howtoAdmin } from './guide.js'
@@ -781,6 +783,10 @@ async function adminRoute(req, res, url, clientIp) {
       const out = pollAdmin(req.method === 'POST' ? await readBody(req) : null)
       return send(res, out.error ? 400 : 200, out)
     }
+    if (url.pathname === '/admin/v2ray') {
+      const out = v2rayAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
+    }
     // promo codes that new people type when they make their account, and who came through which code
     if (url.pathname === '/admin/codes' || url.pathname.startsWith('/admin/codes/')) {
       const post = req.method === 'POST', b = post ? await readBody(req) : null
@@ -1278,6 +1284,15 @@ async function handle(req, res) {
       }
       return send(res, 200, { ok: true, items: r.items })
     } catch (e) { return send(res, 503, { error: e.message === 'bad_chat' ? 'bad_chat' : 'failed' }) }
+  }
+  // the V2Ray VPS agent reports usage and asks who may stay on (its key lives in Shamar > Server > Keys)
+  if (url.pathname === '/api/v2ray/agent' || url.pathname.startsWith('/api/v2ray/agent/')) {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+    const b = await readBody(req, 200_000)
+    if (!V2RAY_AGENT_KEY || !safeEqual(String(b.key || ''), V2RAY_AGENT_KEY)) return send(res, 401, { error: 'bad_key' })
+    const part = url.pathname.slice('/api/v2ray/agent'.length).replace(/^\//, '')
+    if (part === 'report') { for (const r of (Array.isArray(b.usage) ? b.usage : [])) v2rayReport(String(r.acc || ''), r.bytes) }
+    return send(res, 200, { ok: true, live: v2rayLive() })
   }
   // Zonara Support, the helpers' app: its own login (password + email code), so it stands before the app's checks
   if (url.pathname.startsWith('/api/agent/')) {
@@ -1827,6 +1842,15 @@ async function handle(req, res) {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const out = pollVote(body.poll, String(body.k || ''), body.text, body[ACC] || '', web ? '' : String(body.phone || ''), mail)
         return send(res, out.error ? (out.error === 'need_login' ? 401 : out.error === 'poll_over' ? 409 : 400) : 200, out)
+      }
+
+      // V2Ray: the VPN that runs on Shamar's own VPS (v2ray.js)
+      case '/api/v2ray':
+        return send(res, 200, v2rayStatus(body[ACC] || '', accountPro(req)))
+      case '/api/v2ray/make': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const out = v2rayMake(body[ACC] || '', body, accountPro(req))
+        return send(res, out.error ? (out.error === 'need_login' ? 401 : out.error === 'off' ? 409 : 400) : 200, out)
       }
 
       // Plans (prices) the app shows

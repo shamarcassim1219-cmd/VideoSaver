@@ -53,6 +53,17 @@ class Social {
     return me;
   }
 
+  /// What is heard most in Zonara now. Nothing without a login, without internet or with an older server.
+  Future<List<Song>> trend() async {
+    if (!AccountApi.I.loggedIn || closed.value) return const [];
+    try {
+      final d = await music('trend').timeout(const Duration(seconds: 5));
+      return [for (final m in (d['songs'] as List? ?? const []).whereType<Map>()) Song.of(m)].where((s) => RegExp(r'^[\w-]{11}$').hasMatch(s.id)).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<void> sendKey() async {
     try {
       await Lock.I.start();

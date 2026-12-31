@@ -1,19 +1,27 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:video_player/video_player.dart';
 
+import '../core/account_api.dart';
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/christmas.dart';
 import '../core/config.dart';
+import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/native.dart';
 import '../core/theme.dart';
+import 'howto_page.dart' show HowToVideo;
 import 'settings_screen.dart' show SupportUnread;
 import 'tick.dart';
 
@@ -50,11 +58,25 @@ class _HelpChatScreenState extends State<HelpChatScreen> with NoSnow {
     if (_lastId.isNotEmpty && _lastAcc == _acc) {
       _id = _lastId;
       _loading = false;
+    } else {
+      // the app was closed since: the chat that was open the last time is kept on the phone
+      PageKeep.get('help').then((h) {
+        final id = (h?['id'] ?? '').toString();
+        if (!mounted || !_loading || id.isEmpty) return;
+        setState(() {
+          _id = id;
+          _kept = true;
+          _loading = false;
+        });
+      });
     }
     _find();
   }
 
+  bool _kept = false; // _id is only what this phone remembers
+
   Future<void> _find() async {
+    final acc = AccountApi.I.email;
     try {
       final list = await BotApi.I.threads();
       final help = list.where((t) => t['type'] == 'help').toList();
@@ -65,7 +87,10 @@ class _HelpChatScreenState extends State<HelpChatScreen> with NoSnow {
         _id = unseen.first['id'] as String;
       } else if (open.isNotEmpty) {
         _id = open.first['id'] as String;
+      } else if (_kept) {
+        _id = null; // that chat is over
       }
+      PageKeep.put('help', {'id': _id ?? ''}, acc: acc);
     } catch (_) {}
     _lastId = _id ?? '';
     _lastAcc = _acc;
@@ -146,7 +171,7 @@ class _MyMessagesScreenState extends State<MyMessagesScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(tr('subj_${t['subject']}'), style: const TextStyle(fontWeight: FontWeight.w700)),
                   if (last != null)
-                    Text('${last['from'] == 'admin' ? 'Shamzzz team' : tr('you')}: ${last['text']}',
+                    Text('${last['from'] == 'admin' ? (t['helper'] is Map ? (t['helper'] as Map)['name'] : 'Shamzzz team') : tr('you')}: ${last['text']}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VC.sub)),
                 ]),
               ),
@@ -184,6 +209,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Uint8List? _photo;
   bool _loading = false;
   int _askNo = 0; // goes up with every send: an answer that was asked for before it is old
+  int _rated = 0; // the stars just given
   DateTime _toldTyping = DateTime(2000);
   final _shown = <int>{}; // answers that have been written out already
   Set<int>? _old; // the messages that were there when the page was opened
@@ -215,7 +241,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
     super.initState();
     _id = widget.threadId;
     _t = _keep[_id];
-    if (_t != null) WidgetsBinding.instance.addPostFrameCallback((_) => _toBottom(jump: true));
+    if (_t != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _toBottom(jump: true));
+    } else if (_id != null) {
+      final id = _id!;
+      PageKeep.get('help $id').then((t) {
+        if (!mounted || t == null || _t != null || _id != id) return;
+        setState(() => _t = t);
+        _toBottom(jump: true);
+      });
+    }
     _load();
     _poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => _load());
   }
@@ -232,9 +267,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final id = _id;
     if (id == null || _loading || _going) return;
     _loading = true;
-    final no = _askNo;
+    final no = _askNo, acc = AccountApi.I.email;
     try {
       final t = await BotApi.I.thread(id);
+      _save(id, t, acc);
       if (!mounted || no != _askNo || id != _id) return;
       final grew = ((t['messages'] as List?)?.length ?? 0) != ((_t?['messages'] as List?)?.length ?? 0);
       final typing = t['typing'] == true && _t?['typing'] != true;
@@ -248,6 +284,15 @@ class _ThreadScreenState extends State<ThreadScreen> {
     } finally {
       _loading = false;
     }
+  }
+
+  static final _saved = <String, String>{}; // asked every moment: written only when something is new
+  static void _save(String id, Map<String, dynamic> t, String acc) {
+    final x = {...t}..remove('typing');
+    final s = jsonEncode(x);
+    if (_saved['$acc $id'] == s) return;
+    _saved['$acc $id'] = s;
+    PageKeep.put('help $id', x, acc: acc);
   }
 
   void _toBottom({bool jump = false}) => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -299,6 +344,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
       _id = t['id'] as String;
       _HelpChatScreenState._lastId = widget.helpMode ? _id! : _HelpChatScreenState._lastId;
       _keep[_id!] = t;
+      _save(_id!, t, AccountApi.I.email);
+      if (widget.helpMode) PageKeep.put('help', {'id': _id!}, acc: AccountApi.I.email);
       _out.remove(m);
       if (mounted) setState(() => _t = t);
       _toBottom();
@@ -318,11 +365,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
         final ai = _t?['ai'] == true && !closed;
         final waiting = !closed && (_t?['typing'] == true || (ai && _out.isEmpty && msgs.isNotEmpty && msgs.last['from'] == 'user'));
         final queue = closed ? null : _t?['queue'] as Map?;
+        final helper = live && !closed && !report ? _t!['helper'] as Map? : null; // a helper of ours is in the chat
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: barsFor(true, VC.bg).copyWith(systemNavigationBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark), // white signs on the green top
           child: Scaffold(
           body: Column(children: [
-            _head(live, report ? tr('subj_${_t!['subject']}') : live ? 'Shamzzz team' : 'Zonara Help', live && !report ? tx('In this chat with you') : report ? 'Shamzzz team' : tx('AI assistant')),
+            _head(live, report ? tr('subj_${_t!['subject']}') : helper != null ? '${helper['name']}' : live ? 'Shamzzz team' : 'Zonara Help', helper != null ? 'Zonara Support' : live && !report ? tx('In this chat with you') : report ? 'Shamzzz team' : tx('AI assistant'), photo: '${helper?['photo'] ?? ''}'),
             if (queue != null) _place(((queue['n'] as num?) ?? 1).toInt(), queue['here'] == true),
             Expanded(
               child: msgs.isEmpty
@@ -330,7 +378,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   : ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(12, 10, 12, 10), children: [
                       for (var i = 0; i < msgs.length; i++) ...[
                         if (i == 0 || _day(msgs[i]) != _day(msgs[i - 1])) _pill(_dayText(msgs[i])),
-                        if (msgs[i]['joined'] == true) _pill(tx('Shamzzz team is in the chat')) else _bubble(msgs[i]),
+                        if (msgs[i]['joined'] == true)
+                          _pill(msgs[i]['agent'] is Map || msgs[i]['helper'] != null ? '${msgs[i]['text']}' : tx('Shamzzz team is in the chat'))
+                        else if (msgs[i]['moved'] == true)
+                          _pill('${msgs[i]['text']}')
+                        else
+                          _bubble(msgs[i]),
                       ],
                       if (waiting) Row(crossAxisAlignment: CrossAxisAlignment.end, children: [_face(!live), const SizedBox(width: 8), const _TypingBubble()]),
                     ]),
@@ -341,6 +394,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    if (_t?['askRate'] == true) _stars(),
                     Text(tr('chatClosed'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 13)),
                     if (widget.helpMode) ...[
                       const SizedBox(height: 10),
@@ -349,6 +403,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         onPressed: () => setState(() {
                           _id = null;
                           _t = null;
+                          _rated = 0;
                         }),
                         icon: const Icon(Icons.add_comment_rounded, size: 18),
                         label: Text(tr('newChat')),
@@ -363,7 +418,35 @@ class _ThreadScreenState extends State<ThreadScreen> {
         ));
       });
 
-  Widget _head(bool person, String title, String sub) => Container(
+  /// Once, after a chat with a helper: one tap on a star.
+  Widget _stars() => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(tx('How was the help?'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            for (var n = 1; n <= 5; n++)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.star_rounded, size: 32, color: n <= _rated ? const Color(0xFFE7A93B) : VC.line),
+                onPressed: _rated > 0 ? null : () => _rate(n),
+              ),
+          ]),
+        ]),
+      );
+
+  Future<void> _rate(int n) async {
+    final id = _id;
+    if (id == null) return;
+    setState(() => _rated = n);
+    try {
+      await BotApi.I.supportRate(id, n);
+      if (mounted) _toast(context, tx('Thank you'));
+    } catch (_) {
+      if (mounted) setState(() => _rated = 0);
+    }
+  }
+
+  Widget _head(bool person, String title, String sub, {String photo = ''}) => Container(
         width: double.infinity,
         padding: EdgeInsets.fromLTRB(4, MediaQuery.paddingOf(context).top + 8, 16, 14),
         decoration: BoxDecoration(
@@ -376,7 +459,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
             width: 44,
             height: 44,
             decoration: BoxDecoration(color: VC.onCard.withAlpha(26), shape: BoxShape.circle),
-            child: Icon(person ? Icons.person_rounded : Icons.smart_toy_rounded, color: VC.onCard, size: 25),
+            clipBehavior: Clip.antiAlias,
+            child: photo.isNotEmpty
+                ? CachedNetworkImage(imageUrl: BotApi.I.helperPhotoUrl(photo), httpHeaders: BotApi.I.headers, fit: BoxFit.cover, errorWidget: (_, __, ___) => const Icon(Icons.person_rounded, color: VC.onCard, size: 25))
+                : Icon(person ? Icons.person_rounded : Icons.smart_toy_rounded, color: VC.onCard, size: 25),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -561,6 +647,51 @@ class _ThreadScreenState extends State<ThreadScreen> {
         errorWidget: (_, __, ___) => SizedBox(width: width, height: 80, child: Icon(Icons.broken_image_outlined, color: VC.sub)),
       );
 
+  /// A video of "How to use" that a helper sent.
+  bool _opening = false;
+  Future<void> _watch(Map v) async {
+    if (_opening) return;
+    setState(() => _opening = true);
+    try {
+      final all = await BotApi.I.howTo(), one = all.where((x) => '${x['id']}' == '${v['id']}').firstOrNull;
+      if (!mounted) return;
+      if (one == null) {
+        _toast(context, tx('This video is not here any more.'));
+      } else {
+        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HowToVideo(video: one)));
+      }
+    } catch (_) {
+      if (mounted) _toast(context, tx('Something went wrong. Try again.'));
+    }
+    if (mounted) setState(() => _opening = false);
+  }
+
+  Widget _videoCard(Map v) => GestureDetector(
+        onTap: () => _watch(v),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 230,
+              height: 130,
+              child: Stack(fit: StackFit.expand, children: [
+                ColoredBox(color: VC.soft),
+                CachedNetworkImage(imageUrl: '${v['cover']}', fit: BoxFit.cover, errorWidget: (_, __, ___) => const SizedBox()),
+                Center(
+                  child: Container(
+                    width: 50,
+                    height: 50,
+                    decoration: const BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
+                    child: _opening ? const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 32),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+          Padding(padding: const EdgeInsets.only(top: 8, bottom: 2), child: SizedBox(width: 230, child: Text('${v['title']}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: VC.text)))),
+        ]),
+      );
+
   void _open(String name) => Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => Scaffold(
           backgroundColor: Colors.black,
@@ -583,6 +714,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
         borderRadius: BorderRadius.only(topLeft: const Radius.circular(20), topRight: const Radius.circular(20), bottomLeft: Radius.circular(me ? 20 : 6), bottomRight: Radius.circular(me ? 6 : 20)),
       ),
       child: Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+        if (!me && m['agent'] is Map)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: Text('${(m['agent'] as Map)['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: VC.green))),
+            const SizedBox(width: 4),
+            const ZenTick(size: 13),
+          ]),
         if (m['mem'] is Uint8List) Padding(padding: const EdgeInsets.only(top: 2, bottom: 4), child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(m['mem'] as Uint8List, width: 200, gaplessPlayback: true))),
         if ((m['img'] ?? '').toString().isNotEmpty && _id != null)
           Padding(
@@ -592,7 +729,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
               child: ClipRRect(borderRadius: BorderRadius.circular(12), child: _img(m['img'].toString(), 200)),
             ),
           ),
-        if (text.isNotEmpty)
+        if ('${m['snd'] ?? ''}'.isNotEmpty && _id != null)
+          _HelpVoice(key: ValueKey('v$key'), url: BotApi.I.supportVoiceUrl(_id!, '${m['snd']}'), secs: ((m['secs'] as num?) ?? 0).toInt())
+        else if (m['vid'] is Map)
+          _videoCard(m['vid'] as Map)
+        else if (text.isNotEmpty)
           // an answer that comes in while the page is open is written out letter by letter
           if (!me && _old != null && !_old!.contains(key) && !_shown.contains(key))
             _WriteOut(text, key: ValueKey(key), onDone: () => setState(() => _shown.add(key)))
@@ -624,6 +765,89 @@ class _ThreadScreenState extends State<ThreadScreen> {
               ),
       ),
     ]);
+  }
+}
+
+/// A voice message of a helper: a tap plays it, another one stops it.
+class _HelpVoice extends StatefulWidget {
+  final String url;
+  final int secs;
+  const _HelpVoice({super.key, required this.url, required this.secs});
+  @override
+  State<_HelpVoice> createState() => _HelpVoiceState();
+}
+
+class _HelpVoiceState extends State<_HelpVoice> {
+  static _HelpVoiceState? _now; // one at a time
+  VideoPlayerController? _vc;
+  File? _file;
+  bool _loading = false, _gone = false;
+
+  @override
+  void dispose() {
+    _gone = true;
+    if (_now == this) _now = null;
+    _vc?.dispose();
+    _file?.delete().catchError((_) => File(''));
+    super.dispose();
+  }
+
+  Future<void> _tap() async {
+    if (_loading) return;
+    var vc = _vc;
+    if (vc != null && vc.value.isPlaying) {
+      await vc.pause();
+      return;
+    }
+    if (_now != this) await _now?._vc?.pause();
+    _now = this;
+    try {
+      if (vc == null) {
+        setState(() => _loading = true);
+        final r = await http.get(Uri.parse(widget.url), headers: BotApi.I.headers).timeout(const Duration(seconds: 60));
+        if (r.statusCode != 200 || r.bodyBytes.isEmpty) throw Exception('${r.statusCode}');
+        final f = _file = File('${await Downloads.getTempDir()}/help-${DateTime.now().microsecondsSinceEpoch}.${(r.headers['content-type'] ?? '').contains('ogg') ? 'ogg' : 'm4a'}');
+        await f.writeAsBytes(r.bodyBytes);
+        vc = VideoPlayerController.file(f);
+        await vc.initialize();
+        if (_gone) {
+          await vc.dispose();
+          await f.delete();
+          return;
+        }
+        vc.addListener(() {
+          if (mounted) setState(() {});
+        });
+        _vc = vc;
+      }
+      if (vc.value.position >= vc.value.duration) await vc.seekTo(Duration.zero);
+      await Native.speaker();
+      if (_now == this) await vc.play();
+    } catch (_) {
+      if (mounted) _toast(context, tx('Something went wrong. Try again.'));
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = _vc?.value, all = v != null && v.duration > Duration.zero ? v.duration : Duration(seconds: widget.secs), at = v?.position ?? Duration.zero, on = v?.isPlaying ?? false;
+    final left = on || at > Duration.zero && at < all ? at.inSeconds : all.inSeconds;
+    return SizedBox(
+      width: 220,
+      child: Row(children: [
+        IconButton.filled(
+          tooltip: tx(on ? 'Pause' : 'Play'),
+          style: IconButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on),
+          onPressed: _tap,
+          icon: _loading ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.on)) : Icon(on ? Icons.pause_rounded : Icons.play_arrow_rounded),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(value: all.inMilliseconds == 0 ? 0 : (at.inMilliseconds / all.inMilliseconds).clamp(0.0, 1.0), minHeight: 5, color: VC.green, backgroundColor: VC.line))),
+        const SizedBox(width: 10),
+        Text('${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}', style: TextStyle(fontSize: 12, color: VC.sub)),
+      ]),
+    );
   }
 }
 

@@ -63,7 +63,7 @@ class _UpdateBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = (info['name'] ?? '').toString();
-    final dl = appUpdater.download.value, state = dl['state'], f = appUpdater.fraction;
+    final small = info['small'] == true, bytes = (info['bytes'] as num?) ?? 0;
     return GestureDetector(
       onTap: () => appUpdater.start(context), // the whole box, not only the button
       child: Container(
@@ -77,32 +77,16 @@ class _UpdateBanner extends StatelessWidget {
         Icon(Icons.system_update_rounded, color: VC.green, size: 30),
         const SizedBox(width: 12),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name.isEmpty ? tx('New version ready') : tx('Zanebot {name} is ready', {'name': '$name'}), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-            const SizedBox(height: 2),
-            Text(
-              isIos
-                  ? tx('Update now to get the newest features and fixes.')
-                  : state == 'ready'
-                  ? tx('Downloaded. Tap Install.')
-                  : state != 'running'
-                      ? tx('Update now to get the newest features and fixes.')
-                      : dl['wait'] == 'wifi'
-                          ? tx('It will download by itself on Wi-Fi.')
-                          : '${tx('Downloading in the background')}${f == null || f < 0.01 ? '…' : ' ${(f * 100).round()}%'}',
-              style: TextStyle(color: VC.sub, fontSize: 12.5),
-            ),
-            if (state == 'running' && dl['wait'] != 'wifi') ...[
-              const SizedBox(height: 6),
-              ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(value: f, minHeight: 5, color: VC.green, backgroundColor: VC.line)),
-            ],
-          ]),
+          // a small update says only how big it is
+          child: small
+              ? Text(bytes > 0 ? '${(bytes / 1048576).toStringAsFixed(1)} MB' : '', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17))
+              : Text(name.isEmpty ? tx('New version ready') : tx('Zanebot {name} is ready', {'name': '$name'}), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
         ),
         const SizedBox(width: 8),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: VC.green, padding: const EdgeInsets.symmetric(horizontal: 16)),
           onPressed: () => appUpdater.start(context),
-          child: Text(state == 'ready' ? tx('Install') : tx('Update')),
+          child: Text(tx('Update')),
         ),
       ]),
       ),
@@ -141,7 +125,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     _refresh();
     return ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, ThemeCtl.I, WaPush.I, SupportUnread.I, WalletInfo.I, GiftOffer.I, DropGift.I.now, appUpdater.available, appUpdater.download]),
+        listenable: Listenable.merge([Lang.I, ThemeCtl.I, WaPush.I, SupportUnread.I, WalletInfo.I, GiftOffer.I, DropGift.I.now, appUpdater.available]),
         builder: (context, _) => SafeArea(
           bottom: false,
           // not a ListView: that throws away what scrolls out and makes it again (with its requests) on the way up, which stuttered
@@ -406,7 +390,7 @@ class _AccountCardState extends State<_AccountCard> {
       builder: (d) => AlertDialog(
         backgroundColor: VC.dialog,
         title: Text(tx('Log out?')),
-        content: Text(tx('Do you want to log out? Pro and the wallet stay with {email}. Log in with it again to get them back.', {'email': AccountApi.I.email})),
+        content: Text(tx('Do you want to log out of this account?')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Cancel'))),
           TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Log out'))),

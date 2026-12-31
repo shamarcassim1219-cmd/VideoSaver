@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/risk.dart';
 import '../core/bot_api.dart';
 import '../core/flow.dart';
 import '../core/lang.dart';
@@ -91,6 +92,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
   @override
   void initState() {
     super.initState();
+    riskFirst(this, 'auto');
     _load();
     // keeps the numbers at the top fresh while the page is open
     _timer = Timer.periodic(const Duration(seconds: 20), (_) => _load(quiet: true));

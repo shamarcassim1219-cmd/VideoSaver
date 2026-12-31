@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/account_circle.dart';
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/pill_nav.dart';
@@ -33,6 +35,8 @@ class TgAccountPage extends StatefulWidget {
     unread.value = l.fold(0, (a, c) => a + ((c['unread'] as num?) ?? 0).toInt());
   }
 
+  /// Another account is on the screen: what was counted belongs to the old one.
+  static void forget() => _tell(const []);
   static Future<void> count() async {
     if (BotApi.I.tguToken.isEmpty) return _tell(const []);
     try {
@@ -83,7 +87,11 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
     try {
       final s = await BotApi.I.tgu('status');
       if (!mounted) return;
-      if (s['linked'] == true) return _openChats();
+      if (s['linked'] == true) {
+        await BotApi.I.keepTgu((s['name'] ?? '').toString());
+        if (mounted) _openChats();
+        return;
+      }
       if (BotApi.I.tguToken.isNotEmpty) await BotApi.I.clearTgu();
       if (mounted) setState(() => _step = s['ready'] == true ? 'phone' : 'off');
     } catch (e) {
@@ -182,6 +190,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
     if (yes != true || !mounted) return;
     try {
       await BotApi.I.tgu('logout');
+      await ChatKeep.drop('tg${BotApi.I.tguToken.split('.').first}');
       await BotApi.I.clearTgu();
       _timer?.cancel();
       _chats = [];
@@ -206,7 +215,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
     return SafeArea(
       bottom: false,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(height: 64, child: Padding(padding: const EdgeInsets.only(left: 20, right: 12), child: Row(children: [Expanded(child: widget.title!), if (_step == 'chats') GlassRound(Icons.logout_rounded, tx('Log out'), _logout)]))),
+        SizedBox(height: 64, child: Padding(padding: const EdgeInsets.only(left: 20, right: 12), child: Row(children: [Expanded(child: widget.title!), if (_step == 'chats') GlassRound(Icons.logout_rounded, tx('Log out'), _logout), const SizedBox(width: 8), const AccountCircle('tg')]))),
         Expanded(child: page),
       ]),
     );
@@ -371,7 +380,10 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
                 onLongPress: () => _hold(c),
                 onTap: () async {
                   await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TguChatPage(id: c['id'].toString(), title: title, type: type)));
-                  if (mounted) _load();
+                  if (!mounted) return;
+                  setState(() => c['unread'] = 0); // it was read: the count does not wait for the server
+                  TgAccountPage._tell(_chats);
+                  _load();
                 },
               );
             },

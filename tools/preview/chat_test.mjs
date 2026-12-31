@@ -79,5 +79,54 @@ for (const me of ['94700000077', OWNER]) {
 plans.raiseOwner('acc-' + 'a'.repeat(40), Date.now() + 3600_000, 'pro'); plans.bindDevice('acc-' + 'a'.repeat(40), OWNER); ok(!plans.planOf(OWNER).locked, 'Pro on the owner\'s account does not open his bot')
 { const x = '94700000078'; plans.startTrialIfNew(x, 'android-trial-0001'); ok(plans.planOf(x).locked === true, 'linking gives a free day'); plans.addTime(x, 3600_000, true); const t = plans.planOf(x); ok(!t.locked && t.type === 'trial' && Math.abs(t.until - Date.now() - 3600_000) < 5000, 'a reward is lost ' + JSON.stringify(t))
   plans.addTime(x, -3700_000); ok(plans.planOf(x).locked === true, 'time taken away') }
+// ---- favourites, own packs and what a sticker says about its pack ----
+{
+  const { packOf, stickerBox } = await import('./stickerbox.js')
+  const webp = (n, pack) => { const j = pack ? Buffer.from('II*\0' + JSON.stringify({ 'sticker-pack-id': pack, 'sticker-pack-name': 'Cats', 'sticker-pack-publisher': 'Me' })) : null
+    const ch = (t, d) => { const h = Buffer.alloc(8); h.write(t, 0, 'latin1'); h.writeUInt32LE(d.length, 4); return Buffer.concat([h, d, Buffer.alloc(d.length & 1)]) }
+    const b = Buffer.concat([ch('VP8 ', Buffer.alloc(301, n)), ...(j ? [ch('EXIF', j)] : [])]), h = Buffer.alloc(12); h.write('RIFF', 0, 'latin1'); h.writeUInt32LE(b.length + 4, 4); h.write('WEBP', 8, 'latin1'); return Buffer.concat([h, b]) }
+  ok(packOf(webp(1, 'c1')).name === 'Cats' && packOf(webp(1)).name === '' && packOf(Buffer.from('RIFF')).name === '' && packOf(webp(1, 'c1').subarray(0, 330)).name === '', 'the pack of a sticker')
+  let pic1 = webp(1, 'c1'); testMedia(async () => pic1)
+  const stk = (id) => put(id, { stickerMessage: { mimetype: 'image/webp', url: 'https://mmg.whatsapp.net/x', mediaKey: new Uint8Array(32), fileLength: 400 } })
+  stk('STK1'); await bot.media('STK1'); await wait(30); pic1 = webp(2, 'c1'); stk('STK2'); await bot.media('STK2'); await wait(30); pic1 = webp(3); stk('STK3'); await bot.media('STK3'); await wait(30); pic1 = webp(1, 'c1'); stk('STK4'); await bot.media('STK4')
+  let l = bot.stickerList(); ok(l.length === 3 && l[0] === 'STK1' && !l.includes('STK4'), 'the same sticker twice, or with another name than before ' + l)
+  let i = await bot.stickerInfo('STK1'); ok(i.name === 'Cats' && !i.fav && i.same.length === 2 && i.same.includes('STK2'), 'info ' + JSON.stringify(i))
+  const f = await bot.saveSticker('STK1'); i = await bot.stickerInfo('STK4'); ok(i.fav && i.id === f && i.same.includes(f) && bot.stickerList()[0] === f, 'a favourite ' + JSON.stringify(i))
+  const { pack, packs } = await bot.stickerPack({ op: 'new', name: '  My cats ', id: 'STK3' }), t = packs[0].s[0]
+  ok(packs[0].name === 'My cats' && packs[0].s.length === 1 && !(await bot.stickerInfo('STK3')).fav && !bot.stickerList().includes(t), 'a new pack ' + JSON.stringify(packs))
+  await bot.stickerPack({ op: 'add', pack, id: f }); await bot.stickerPack({ op: 'add', pack, id: 'STK1' }); ok(bot.stickerPacks()[0].s.join() === [f, t].join() && (await bot.stickerInfo('STK1')).fav, 'twice in a pack, or no favourite any more')
+  bot.unsaveSticker(f); ok(!(await bot.stickerInfo('STK1')).fav && bot.stickerPacks()[0].s.includes(f) && (await bot.media(f))?.buf, 'gone from the pack with the favourite')
+  await bot.saveSticker(f); ok((await bot.stickerInfo(f)).fav, 'a favourite again'); await bot.stickerPack({ op: 'take', pack, id: t }); ok(!(await bot.media(t))?.buf && bot.stickerPacks()[0].s.join() === f, 'left on the disk')
+  await bot.stickerPack({ op: 'name', pack, name: 'Two' }); ok(bot.stickerPacks()[0].name === 'Two', 'rename'); await bot.stickerPack({ op: 'drop', pack }); ok(!bot.stickerPacks().length && (await bot.media(f))?.buf, 'a favourite went with the pack')
+  for (const x of [{ op: 'add', pack: 'zz', id: f }, { op: 'new', name: ' ' }, { op: 'boo', pack }]) ok(await bot.stickerPack(x).then(() => false, () => true), 'accepted ' + JSON.stringify(x))
+  const m = bot.newSticker(webp(9).toString('base64')); ok(bot.stickerList()[0] === m, 'a made one'); try { bot.newSticker('aGk='); ok(false, 'text as a sticker') } catch { ok(true) }
+  const bx = stickerBox(path.join(dir, 'full')); for (let k = 0; k < 200; k++) { const b = webp(1); b.writeUInt32LE(k, 40); bx.put(b) } try { bx.put(webp(7)); ok(false, 'more than 200') } catch (e) { ok(e.message === 'full', e.message) }
+  testMedia(async () => Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.alloc(900, 5)]))
+}
+{ // a photo that was taken upright arrives upright
+  const { uprightPhoto } = await import('./bot.js'), sharp = (await import('sharp').catch(() => null))?.default
+  if (sharp) {
+    const b = await sharp({ create: { width: 400, height: 300, channels: 3, background: '#a33' } }).jpeg().withMetadata({ orientation: 6 }).toBuffer(), m = await sharp(await uprightPhoto(b)).metadata()
+    ok(m.width === 300 && m.height === 400 && !(m.orientation > 1), 'a photo lies on its side ' + JSON.stringify([m.width, m.height, m.orientation]))
+    const p = await sharp({ create: { width: 400, height: 300, channels: 3, background: '#a33' } }).jpeg().toBuffer(); ok((await uprightPhoto(p)) === p, 'an upright photo was changed'); const j = Buffer.alloc(300, 1); ok((await uprightPhoto(j)) === j, 'no photo')
+  }
+}
+{ // a group where only admins write
+  real.user = { id: `${ME}:1@s.whatsapp.net` }; const G = '120363000000000001@g.us', wait0 = () => wait(20); let meta, err = null, asked = 0
+  real.groupMetadata = async () => { asked++; if (err) throw err; return meta }
+  const ppl = (admin, extra = {}) => ({ id: G, subject: 'News', announce: true, participants: [{ id: B, admin: 'admin' }, { id: `${ME}@s.whatsapp.net`, admin, ...extra }] })
+  bot.testIn({ key: { remoteJid: G, id: 'G1', fromMe: false, participant: B }, pushName: 'N', messageTimestamp: at(), message: { conversation: 'news' } })
+  meta = ppl(null); const r0 = bot.chatMsgs(G); await wait0(); const r1 = bot.chatMsgs(G); ok(r1.shut === 'admins' && r1.rev !== r0.rev && asked === 1, 'the box is open ' + JSON.stringify([r1.shut, asked]))
+  ok(await bot.groupStop(G) === 'admins' && await bot.groupStop(A) === '', 'stop'); ok(await bot.forwardMsg(G, 'G1', [G], '').then(() => '', (e) => e.message) === 'shut', 'forwarded into it')
+  bot.testGate.members({ id: G, participants: [{ id: B }], action: 'demote' }); ok(bot.chatMsgs(G).shut === 'admins', 'somebody else')
+  bot.testGate.members({ id: G, participants: [`${ME}@s.whatsapp.net`], action: 'promote' }); ok(bot.chatMsgs(G).shut === '' && await bot.groupStop(G) === '', 'an admin may write')
+  bot.testGate.members({ id: G, participants: [{ id: '9@lid', phoneNumber: `${ME}@s.whatsapp.net` }], action: 'demote' }); ok(bot.chatMsgs(G).shut === 'admins', 'demoted')
+  bot.testGate.learn({ id: G, announce: false }); ok(bot.chatMsgs(G).shut === '', 'opened for all'); bot.testGate.learn({ id: G, announce: true }); ok(bot.chatMsgs(G).shut === 'admins', 'shut again'); bot.testGate.learn({ id: G, subject: 'Other' }); ok(bot.chatMsgs(G).shut === 'admins', 'a new name opens it')
+  const H = '120363000000000002@g.us', I = '120363000000000003@g.us', K = '120363000000000004@g.us'
+  meta = { ...ppl('superadmin'), id: H }; ok(await bot.groupStop(H) === '', 'the owner of the group')
+  meta = { ...ppl(null), id: I, participants: [{ id: '55@lid', admin: 'admin' }] }; ok(await bot.groupStop(I) === '', 'stopped without being sure')
+  err = Object.assign(new Error('forbidden'), { output: { statusCode: 403 } }); ok(await bot.groupStop(K) === 'left', 'left'); err = Object.assign(new Error('late'), { output: { statusCode: 408 } }); ok(await bot.groupStop('120363000000000005@g.us') === '', 'a slow line shuts a group')
+  delete real.groupMetadata
+}
 console.log(`CHAT ${bad ? 'FAILED' : 'PASSED'}: ${n} checks, ${bad} bad`)
 process.exit(bad ? 1 : 0)

@@ -5,7 +5,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/account_api.dart';
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/lang.dart';
 import '../core/packages.dart';
 import '../core/plan_badge.dart';
@@ -212,7 +214,34 @@ class _BuyScreenState extends State<BuyScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _first = _load();
+    // the packages as they were the last time; nobody gets to the payment with them (see _go)
+    PageKeep.get('packages').then((d) {
+      if (!mounted || d == null || _step != _Step.loading) return;
+      final l = ((d['offers'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+      if (l.isEmpty) return;
+      setState(() {
+        _offers = l;
+        _step = _Step.plans;
+      });
+    });
+  }
+
+  bool _fresh = false, _waiting = false; // the server has answered; "Continue" waits for that
+  late Future<void> _first;
+
+  /// The packages of the server's answer. What was picked or open stays the same package, also when the order changed.
+  void _setOffers(List<Map<String, dynamic>> l) {
+    int again(int i) {
+      if (i < 0 || i >= _offers.length) return i;
+      final id = _offers[i]['id'];
+      return id == null ? i : l.indexWhere((o) => o['id'] == id);
+    }
+
+    final open = again(_open), offer = again(_offer);
+    _offers = l;
+    _open = open;
+    _offer = offer < 0 ? 0 : offer;
   }
 
   @override
@@ -290,9 +319,12 @@ class _BuyScreenState extends State<BuyScreen> {
         if (mounted) setState(() {});
       }).catchError((_) {});
     }
+    final acc = AccountApi.I.email;
     try {
       final d = await BotApi.I.payInfo();
-      _offers = ((d['offers'] as List?) ?? []).cast<Map<String, dynamic>>();
+      _setOffers(((d['offers'] as List?) ?? []).cast<Map<String, dynamic>>());
+      _fresh = true;
+      PageKeep.put('packages', {'offers': _offers}, acc: acc);
       _methods = ((d['methods'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
       if (_method >= _methods.length) _method = -1;
       _last = (d['last'] as Map?)?.cast<String, dynamic>();
@@ -368,10 +400,27 @@ class _BuyScreenState extends State<BuyScreen> {
     });
   }
 
-  void _go(int i) => setState(() {
-        _offer = i;
-        _step = _Step.pay;
-      });
+  /// To the payment: only with the prices and the ways to pay that the server says now.
+  Future<void> _go(int i) async {
+    if (_waiting) return;
+    if (!_fresh) {
+      final id = _offers[i]['id'];
+      setState(() => _waiting = true);
+      await _first;
+      if (!mounted) return;
+      if (!_fresh) await (_first = _load());
+      if (!mounted) return;
+      setState(() => _waiting = false);
+      if (!_fresh) return _toast(context, _err ?? tr('retry'));
+      if (_step != _Step.plans) return; // a payment is waiting for its answer already
+      i = _offers.indexWhere((o) => o['id'] == id);
+      if (id == null || i < 0) return;
+    }
+    setState(() {
+      _offer = i;
+      _step = _Step.pay;
+    });
+  }
 
   Future<void> _submit() async {
     final ref = _ref.text.trim();
@@ -406,6 +455,7 @@ class _BuyScreenState extends State<BuyScreen> {
           child: Scaffold(
           appBar: AppBar(title: Text(tr('buyPlan'), style: const TextStyle(fontWeight: FontWeight.w700))),
           body: Column(children: [
+            if (_waiting) LinearProgressIndicator(minHeight: 2, color: VC.green, backgroundColor: Colors.transparent),
             if (_step != _Step.loading) PaySteps(_step == _Step.plans ? 0 : _step == _Step.pay ? 1 : 2),
             Expanded(
               child: AnimatedSwitcher(

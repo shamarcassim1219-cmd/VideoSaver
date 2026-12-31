@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/christmas.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
@@ -247,6 +248,16 @@ class _TguChatPageState extends State<TguChatPage> with NoSnow {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadOlder();
     });
     _text.addListener(() => setState(() {}));
+    // on this phone already: on the screen at once
+    ChatKeep.get(_acc, widget.id).then((k) {
+      if (!mounted) return;
+      final l = ((k?['msgs'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
+      if (l.isEmpty || !_loading) return;
+      setState(() {
+        _msgs = l;
+        _loading = false;
+      });
+    });
     _load();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) => _load());
   }
@@ -267,6 +278,17 @@ class _TguChatPageState extends State<TguChatPage> with NoSnow {
     super.dispose();
   }
 
+  final String _acc = 'tg${BotApi.I.tguToken.split('.').first}';
+  String _saved = '';
+  void _keep() {
+    if (_msgs.isEmpty) return;
+    final l = _msgs.length > 300 ? _msgs.sublist(_msgs.length - 300) : _msgs;
+    final now = '${l.length} ${jsonEncode(l.sublist(l.length > 40 ? l.length - 40 : 0)).hashCode}';
+    if (now == _saved) return; // asked every few seconds: written only when something changed
+    _saved = now;
+    ChatKeep.put(_acc, widget.id, {'msgs': l});
+  }
+
   static int _id(Map m) => ((m['m'] as num?) ?? 0).toInt();
   List<Map<String, dynamic>> _read(Map r) => ((r['msgs'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
 
@@ -281,13 +303,20 @@ class _TguChatPageState extends State<TguChatPage> with NoSnow {
     try {
       final r = await BotApi.I.tgu('chat', {'chat': widget.id, 'read': true});
       if (!mounted) return;
+      final fresh = _read(r);
       setState(() {
         if (_loading) _more = r['more'] == true;
-        _merge(_read(r));
+        // more came than one page holds: the old part goes, scrolling up brings it again without a hole
+        if (_msgs.isNotEmpty && fresh.isNotEmpty && r['more'] == true && _id(fresh.first) > _id(_msgs.last)) {
+          _msgs = [];
+          _more = true;
+        }
+        _merge(fresh);
         _ghost = r['ghost'] == true;
         _loading = false;
         _err = '';
       });
+      _keep();
     } catch (e) {
       if (mounted) {
         setState(() {

@@ -46,21 +46,58 @@ object WaNotify {
     private fun manager(c: Context) = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     fun idOf(chat: String) = "wa:$chat".hashCode()
 
-    /** An empty key = this phone gets none of them any more (logged out, or switched off). */
-    fun setup(c: Context, number: String, key: String, device: String, server: String) {
-        if (key.isEmpty() || number.isEmpty() || device.isEmpty() || !server.startsWith("https://")) {
-            clear(c)
-            prefs(c).edit().remove("wa_key").remove("wa_n").remove("wa_seen").apply()
-            jobs(c).cancel(SOON); jobs(c).cancel(LOOK)
+    /** number -> key. An older build kept one of them only. */
+    private fun keys(c: Context): JSONObject {
+        val p = prefs(c)
+        val o = try { JSONObject(p.getString("wa_keys", "{}")!!) } catch (e: Exception) { JSONObject() }
+        val key = p.getString("wa_key", null)
+        val n = p.getString("wa_n", "").orEmpty()
+        if (key != null) {
+            if (n.isNotEmpty()) o.put(n, key)
+            p.edit().putString("wa_keys", o.toString()).putString("wa_cur", n).remove("wa_key").remove("wa_n").remove("wa_seen").apply()
+        }
+        return o
+    }
+
+    private fun idOfChat(n: String, chat: String) = "$n|$chat"
+
+    /**
+     * No number = this phone gets none of them any more (logged out, or switched off). A number with an empty key = that account
+     * only. The number told last is the one on the screen.
+     */
+    @Synchronized fun setup(c: Context, number: String, key: String, device: String, server: String) {
+        val all = keys(c)
+        if (number.isNotEmpty() && key.isNotEmpty() && device.isNotEmpty() && server.startsWith("https://")) {
+            all.put(number, key)
+            prefs(c).edit().putString("wa_keys", all.toString()).putString("wa_cur", number).putString("wa_dev", device).putString("wa_server", server).apply()
+            createChannels(c)
+            look(c)
             return
         }
-        prefs(c).edit().putString("wa_key", key).putString("wa_n", number).putString("wa_dev", device).putString("wa_server", server).apply()
-        createChannels(c)
-        look(c)
+        if (number.isNotEmpty()) drop(c, number)
+        if (number.isEmpty() || keys(c).length() == 0) {
+            clear(c)
+            prefs(c).edit().remove("wa_keys").remove("wa_cur").remove("wa_seen").apply()
+            jobs(c).cancel(SOON); jobs(c).cancel(LOOK)
+        }
+    }
+
+    /** One account leaves this phone: its key and what stands there for it. */
+    private fun drop(c: Context, number: String) {
+        val all = keys(c)
+        all.remove(number)
+        prefs(c).edit().putString("wa_keys", all.toString()).apply()
+        for (id in shown(c)) if (id.startsWith("$number|")) cancel(c, id)
     }
 
     /** Is there a key for this number? The server can take it away (logged out on this phone); the app then asks for a new one. */
-    fun has(c: Context, number: String) = prefs(c).getString("wa_key", null) != null && prefs(c).getString("wa_n", "") == number
+    fun has(c: Context, number: String) = keys(c).has(number)
+
+    /** The chat on the screen belongs to the account on the screen. */
+    fun open(c: Context, chat: String) {
+        here = chat
+        if (chat.isNotEmpty()) cancel(c, idOfChat(prefs(c).getString("wa_cur", "").orEmpty(), chat))
+    }
 
     fun createChannels(c: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -104,11 +141,11 @@ object WaNotify {
         prefs(c).edit().remove("wa_shown").apply()
     }
 
-    private fun open(c: Context, path: String, body: JSONObject): HttpURLConnection? {
+    private fun open(c: Context, n: String, path: String, body: JSONObject): HttpURLConnection? {
         val p = prefs(c)
-        val key = p.getString("wa_key", null) ?: return null
+        val key = keys(c).optString(n).ifEmpty { return null }
         val server = p.getString("wa_server", null) ?: return null
-        body.put("key", key).put("n", p.getString("wa_n", "").orEmpty()).put("device", p.getString("wa_dev", "").orEmpty())
+        body.put("key", key).put("n", n).put("device", p.getString("wa_dev", "").orEmpty())
         val h = URL("$server/api/wapush$path").openConnection() as HttpURLConnection
         h.requestMethod = "POST"
         h.connectTimeout = 7000
@@ -121,12 +158,25 @@ object WaNotify {
     }
 
     /** true = the server took it. */
-    fun send(c: Context, path: String, body: JSONObject): Boolean = try {
-        open(c, path, body)?.let { val ok = it.responseCode == 200; it.disconnect(); ok } ?: false
-    } catch (e: Exception) { false }
+    fun send(c: Context, n: String, path: String, body: JSONObject): Boolean {
+        // with a name the server takes the same words only once, so they can be sent again when no answer came
+        body.put("cid", java.util.UUID.randomUUID().toString())
+        for (i in 0..2) {
+            try {
+                val h = open(c, n, path, body) ?: return false
+                val code = h.responseCode
+                if (h.getHeaderField("X-Once") == "1") prefs(c).edit().putBoolean("wa_once", true).apply()
+                h.disconnect()
+                if (code < 500) return code == 200
+            } catch (e: Exception) { }
+            if (!prefs(c).getBoolean("wa_once", false)) return false
+            try { Thread.sleep(1200L * (i + 1)) } catch (e: InterruptedException) { return false }
+        }
+        return false
+    }
 
-    private fun face(c: Context, chat: String): Bitmap? = try {
-        val h = open(c, "/face", JSONObject().put("chat", chat))
+    private fun photo(c: Context, n: String, chat: String): Bitmap? = try {
+        val h = open(c, n, "/face", JSONObject().put("chat", chat))
         if (h == null || h.responseCode != 200) null else {
             val bytes = h.inputStream.use { it.readBytes() }
             h.disconnect()
@@ -147,55 +197,66 @@ object WaNotify {
         return out
     }
 
-    private fun ask(c: Context): JSONArray? {
-        val h = open(c, "", JSONObject()) ?: return null
+    private fun ask(c: Context, n: String): JSONArray? {
+        val h = open(c, n, "", JSONObject()) ?: return null
         try {
             return when (h.responseCode) {
                 200 -> JSONObject(h.inputStream.use { String(it.readBytes()) }).getJSONArray("items")
-                401 -> { setup(c, "", "", "", ""); null }   // logged out on this phone
+                401 -> { setup(c, n, "", "", ""); null }   // logged out on this phone
                 else -> null
             }
         } finally { h.disconnect() }
     }
 
-    /** The push came: ask what is new, show it, and take away what was read somewhere else. false = the server was not reached. */
+    /** The push came: ask every account what is new, show it, and take away what was read somewhere else. false = the server was not reached. */
     @Synchronized fun refresh(c: Context, job: Boolean = false): Boolean {
         val p = prefs(c)
-        if (p.getString("wa_key", null) == null || !PushService.enabled(c)) return true
-        var items = try { ask(c) } catch (e: Exception) { null }
-        if (items == null && p.getString("wa_key", null) != null) {
-            try { Thread.sleep(1500) } catch (e: InterruptedException) { return false }
-            items = try { ask(c) } catch (e: Exception) { null }
+        if (keys(c).length() == 0 || !PushService.enabled(c)) return true
+        var reached = true
+        for (n in keys(c).keys().asSequence().toList()) {
+            var items = try { ask(c, n) } catch (e: Exception) { null }
+            if (items == null && keys(c).has(n)) {
+                try { Thread.sleep(1500) } catch (e: InterruptedException) { return false }
+                items = try { ask(c, n) } catch (e: Exception) { null }
+            }
+            if (items == null) {
+                if (keys(c).has(n)) reached = false
+                continue
+            }
+            apply(c, n, items)
         }
-        if (items == null) {
-            if (p.getString("wa_key", null) == null) return true
-            if (!job) soon(c)
-            return false
-        }
+        if (!reached && !job) soon(c)
+        return reached
+    }
+
+    private fun apply(c: Context, n: String, items: JSONArray) {
+        val p = prefs(c)
         val old = try { JSONObject(p.getString("wa_seen", "{}")!!) } catch (e: Exception) { JSONObject() }
         val seen = JSONObject()
+        for (id in old.keys()) if (!id.startsWith("$n|")) seen.put(id, old.optLong(id))
         val shown = shown(c)
         val now = mutableSetOf<String>()
         val faces = mutableListOf<JSONObject>()
+        val cur = p.getString("wa_cur", "").orEmpty()
         for (i in 0 until items.length()) {
-            val x = items.getJSONObject(i)
+            val x = items.getJSONObject(i).put("n_", n)
             val chat = x.optString("chat")
+            val id = idOfChat(n, chat)
             val at = x.optLong("at")
-            now.add(chat)
-            seen.put(chat, maxOf(at, old.optLong(chat)))
-            if (at <= old.optLong(chat)) continue
-            if (ZenNotify.appFront && chat == here) continue
+            now.add(id)
+            seen.put(id, maxOf(at, old.optLong(id)))
+            if (at <= old.optLong(id)) continue
+            if (ZenNotify.appFront && chat == here && n == cur) continue
             // the words first, at once; a photo that is not on the phone yet comes a moment later
             val pic = kept(c, x)
             show(c, x, pic, false)
             if (pic == null && x.optBoolean("face")) faces.add(x)
-            shown.add(chat)
+            shown.add(id)
         }
-        for (chat in shown.toList()) if (chat !in now) { manager(c).cancel(idOf(chat)); shown.remove(chat) }
+        for (id in shown.toList()) if (id.startsWith("$n|") && id !in now) { manager(c).cancel(idOf(id)); shown.remove(id) }
         p.edit().putString("wa_seen", seen.toString()).putStringSet("wa_shown", shown).apply()
         if (shown.isEmpty()) manager(c).cancel(idOf("")) else summary(c, shown.size)
-        for (x in faces) face(c, x)?.let { if (Build.VERSION.SDK_INT < 23 || manager(c).activeNotifications.any { n -> n.id == idOf(x.optString("chat")) }) show(c, x, it, true) }
-        return true
+        for (x in faces) face(c, n, x)?.let { if (Build.VERSION.SDK_INT < 23 || manager(c).activeNotifications.any { a -> a.id == idOf(idOfChat(n, x.optString("chat"))) }) show(c, x, it, true) }
     }
 
     private fun file(c: Context, x: JSONObject) = File(File(c.cacheDir, "wa_faces").apply { mkdirs() }, Integer.toHexString(x.optString("jid", x.optString("chat")).hashCode()) + ".png")
@@ -206,7 +267,7 @@ object WaNotify {
         if (x.optBoolean("face") && f.isFile && System.currentTimeMillis() - f.lastModified() < 3 * 86400_000L) BitmapFactory.decodeFile(f.path) else null
     } catch (e: Exception) { null }
 
-    private fun face(c: Context, x: JSONObject): Bitmap? = face(c, x.optString("jid", x.optString("chat")))?.also { b ->
+    private fun face(c: Context, n: String, x: JSONObject): Bitmap? = photo(c, n, x.optString("jid", x.optString("chat")))?.also { b ->
         try { file(c, x).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } catch (e: Exception) { }
     }
 
@@ -230,7 +291,7 @@ object WaNotify {
 
     private fun openIntent(c: Context, chat: String): PendingIntent? {
         val i = (c.packageManager.getLaunchIntentForPackage(c.packageName) ?: return null)
-            .putExtra("route", if (chat.isEmpty()) "chats" else "wa:chat:$chat")
+            .putExtra("route", if (chat.isEmpty()) "chats" else "wa:chat:$chat")   // chat: "number|chat"
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return PendingIntent.getActivity(c, idOf(chat), i, PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0))
     }
@@ -241,6 +302,8 @@ object WaNotify {
         val group = x.optBoolean("group")
         val alert = x.optBoolean("alert")
         val jid = x.optString("jid", chat)
+        val acc = x.optString("n_")
+        val id = idOfChat(acc, chat)
         val msgs = x.optJSONArray("msgs") ?: return
         if (msgs.length() == 0) return
         val last = msgs.getJSONObject(msgs.length() - 1)
@@ -253,12 +316,13 @@ object WaNotify {
             .setAutoCancel(true)
             .setOnlyAlertOnce(calm)   // the same again with its photo: no second sound
             .setCategory(Notification.CATEGORY_MESSAGE)
-            .setContentIntent(openIntent(c, jid))
+            .setContentIntent(openIntent(c, idOfChat(acc, jid)))
             // a phone that hides private things on its lock screen shows only this
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(builder(c, channel).setContentTitle("Zonara").setContentText(if (alert) "Online alert" else "New message").build())
         if (Build.VERSION.SDK_INT >= 24) b.setGroup(GROUP)
         if (Build.VERSION.SDK_INT >= 26) b.setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+        if (keys(c).length() > 1) b.setSubText("+$acc")   // which of the accounts
         if (pic != null) b.setLargeIcon(pic)
         val n = x.optInt("n")
         if (n > 1) b.setNumber(n)
@@ -278,28 +342,28 @@ object WaNotify {
         if (x.optBoolean("reply") && Build.VERSION.SDK_INT >= 24) {
             // the words typed are written into this intent by Android, so it has to be changeable
             val f = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            val pi = PendingIntent.getBroadcast(c, idOf(chat), Intent(c, WaReplyReceiver::class.java).setAction(WaReplyReceiver.REPLY).putExtra("chat", chat).putExtra("title", title), f)
+            val pi = PendingIntent.getBroadcast(c, idOf(id), Intent(c, WaReplyReceiver::class.java).setAction(WaReplyReceiver.REPLY).putExtra("n", acc).putExtra("chat", chat).putExtra("jid", jid).putExtra("title", title), f)
             b.addAction(Notification.Action.Builder(null as Icon?, "Reply", pi).addRemoteInput(RemoteInput.Builder(TEXT).setLabel("Reply").build()).build())
         }
         if (!alert && Build.VERSION.SDK_INT >= 23) {
-            val pi = PendingIntent.getBroadcast(c, idOf(chat), Intent(c, WaReplyReceiver::class.java).setAction(WaReplyReceiver.READ).putExtra("chat", chat), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val pi = PendingIntent.getBroadcast(c, idOf(id), Intent(c, WaReplyReceiver::class.java).setAction(WaReplyReceiver.READ).putExtra("n", acc).putExtra("chat", chat), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             b.addAction(Notification.Action.Builder(null as Icon?, "Mark as read", pi).build())
         }
-        put(c, chat, b.build())
+        put(c, id, b.build())
     }
 
     /** After an answer from the notification: "You: …" for a moment, or that it did not go. */
-    fun answered(c: Context, chat: String, title: String, text: String, ok: Boolean) {
+    fun answered(c: Context, n: String, chat: String, jid: String, title: String, text: String, ok: Boolean) {
         val b = builder(c, "wa_msg")
             .setContentTitle(if (ok) title else "Not sent")
-            .setContentText(if (ok) "You: $text" else "Tap to open the chat")
-            .setContentIntent(openIntent(c, chat))
+            .setContentText(if (ok) "You: $text" else text)   // the words are not lost
+            .setContentIntent(openIntent(c, idOfChat(n, jid)))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
         if (Build.VERSION.SDK_INT >= 24) b.setGroup(GROUP)
         if (ok && Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(2500)
-        put(c, chat, b.build())
+        put(c, idOfChat(n, chat), b.build())
     }
 }
 
@@ -327,6 +391,7 @@ class WaReplyReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val chat = i.getStringExtra("chat") ?: return
         val app = c.applicationContext
+        val n = i.getStringExtra("n") ?: return
         val words = RemoteInput.getResultsFromIntent(i)?.getCharSequence(WaNotify.TEXT)?.toString()?.trim().orEmpty()
         val action = i.action
         val title = i.getStringExtra("title").orEmpty()
@@ -334,11 +399,11 @@ class WaReplyReceiver : BroadcastReceiver() {
         Thread {
             try {
                 if (action == REPLY && words.isNotEmpty()) {
-                    val ok = WaNotify.send(app, "/reply", JSONObject().put("chat", chat).put("text", words))
-                    WaNotify.answered(app, chat, title, words, ok)
+                    val ok = WaNotify.send(app, n, "/reply", JSONObject().put("chat", chat).put("text", words))
+                    WaNotify.answered(app, n, chat, i.getStringExtra("jid") ?: chat, title, words, ok)
                 } else if (action == READ) {
-                    WaNotify.cancel(app, chat)
-                    WaNotify.send(app, "/read", JSONObject().put("chat", chat))
+                    WaNotify.cancel(app, "$n|$chat")
+                    WaNotify.send(app, n, "/read", JSONObject().put("chat", chat))
                 }
             } finally {
                 pending.finish()
