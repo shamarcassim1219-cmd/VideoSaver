@@ -1,0 +1,5 @@
+before 16:51:09 devices: emulator-5554	device air: 0 qemu: 1
+app 16:51:19 devices: emulator-5554	device air: 0 qemu: 1
+picture 16:51:20 devices: emulator-5554	device air: 0 qemu: 1
+role 16:51:24 devices: emulator-5554	device air: 0 qemu: 1
+again 16:51:32 devices: emulator-5554	device air: 0 qemu: 1

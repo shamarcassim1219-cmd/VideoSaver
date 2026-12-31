@@ -1,0 +1,2 @@
+cmd: Can't find service: role
+com.shamar.videosaver/com.shamar.videosaver.SteadyAssist

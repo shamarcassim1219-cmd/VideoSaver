@@ -1,0 +1,30 @@
+VOICE INTERACTION MANAGER (dumpsys voiceinteraction)
+  mEnableService: true
+  mUser=0
+  mComponent=com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService
+  Session service=com.google.android.apps.gsa.assist.GsaVoiceInteractionSessionService
+  Service info:
+    name=com.google.android.voiceinteraction.GsaVoiceInteractionService
+    packageName=com.google.android.googlequicksearchbox
+    labelRes=0x7f140798 nonLocalizedLabel=null icon=0x0 banner=0x0
+    processName=com.google.android.googlequicksearchbox:interactor
+    enabled=true exported=true directBootAware=false
+    permission=android.permission.BIND_VOICE_INTERACTION
+    flags=0x0
+    ApplicationInfo:
+      name=com.google.android.apps.gsa.binaries.velvet.app.VelvetApplication
+      packageName=com.google.android.googlequicksearchbox
+      labelRes=0x7f14014f nonLocalizedLabel=null icon=0x7f03000a banner=0x0
+      className=com.google.android.apps.gsa.binaries.velvet.app.VelvetApplication
+      processName=com.google.android.googlequicksearchbox
+      taskAffinity=com.google.android.googlequicksearchbox
+      uid=10026 flags=0x38dbbe45 privateFlags=0x418 theme=0x7f15045b
+      requiresSmallestWidthDp=0 compatibleWidthLimitDp=0 largestWidthLimitDp=0
+      sourceDir=/system/priv-app/Velvet/Velvet.apk
+      seinfo=default:privapp:targetSdkVersion=26
+      seinfoUser=:complete
+      dataDir=/data/user/0/com.google.android.googlequicksearchbox
+      deviceProtectedDataDir=/data/user_de/0/com.google.android.googlequicksearchbox
+      credentialProtectedDataDir=/data/user/0/com.google.android.googlequicksearchbox
+      sharedLibraryFiles=[/system/framework/org.apache.http.legacy.boot.jar]
+      enabled=true minSdkVersion=21 targetSdkVersion=26 versionCode=300773408 targetSandboxVersion=1

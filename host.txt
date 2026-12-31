@@ -1,0 +1,55 @@
+[    5.062711] hv_netvsc 7c1e529e-5a9b-7c1e-529e-5a9b7c1e529e eth0: Data path switched to VF: enP5085s1
+[    5.063759] mlx5_core 13dd:00:02.0 mlx5_0: Port: 1 Link ACTIVE
+[    5.082127] 8021q: 802.1Q VLAN Support v1.8
+[    5.127023] cfg80211: Loading compiled-in X.509 certificates for regulatory database
+[    5.127513] Loaded X.509 cert 'sforshee: 00b28ddf47aef9cea7'
+[    5.127672] Loaded X.509 cert 'wens: 61c038651aabdcf94bd0ac7ff06c7248db18c600'
+[    5.127734] faux_driver regulatory: Direct firmware load for regulatory.db failed with error -2
+[    5.127740] cfg80211: failed to load regulatory.db
+[    6.061662] hv_netvsc 7c1e529e-5a9b-7c1e-529e-5a9b7c1e529e eth0: Data path switched from VF: enP5085s1
+[    6.089214] mlx5_core 13dd:00:02.0 mlx5_0: Port: 1 Link DOWN
+[    6.649457] mlx5_core 13dd:00:02.0 enP5085s1: Link up
+[    6.666122] hv_netvsc 7c1e529e-5a9b-7c1e-529e-5a9b7c1e529e eth0: Data path switched to VF: enP5085s1
+[    6.666683] mlx5_core 13dd:00:02.0 mlx5_0: Port: 1 Link ACTIVE
+[    8.541818] EXT4-fs (nvme0n1p1): resizing filesystem from 19370235 to 39031035 blocks
+[   10.577544] EXT4-fs (nvme0n1p1): resized filesystem to 39031035
+[   10.643060] ephemeral0: Can't lookup blockdev
+[   10.697373] systemd-fstab-generator[863]: 'ephemeral0' is not a device path, ignoring x-systemd.device-timeout= option.
+[   11.570078] ephemeral0: Can't lookup blockdev
+[   11.686034] kauditd_printk_skb: 175 callbacks suppressed
+[   11.686039] audit: type=1400 audit(1798735259.243:186): apparmor="DENIED" operation="sendmsg" class="file" profile="systemd-detect-virt" name="/att/systemd-detect-virt/run/systemd/journal/socket" pid=1104 comm="systemd-detect-" requested_mask="w" denied_mask="w" fsuid=0 ouid=0
+[   11.689191] audit: type=1400 audit(1798735259.246:187): apparmor="DENIED" operation="capable" class="cap" profile="systemd-detect-virt" pid=1104 comm="systemd-detect-" capability=38  capname="perfmon"
+[   11.690423] audit: type=1400 audit(1798735259.248:188): apparmor="DENIED" operation="sendmsg" class="file" profile="systemd-detect-virt" name="/att/systemd-detect-virt/run/systemd/notify" pid=1104 comm="systemd-detect-" requested_mask="w" denied_mask="w" fsuid=0 ouid=0
+[   11.799028] audit: type=1400 audit(1798735259.356:189): apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="rsyslogd" pid=1019 comm="apparmor_parser"
+[   11.865758] block nvme0n1: No UUID available providing old NGUID
+[   12.000980] loop0: detected capacity change from 0 to 8
+[   12.028463] NET: Registered PF_QIPCRTR protocol family
+[   12.185029] audit: type=1400 audit(1798735259.742:190): apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="/usr/lib/snapd/snap-confine" pid=1277 comm="apparmor_parser"
+[   12.597991] audit: type=1400 audit(1798735260.155:191): apparmor="STATUS" operation="profile_load" profile="unconfined" name="docker-default" pid=1451 comm="apparmor_parser"
+[   12.823781] Initializing XFRM netlink socket
+[   12.837810] bridge: filtering via arp/ip/ip6tables is no longer available by default. Update your scripts to load br_netfilter if you need this.
+[   12.946272] systemd-fstab-generator[1675]: 'ephemeral0' is not a device path, ignoring x-systemd.device-timeout= option.
+[   13.244175] systemd-fstab-generator[1841]: 'ephemeral0' is not a device path, ignoring x-systemd.device-timeout= option.
+[   13.509629] Adding 3145724k swap on /swapfile.  Priority:-1 extents:4 across:67854332k SS
+[   48.989804] hv_balloon: Max. dynamic memory size: 16384 MB
+[   82.115213] audit: type=1400 audit(1798735329.672:192): apparmor="DENIED" operation="open" class="file" profile="who" name="/etc/nsswitch.conf" pid=2758 comm="who" requested_mask="r" denied_mask="r" fsuid=0 ouid=0
+[   82.115223] audit: type=1400 audit(1798735329.672:193): apparmor="DENIED" operation="open" class="file" profile="who" name="/etc/passwd" pid=2758 comm="who" requested_mask="r" denied_mask="r" fsuid=0 ouid=0
+[   82.231030] audit: type=1400 audit(1798735329.788:194): apparmor="DENIED" operation="open" class="file" profile="who" name="/etc/nsswitch.conf" pid=2763 comm="who" requested_mask="r" denied_mask="r" fsuid=0 ouid=0
+[   82.231046] audit: type=1400 audit(1798735329.788:195): apparmor="DENIED" operation="open" class="file" profile="who" name="/etc/passwd" pid=2763 comm="who" requested_mask="r" denied_mask="r" fsuid=0 ouid=0
+[  253.825919] /proc/cgroups lists only v1 controllers, use cgroup.controllers of root cgroup for v2 info
+[  526.154064] kvm: kvm [4353]: vcpu0, guest rIP: 0xffffffffa0633894 Unhandled WRMSR(0xc0010007) = 0xffff
+               total        used        free      shared  buff/cache   available
+Mem:           15983       13944         315          34        2102        2038
+Swap:           3071         160        2911
+/home/runner/.android/avd:
+total 16
+drwxr-xr-x 3 runner runner 4096 Dec 31 16:49 .
+drwxr-xr-x 4 runner runner 4096 Dec 31 16:49 ..
+drwxr-xr-x 3 runner runner 4096 Dec 31 16:50 test.avd
+-rw-r--r-- 1 runner runner   81 Dec 31 16:49 test.ini
+
+/tmp/android-runner:
+total 20
+drwxr--r--  3 runner runner  4096 Dec 31 16:49 .
+drwxrwxrwt 14 root   root   12288 Dec 31 16:49 ..
+drwx------  6 runner runner  4096 Dec 31 16:49 emu-crash-37.3.10.db

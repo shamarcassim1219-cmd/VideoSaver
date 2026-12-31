@@ -1,0 +1,3 @@
+  * ServiceRecord{8200409 u0 com.shamar.videosaver/.SteadyService}
+    isForeground=true foregroundId=777005 foregroundNoti=Notification(channel=steady pri=0 contentView=null vibrate=null sound=null defaults=0x0 flags=0x6a color=0xff9c7e55 actions=1 vis=PRIVATE)
+  * ServiceRecord{625412c u0 com.shamar.videosaver/com.baseflow.geolocator.GeolocatorLocationService}
