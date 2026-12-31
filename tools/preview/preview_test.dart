@@ -2014,6 +2014,13 @@ void main() {
   shot('sn5_games', () => const SteadyGames(), then: (t) async => expect(find.text('Free Fire'), findsOneWidget));
   shot('sn6_report', () => SteadyReport({'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]}), then: (t) async => expect(find.text('6'), findsNWidgets(2)));
   shot('sn7_log', () { _steady = {...steadyOff, 'on': true}; return const SteadyLog(); });
+  shot('m8_home_down', () { _musicDown = true; Music.I.test(songsNow(), position: 61000); Music.I.recent = songsNow(); return const MusicPageHome(); }, then: (t) async {
+    addTearDown(() => _musicDown = false);
+    await _wait(t, 12);
+    expect(find.text('No internet. Try again.'), findsNothing); // his own songs stand there instead
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m8_home_down1.png'));
+    _musicDown = false;
+  });
   shot('m7_down', () { _musicDown = true; Music.I.test([]); return const SongList('Hindi', _none); }, then: (t) async { expect(find.text('Try again'), findsOneWidget); _musicDown = false; });
   shot('9_voice', () => const VoicePage());
   shot('8_line', () { _help = 'line'; return const ThreadScreen(threadId: 'x', helpMode: true); }, then: (t) async {
