@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
 import 'package:videosaver/core/look.dart';
+import 'package:videosaver/core/wake.dart';
 import 'package:videosaver/screens/steady_page.dart';
 import 'package:videosaver/screens/chat_cards.dart' show StickerBubble;
 import 'package:videosaver/core/nav.dart';
@@ -1824,6 +1825,34 @@ void main() {
     expect(l.first.title, 'Kandulu sad');
     expect(l.any((x) => x.title == 'DJ Remix'), false); // no party song after a sad one
   });
+  test('a message goes again when the net was gone, never twice', () async {
+    var knows = false, dead = 0;
+    final cids = <String>[];
+    final c = MockClient((r) async {
+      final b = jsonDecode(r.body) as Map;
+      if (r.url.path == '/api/chat/send') cids.add('${b['cid']}');
+      if (dead > 0) {
+        dead--;
+        throw const SocketException('gone');
+      }
+      return http.Response('{"ok":true}', 200, headers: {'content-type': 'application/json', if (knows) 'x-once': '1'});
+    });
+    await http.runWithClient(() async {
+      dead = 1;
+      await expectLater(BotApi.I.runOnce('m0', () => BotApi.I.chatSend('a@s', 'x'), () => true), throwsA(isA<BotError>())); // an older server: not again
+      expect(cids, ['m0']);
+      knows = true;
+      await BotApi.I.runOnce('m1', () => BotApi.I.chatSend('a@s', 'x'), () => true);
+      cids.clear();
+      dead = 2;
+      expect((await BotApi.I.runOnce('m2', () => BotApi.I.chatSend('a@s', 'x'), () => true))['ok'], true);
+      expect(cids, ['m2', 'm2', 'm2']);
+      cids.clear();
+      dead = 9;
+      await expectLater(BotApi.I.runOnce('m3', () => BotApi.I.chatSend('a@s', 'x'), () => cids.length < 2), throwsA(isA<BotError>())); // deleted meanwhile
+      expect(cids.length, 2);
+    }, () => c);
+  });
   test('the own vibe', () async {
     Song s(String t, String a) => Song(id: t.padRight(11, '_'), title: t, artist: a, ms: 200000);
     SharedPreferences.setMockInitialValues({});
@@ -2676,6 +2705,37 @@ void main() {
       await t.pump(const Duration(seconds: 300));
       await _wait(t, 3);
       debugPrint('PANEL KEEP $did');
+    }, () => srv);
+  });
+  testWidgets('an open chat asks again at once when the app comes back', (t) async {
+    final n = DateTime.now().millisecondsSinceEpoch;
+    var replied = false;
+    final srv = MockClient((r) async {
+      if (r.url.path == '/api/chat') {
+        final old = r.url.queryParameters['rev'] == (replied ? 'r2' : 'r1');
+        if (r.url.queryParameters['wait'] != null && old) return Completer<http.Response>().future; // the line under it died: never an answer
+        return _j({'ok': true, 'rev': replied ? 'r2' : 'r1', 'msgs': [
+          {'id': '1', 'kind': 'text', 'text': 'Where are you', 'fromMe': false, 'at': n - 60000},
+          if (replied) {'id': '2', 'kind': 'text', 'text': 'On my way', 'fromMe': true, 'st': 2, 'at': n},
+        ]});
+      }
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: '94770000077@s.whatsapp.net', name: 'Kasun')));
+      await _wait(t, 12);
+      expect(find.textContaining('Where are you'), findsWidgets);
+      replied = true; // answered from the notification
+      await _wait(t, 6);
+      expect(find.textContaining('On my way'), findsNothing);
+      Wake.now();
+      await _wait(t, 6);
+      expect(find.textContaining('On my way'), findsWidgets, reason: 'the reply is not on the screen');
+      expect(find.textContaining('Where are you'), findsWidgets);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 40));
     }, () => srv);
   });
   testWidgets('a chat that was read has no count when one goes back', (t) async {

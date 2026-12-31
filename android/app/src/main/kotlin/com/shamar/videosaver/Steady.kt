@@ -86,10 +86,10 @@ object Steady {
     }
 
     // ---- how fast it goes right now, bytes a second ----
-    private var was = LongArray(3)
+    private val was = ArrayDeque<LongArray>()   // the last looks: time, came in, went out
     private var rate = 0L to 0L
     /** What went through the phone's own line. The numbers of all lines together would count everything twice with a VPN. */
-    private fun bytes(c: Context): Pair<Long, Long> {
+    fun bytes(c: Context): Pair<Long, Long> {
         val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         @Suppress("DEPRECATION") val real = try { cm.allNetworks.mapNotNull { n -> cm.getNetworkCapabilities(n)?.let { n to it } }.filter { !it.second.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && it.second.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) } } catch (_: Exception) { emptyList() }
         val w = real.firstOrNull { !it.second.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) }
@@ -97,13 +97,16 @@ object Steady {
         if (Build.VERSION.SDK_INT >= 31) cm.getLinkProperties(w.first)?.interfaceName?.let { val r = TrafficStats.getRxBytes(it); val t = TrafficStats.getTxBytes(it); if (r >= 0 && t >= 0) return r to t }
         return TrafficStats.getTotalRxBytes() to TrafficStats.getTotalTxBytes()
     }
+    /** Android renews its numbers only about once a second: two looks right behind each other jump between nothing and double. So the last three seconds count. */
     private fun flow(c: Context): Pair<Long, Long> {
-        val t = SystemClock.elapsedRealtime(); val gone = t - was[0]
-        if (gone < 500) return rate
+        val t = SystemClock.elapsedRealtime(); val l = was.lastOrNull()
+        if (l != null && t - l[0] < 400) return rate
         val (r, s) = bytes(c)
-        // the first look, a long break, or another line whose numbers begin elsewhere: nothing to compare with
-        rate = if (was[0] == 0L || gone > 5000 || r < was[1] || s < was[2] || (r - was[1]) / gone > 300_000) 0L to 0L else (r - was[1]) * 1000 / gone to (s - was[2]) * 1000 / gone
-        was = longArrayOf(t, r, s)
+        if (l != null && (t - l[0] > 5000 || r < l[1] || s < l[2] || (r - l[1]) / maxOf(1, t - l[0]) > 300_000)) was.clear()   // a long break, or another line
+        was.addLast(longArrayOf(t, r, s))
+        while (was.size > 2 && t - was.first()[0] > 3300) was.removeFirst()
+        val f = was.first(); val gone = t - f[0]
+        rate = if (gone < 700) 0L to 0L else (r - f[1]) * 1000 / gone to (s - f[2]) * 1000 / gone
         return rate
     }
 
@@ -163,6 +166,8 @@ class SteadyService : Service() {
     @Volatile private var mobile = false
     @Volatile private var wifi = false
     @Volatile private var vpn = false
+    private var came = 0L                     // bytes that had come in at the last look
+    private var turned = 0
     private var bad = 0                       // questions in a row without an answer
     private var stuckAt = 0L
     private var nextFix = 0L                  // a refresh that did not help is not tried again at once
@@ -269,8 +274,21 @@ class SteadyService : Service() {
         if (vpn && net != null) under()               // Wi-Fi can change to mobile data under the tunnel
         if (net == null || !(mobile || wifi)) { say("none"); if (stuckAt == 0L) stuckAt = SystemClock.elapsedRealtime(); return if (fix()) 1000 else 5000 }
 
+        // something is being loaded right now: the line is alive, and the question would only stand in its way
+        val now = try { Steady.bytes(this).first } catch (_: Exception) { 0L }
+        val more = now - came; came = now
+        if (!game && more in 6_000L..200_000_000L && turned < 6) {
+            turned++
+            if (bad >= 3) { Steady.count(this, "self"); Steady.note("ok") }
+            bad = 0; stuckAt = 0L; say("live")
+            return Steady.speed(this).let { if (it == 0) 5 else it } * 1000L
+        }
+        turned = 0
         val a = ask()
         if (Steady.state == "refresh") return 1000
+        came = try { Steady.bytes(this).first } catch (_: Exception) { came }
+        // no answer to the question, but other things did arrive meanwhile: busy, not stuck
+        if (a < 0 && came - now in 3_000L..200_000_000L) { bad = 0; stuckAt = 0L; say("live"); return 3000 }
         Steady.add(a)
         if (a >= 0) {
             Steady.count(this, "sum", a); Steady.count(this, "n")
@@ -303,6 +321,7 @@ class SteadyService : Service() {
     private var calm = 0
     private fun op() = try { (getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager).networkOperator ?: "" } catch (_: Exception) { "" }
     private fun smart(first: Int): Int {
+        if (vpn) return 6                        // through a tunnel the times say nothing about the radio
         val key = "smart" + op(); val s = Steady.prefs(this)
         var g = s.getFloat(key, 8f)
         val second = ask()
@@ -320,7 +339,12 @@ class SteadyService : Service() {
     private val asks = listOf("1.1.1.1", "8.8.8.8")
 
     /** Inside a tunnel the phone itself answers the short questions, also when nothing goes through: only a real answer from outside counts. */
-    private fun web(): Int = try {
+    private fun web(): Int {
+        val a = head()
+        // a new line in the tunnel says hello three times first: the second question tells the real time
+        return if (a > 250) head().let { if (it in 1 until a) it else a } else a
+    }
+    private fun head(): Int = try {
         val c = java.net.URL("https://connectivitycheck.gstatic.com/generate_204").openConnection() as java.net.HttpURLConnection
         c.connectTimeout = 5000; c.readTimeout = 5000; c.requestMethod = "HEAD"; c.useCaches = false; c.instanceFollowRedirects = false
         val t = SystemClock.elapsedRealtime()

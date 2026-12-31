@@ -158,9 +158,22 @@ object WaNotify {
     }
 
     /** true = the server took it. */
-    fun send(c: Context, n: String, path: String, body: JSONObject): Boolean = try {
-        open(c, n, path, body)?.let { val ok = it.responseCode == 200; it.disconnect(); ok } ?: false
-    } catch (e: Exception) { false }
+    fun send(c: Context, n: String, path: String, body: JSONObject): Boolean {
+        // with a name the server takes the same words only once, so they can be sent again when no answer came
+        body.put("cid", java.util.UUID.randomUUID().toString())
+        for (i in 0..2) {
+            try {
+                val h = open(c, n, path, body) ?: return false
+                val code = h.responseCode
+                if (h.getHeaderField("X-Once") == "1") prefs(c).edit().putBoolean("wa_once", true).apply()
+                h.disconnect()
+                if (code < 500) return code == 200
+            } catch (e: Exception) { }
+            if (!prefs(c).getBoolean("wa_once", false)) return false
+            try { Thread.sleep(1200L * (i + 1)) } catch (e: InterruptedException) { return false }
+        }
+        return false
+    }
 
     private fun photo(c: Context, n: String, chat: String): Bitmap? = try {
         val h = open(c, n, "/face", JSONObject().put("chat", chat))
@@ -329,7 +342,7 @@ object WaNotify {
         if (x.optBoolean("reply") && Build.VERSION.SDK_INT >= 24) {
             // the words typed are written into this intent by Android, so it has to be changeable
             val f = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            val pi = PendingIntent.getBroadcast(c, idOf(id), Intent(c, WaReplyReceiver::class.java).setAction(WaReplyReceiver.REPLY).putExtra("n", acc).putExtra("chat", chat).putExtra("title", title), f)
+            val pi = PendingIntent.getBroadcast(c, idOf(id), Intent(c, WaReplyReceiver::class.java).setAction(WaReplyReceiver.REPLY).putExtra("n", acc).putExtra("chat", chat).putExtra("jid", jid).putExtra("title", title), f)
             b.addAction(Notification.Action.Builder(null as Icon?, "Reply", pi).addRemoteInput(RemoteInput.Builder(TEXT).setLabel("Reply").build()).build())
         }
         if (!alert && Build.VERSION.SDK_INT >= 23) {
@@ -340,11 +353,11 @@ object WaNotify {
     }
 
     /** After an answer from the notification: "You: …" for a moment, or that it did not go. */
-    fun answered(c: Context, n: String, chat: String, title: String, text: String, ok: Boolean) {
+    fun answered(c: Context, n: String, chat: String, jid: String, title: String, text: String, ok: Boolean) {
         val b = builder(c, "wa_msg")
             .setContentTitle(if (ok) title else "Not sent")
-            .setContentText(if (ok) "You: $text" else "Tap to open the chat")
-            .setContentIntent(openIntent(c, idOfChat(n, chat)))
+            .setContentText(if (ok) "You: $text" else text)   // the words are not lost
+            .setContentIntent(openIntent(c, idOfChat(n, jid)))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -387,7 +400,7 @@ class WaReplyReceiver : BroadcastReceiver() {
             try {
                 if (action == REPLY && words.isNotEmpty()) {
                     val ok = WaNotify.send(app, n, "/reply", JSONObject().put("chat", chat).put("text", words))
-                    WaNotify.answered(app, n, chat, title, words, ok)
+                    WaNotify.answered(app, n, chat, i.getStringExtra("jid") ?: chat, title, words, ok)
                 } else if (action == READ) {
                     WaNotify.cancel(app, "$n|$chat")
                     WaNotify.send(app, n, "/read", JSONObject().put("chat", chat))

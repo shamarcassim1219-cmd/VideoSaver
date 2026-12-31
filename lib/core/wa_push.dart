@@ -169,5 +169,14 @@ class WaPush extends ChangeNotifier {
   static Future<void> openStart() async => _ch.invokeMethod<void>('awakeStart').catchError((_) {});
 
   /// The chat on the screen gives no notification, and what stood there for it goes away.
-  static void here(String jid) => _ch.invokeMethod('waHere', {'chat': jid}).catchError((_) => null);
+  /// A page that closes only takes its own chat away: the same chat may be open anew already (from a notification).
+  static Object? _who;
+  static void gone(Object page) {
+    if (_who == page) here('', null);
+  }
+
+  static void here(String jid, Object? page) {
+    _who = page;
+    _ch.invokeMethod('waHere', {'chat': jid}).catchError((_) => null);
+  }
 }

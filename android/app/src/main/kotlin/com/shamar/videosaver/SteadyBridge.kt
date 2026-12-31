@@ -3,12 +3,15 @@ package com.shamar.videosaver
 import android.app.Activity
 import android.app.StatusBarManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Icon
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +22,21 @@ import java.io.ByteArrayOutputStream
 
 /** Between the SteadyNet page (steady_page.dart) and the phone. */
 object SteadyBridge {
+    private var watch: ConnectivityManager.NetworkCallback? = null
+    /** Tells the pages when the phone goes on with another line. */
+    fun lines(a: Activity, ch: MethodChannel) {
+        if (Build.VERSION.SDK_INT < 24) return
+        val cm = a.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        try { watch?.let { cm.unregisterNetworkCallback(it) } } catch (_: Exception) {}
+        val main = Handler(Looper.getMainLooper())
+        val x = object : ConnectivityManager.NetworkCallback() {
+            private var last: Network? = null
+            override fun onAvailable(n: Network) { if (last != n) { val first = last == null; last = n; if (!first) main.post { try { ch.invokeMethod("net", null) } catch (_: Exception) {} } } }
+        }
+        watch = x
+        try { cm.registerDefaultNetworkCallback(x) } catch (_: Exception) { watch = null }
+    }
+
     /** Back in Zonara: the game is over. */
     fun home(a: Activity) {
         val s = Steady.prefs(a)

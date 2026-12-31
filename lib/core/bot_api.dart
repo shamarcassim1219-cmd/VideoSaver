@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -347,8 +348,28 @@ class BotApi {
   /// Stays open between translations: a new line each time costs half a second on a phone.
   static http.Client? _line;
 
+  bool _once = false; // this server knows a message that is sent again
+
+  /// Sends a message, and again when the net was gone for a moment, for up to two minutes. [on]: still wanted?
+  Future<Map<String, dynamic>> runOnce(String cid, Future<Map<String, dynamic>> Function() go, bool Function() on) async {
+    final w = Stopwatch()..start(), acc = number;
+    for (var n = 0;; n++) {
+      try {
+        return await runZoned(go, zoneValues: {#cid: cid});
+      } on BotError catch (e) {
+        final gone = e.code == 'net' || (e.code == 'server' && RegExp(r'\(5\d\d\)').hasMatch(e.message));
+        if (!_once || !gone || w.elapsed.inSeconds > 120 || !on() || number != acc) rethrow;
+      }
+      await Future<void>.delayed(Duration(milliseconds: const [600, 1500, 3000, 5000][math.min(n, 3)]));
+      if (!on() || number != acc) throw BotError('net', tx('Something went wrong. Please try again.'));
+    }
+  }
+
   Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}, bool again = false}) async {
+    // the name of a message (see runOnce): it goes with every try, so that it never arrives twice
+    if (Zone.current[#cid] case final String cid when body != null && path.startsWith('/api/chat/send')) body = {...body, 'cid': cid};
     await IosGate.ensure();
+    final quick = body == null && path == '/api/chat' && !query.containsKey('wait'); // opening a chat: rather asked twice than waited for long
     final http.Response r;
     try {
       final u = Uri.parse('${Config.botServer}$path').replace(queryParameters: {'device': _device, ...query});
@@ -356,7 +377,8 @@ class BotApi {
               ? http.get(u, headers: _headers)
               : (path == '/api/chat/tr' ? _line ??= http.Client() : null)?.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})) ??
                   http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/chat/tr' ? 12 : path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/chat/send-media' || path == '/api/chat/forward' || path == '/api/status/reply' ? 120 : path == '/api/voice/try' || path == '/api/friends/send' ? 60 : 30));
+          .timeout(Duration(seconds: path == '/api/chat/tr' ? 12 : path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/chat/send-media' || path == '/api/chat/forward' || path == '/api/status/reply' ? 120 : path == '/api/voice/try' || path == '/api/friends/send' ? 60 : path == '/api/chat/send' && _once ? 12 : quick ? 10 : 30));
+      if (r.headers['x-once'] == '1') _once = true;
     } catch (e) {
       if (path == '/api/chat/tr') {
         // the kept line was cut: a new one, at once
@@ -365,7 +387,7 @@ class BotApi {
         if (!again && e is! TimeoutException) return _call(path, body: body, query: query, again: true);
       }
       // A VPN that switches on, off or to another server cuts open lines: asking (not sending) once more is safe.
-      if (body == null && !again && e is! TimeoutException) {
+      if (body == null && !again && (quick || e is! TimeoutException)) {
         await Future<void>.delayed(const Duration(milliseconds: 700));
         return _call(path, query: query, again: true);
       }

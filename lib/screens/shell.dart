@@ -1,4 +1,5 @@
 import '../core/steady.dart';
+import '../core/wake.dart';
 import '../core/christmas.dart';
 
 import 'package:flutter/material.dart';
@@ -81,6 +82,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     Ads.I.sync();
     WaPush.I.sync();
     Steady.tellPro();
+    Steady.listen();
     BotApi.I.plan_.addListener(Steady.tellPro);
     // Update checks no longer run just from opening/resuming the app (that was popping the
     // sheet up too often). They now only show when this launch came from tapping the
@@ -236,6 +238,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed) {
+      Wake.now();
       Remote.I.refresh();
       Remote.I.startPolling();
       LoginAsks.I.start(Navigator.of(context));

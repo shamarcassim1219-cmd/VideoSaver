@@ -4,6 +4,7 @@ import 'account_api.dart';
 import 'bot_api.dart';
 import 'native.dart';
 import 'remote.dart';
+import 'wake.dart';
 
 /// SteadyNet on the phone itself: Steady.kt keeps the mobile internet awake, this only asks and tells it.
 class Steady {
@@ -11,6 +12,11 @@ class Steady {
   static const _ch = MethodChannel('zane/steady');
   static bool get here => !isIos && !Remote.I.isOff('steady');
   static bool get pro => BotApi.I.proCached || AccountApi.I.isPro;
+
+  /// The phone has another line now.
+  static void listen() => _ch.setMethodCallHandler((c) async {
+        if (c.method == 'net') Wake.now();
+      });
 
   static Future<Map<String, dynamic>> view() async => (await _ch.invokeMapMethod<String, dynamic>('view')) ?? const {};
   static Future<bool> set(Map<String, Object> m) async => (await _ch.invokeMethod<bool>('set', m)) ?? false;

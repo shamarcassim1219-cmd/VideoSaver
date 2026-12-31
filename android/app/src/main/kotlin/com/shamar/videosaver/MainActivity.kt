@@ -340,9 +340,11 @@ class MainActivity : FlutterActivity() {
             }
         }
         // SteadyNet
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/steady").setMethodCallHandler { call, result ->
+        val steady = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/steady")
+        steady.setMethodCallHandler { call, result ->
             try { SteadyBridge.call(this, call, result) } catch (e: Exception) { result.error("steady", e.message, null) }
         }
+        SteadyBridge.lines(this, steady)
         // Voice Call Recorder tool
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/callrec").setMethodCallHandler { call, result ->
             try {
