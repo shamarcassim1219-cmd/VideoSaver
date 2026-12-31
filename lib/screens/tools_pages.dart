@@ -3656,6 +3656,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
             child: GestureDetector(
+              behavior: HitTestBehavior.opaque, // also while its picture is still on the way
               onTap: m['kept'] != null ? null : () => _stickerSheet(m),
               child: StickerBubble(key: ValueKey('stk-${m['id']}'), id: (m['kept'] ?? m['id']).toString(), sound: ((m['snd'] as num?) ?? 0).toInt(), keep: !widget.locked),
             ),
