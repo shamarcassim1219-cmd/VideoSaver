@@ -105,7 +105,7 @@ function catsOf(s, t, jam) {
 // ---------------- what is trending in Zonara ----------------
 // Every minute somebody listens warms a song up, and it cools down by half in eight hours: so the list moves by itself, all day.
 // One person alone never puts a song there (it would tell what that person hears), and a song on repeat counts only a little more.
-const HEAT = { half: 8 * HOUR, one: 15 * MIN, songs: 1500, people: 2, out: 40 }
+const HEAT = { half: 8 * HOUR, one: 6 * MIN, songs: 1500, people: 2, out: 40 }
 let hot = null
 const cool = (v, t) => v[0] * 0.5 ** ((t - v[1]) / HEAT.half)
 function warm(acc, s, ms, t) {

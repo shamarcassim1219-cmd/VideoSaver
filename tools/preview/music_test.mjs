@@ -1,6 +1,6 @@
 // What is trending in Zonara Music: it moves with the hours, one person alone puts nothing there, and nobody's name comes with it.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
-let plus = 0; const real = Date.now.bind(Date); Date.now = () => real() + plus
+process.env.DATA_KEY ||= 'ab'.repeat(32); let plus = 0; const real = Date.now.bind(Date); Date.now = () => real() + plus
 const { initMusic, musicApp, musicForget, musicAdmin } = await import('./music.js')
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mus-')), send = (res, c, o) => { res.c = c; res.j = o }
 const people = { of: () => null, byId: () => null, accOf: () => '', face: () => null, follows: () => false, blockedPair: () => false, reportFiles: () => [], reportsFrom() {} }
