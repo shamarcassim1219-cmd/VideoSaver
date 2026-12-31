@@ -28,6 +28,7 @@ import 'package:videosaver/screens/splash_screen.dart';
 import 'package:videosaver/core/plan_badge.dart';
 import 'package:videosaver/screens/drop_gift.dart';
 import 'package:videosaver/screens/poll_sheet.dart';
+import 'package:videosaver/screens/v2ray_page.dart';
 import 'package:videosaver/screens/tg_connect.dart';
 import 'package:videosaver/screens/tg_chat.dart';
 import 'package:videosaver/screens/tg_tools.dart';
@@ -392,6 +393,8 @@ final _mock = MockClient((r) async {
     }});
   }
   if (p == '/api/poll') return _j({'ok': true, 'poll': _poll});
+  if (p == '/api/v2ray') return _j(_v2ray);
+  if (p == '/api/v2ray/make') { _v2rayMade.add(jsonDecode(r.body) as Map); return _j(_v2rayAfterMake ?? _v2ray); }
   if (p == '/api/poll/vote') { _votes.add(jsonDecode(r.body) as Map); return _j({'ok': true}); }
   if (p == '/api/drop/status') return _j({'ok': true, 'now': now, 'drop': null, 'next': 0});
   if (p == '/api/drop/claim') return _j({'ok': true, 'days': 3, 'what': 'all', 'plan': {'type': 'paid', 'until': now + 3 * 86400000, 'now': now}});
@@ -568,6 +571,12 @@ Widget _app(Widget w) => MaterialApp(debugShowCheckedModeBanner: false, theme: _
 
 Map? _poll;
 final _votes = <Map>[];
+final _v2rayMade = <Map>[];
+Map? _v2rayAfterMake;
+final _now2 = DateTime.now().millisecondsSinceEpoch;
+Map<String, Object?> _v2ray = {'ok': true, 'on': false};
+const _v2rayConnected = {'ok': true, 'on': true, 'config': 'vless://11111111-2222-3333-4444-555555555555@vpn.example.com:443?encryption=none&security=tls&type=ws&host=vpn.example.com&path=%2F&sni=vpn.example.com#Nimal', 'protocol': 'vless', 'name': 'Nimal', 'package': 'zoom', 'sim': 'mobitel', 'usedBytes': 7730941132, 'cap': 21474836480, 'off': false, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}};
+const _v2rayUsedUp = {'ok': true, 'on': true, 'config': null, 'off': true, 'offWhy': 'data', 'name': 'Nimal', 'package': 'normal', 'usedBytes': 21474836480, 'cap': 21474836480, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}};
 const _pollNow = {'id': 'p1', 'q': 'What should come next?', 'other': true, 'options': [{'k': 'o0', 'icon': 'vpn', 'text': 'V2Ray', 'sub': 'Your own fast VPN'}, {'k': 'o1', 'icon': 'theme', 'text': 'New themes', 'sub': ''}, {'k': 'o2', 'icon': 'chat', 'text': 'More for chats', 'sub': ''}]};
 Map<String, Object?> _steady = {'on': false, 'state': 'off', 'ping': -1, 'speed': 5, 'auto': false, 'screen': false, 'address': '', 'touch': false, 'tile': false, 'sdk': 34};
 final _steadySet = <String, Object?>{}, _steadyDid = <String>[];
@@ -1188,6 +1197,29 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 32));
   }, () => _mock));
+  shot('v2ray_pick', () { _v2rayMade.clear(); _v2rayAfterMake = null; _v2ray = {'ok': true, 'on': true, 'config': null, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}, 'now': _now2}; return const V2RayPage(); }, then: (t) async {
+    expect(find.text('Your package'), findsOneWidget);
+    await t.tap(find.text('Zoom'));
+    _v2rayAfterMake = {..._v2rayConnected, 'now': _now2, 'endsAt': _now2 + 9 * 86400000};
+    await t.enterText(find.byType(TextField), 'Nimal');
+    await t.tap(find.text('Start'));
+    await _wait(t, 5);
+    expect(_v2rayMade.single, containsPair('package', 'zoom'));
+    expect(_v2rayMade.single, containsPair('name', 'Nimal'));
+  });
+  shot('v2ray_connected', () { _v2ray = {..._v2rayConnected, 'now': _now2, 'endsAt': _now2 + 9 * 86400000}; return const V2RayPage(); }, then: (t) async {
+    expect(find.text('Copy for NetMod'), findsOneWidget);
+    expect(find.text('VLESS'), findsOneWidget);
+    expect(find.textContaining('9'), findsWidgets);
+  });
+  shot('v2ray_usedup', () { VC.apply(true); _v2ray = {..._v2rayUsedUp, 'now': _now2, 'endsAt': _now2 - 1000}; return const V2RayPage(); }, then: (t) async {
+    addTearDown(() => VC.apply(false));
+    expect(find.text('Data is used up'), findsOneWidget);
+    expect(find.text('Get Pro'), findsOneWidget);
+  });
+  shot('v2ray_notready', () { _v2ray = {'ok': true, 'on': false}; return const V2RayPage(); }, then: (t) async {
+    expect(find.text('Coming soon'), findsOneWidget);
+  });
   shot('c5_welcome', () => const WelcomePage());
   shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await t.ensureVisible(find.byIcon(Icons.card_giftcard_rounded).first);
@@ -2036,6 +2068,7 @@ void main() {
     'search': () => const ChatSearchPage(),
     'whatsnew': () => const WhatsNewPage(),
     'poll': () => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: PollSheet(Map.of(_pollNow)))),
+    'v2ray': () { _v2ray = {..._v2rayConnected, 'now': _now2, 'endsAt': _now2 + 9 * 86400000}; return const V2RayPage(); },
     'mhome': () => const MusicPageHome(),
     'mexplore': () => const MusicPageHome(tab: 1),
     'mlibrary': () => const MusicPageHome(tab: 2),

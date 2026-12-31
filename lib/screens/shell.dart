@@ -35,6 +35,8 @@ import 'chats_tab.dart';
 import 'home_screen.dart';
 import 'settings_screen.dart';
 import 'steady_page.dart';
+import '../core/v2ray_state.dart';
+import 'v2ray_page.dart';
 import 'support_screen.dart';
 import 'tg_account.dart';
 import 'tools_pages.dart';
@@ -84,6 +86,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     WaPush.I.sync();
     Steady.tellPro();
     Steady.listen();
+    V2RayState.refresh();
     BotApi.I.plan_.addListener(Steady.tellPro);
     // Update checks no longer run just from opening/resuming the app (that was popping the
     // sheet up too often). They now only show when this launch came from tapping the
@@ -153,6 +156,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       chatsApp.value = 'tg';
     } else if (r == 'steady') {
       if (Steady.here) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SteadyPage()));
+    } else if (r == 'v2ray') {
+      if (!isIos && V2RayState.on.value) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const V2RayPage()));
     } else if (r == 'music') {
       if (Music.here && !Remote.I.isOff('music')) _music();
     } else if (r == 'support') {
@@ -242,6 +247,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed) {
       Wake.now();
+      V2RayState.refresh();
       Remote.I.refresh();
       Remote.I.startPolling();
       LoginAsks.I.start(Navigator.of(context));

@@ -16,6 +16,8 @@ class Native {
   static Future<String> deviceName() async => (await _ch.invokeMethod<String>('deviceName')) ?? (isIos ? 'iPhone' : 'Android device');
   /// "15 (API 35)"; on an iPhone the system says it itself.
   static Future<String> osVersion() async => isIos ? Platform.operatingSystemVersion : (await _ch.invokeMethod<String>('osVersion')) ?? '';
+  /// The SIM card's carrier name, best effort (empty on iPhone or no SIM).
+  static Future<String> sim() async { try { return isIos ? '' : (await _ch.invokeMethod<String>('sim')) ?? ''; } catch (_) { return ''; } }
   /// The emoji of [all] that this phone can draw (Android; an iPhone draws them all).
   static Future<List<String>> glyphs(List<String> all) async => isIos ? all : (await _ch.invokeListMethod<String>('glyphs', {'all': all})) ?? all;
   static Future<int> versionCode() async => (await _ch.invokeMethod<int>('versionCode')) ?? 0;

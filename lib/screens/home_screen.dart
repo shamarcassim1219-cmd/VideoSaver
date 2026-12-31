@@ -19,6 +19,7 @@ import '../core/packages.dart';
 import '../core/pill_nav.dart';
 import '../core/remote.dart';
 import '../core/smooth_route.dart';
+import '../core/native.dart';
 import '../core/steady.dart';
 import '../core/theme.dart';
 import '../core/wa_push.dart';
@@ -29,6 +30,8 @@ import 'buy_screen.dart';
 import 'cmd_page.dart';
 import 'downloads_page.dart';
 import 'steady_page.dart';
+import '../core/v2ray_state.dart';
+import 'v2ray_page.dart';
 import 'support_screen.dart';
 import 'telegram_manage.dart';
 import 'terms_screen.dart';
@@ -147,10 +150,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     return v > 0 ? BotApi.I.platformLogoUrl(k, v) : null;
   }
 
+  void _v2ray() { if (mounted) setState(() {}); }
+
   @override
   void initState() {
     super.initState();
     homeOpen.addListener(_asked);
+    V2RayState.on.addListener(_v2ray);
+    V2RayState.refresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _asked();
@@ -234,6 +241,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void dispose() {
     homeOpen.removeListener(_asked);
+    V2RayState.on.removeListener(_v2ray);
     chatsNow.removeListener(_tgCount);
     Accounts.switched.removeListener(_otherAccount);
     _fold.dispose();
@@ -555,6 +563,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         _App('tg', 'Telegram', Icons.send_rounded, logo: _logo('tg'), off: !_on('tg'), count: TgAccountPage.unread),
         _App('dl', tx('Downloads'), Icons.download_rounded),
         if (Steady.here) const _App('net', 'SteadyNet', Icons.network_check_rounded),
+        if (!isIos && V2RayState.on.value) const _App('v2ray', 'V2Ray', Icons.vpn_lock_rounded),
       ];
 
   void _tapApp(_App x) {
@@ -562,6 +571,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _notAvailable(context, x.name);
     } else if (x.key == 'net') {
       Navigator.of(context).push(smoothRoute(const SteadyPage()));
+    } else if (x.key == 'v2ray') {
+      Navigator.of(context).push(smoothRoute(const V2RayPage()));
     } else {
       _tap(x.key);
     }
