@@ -1,0 +1,1 @@
+{"code": 3, "name": "1.0.2", "size": 14663249, "sha": "2e71139698ec320fd2c92a4bf42a577cb4a9084720da1f9792ebca3a6f809885", "url": "app-3.apk", "patches": {"ad842528795f8482": {"url": "p-3-ad842528795f8482.patch", "size": 1672304}, "b0b8314db8585ece": {"url": "p-3-b0b8314db8585ece.patch", "size": 1972032}}}
