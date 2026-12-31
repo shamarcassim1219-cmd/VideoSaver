@@ -1869,12 +1869,16 @@ void main() {
     expect(_steadySet['speed'], 10);
     _steadyDid.clear();
     await t.tap(find.byIcon(Icons.power_settings_new_rounded));
-    await _wait(t, 3);
+    await _wait(t, 8);
+    expect(_steadyDid, isEmpty); // the first time it says that it costs battery
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/sn1_popup.png'));
+    await t.tap(find.text('Turn on'));
+    await _wait(t, 8);
     expect(_steadyDid, ['start']);
   });
-  shot('sn2_on', () { _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46}; return const SteadyPage(); }, then: (t) async => expect(find.text('46'), findsOneWidget));
+  shot('sn2_on', () { _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46, 'down': 2430000, 'up': 86000}; return const SteadyPage(); }, then: (t) async => expect(find.text('46'), findsOneWidget));
   shot('sn3_stuck', () { VC.apply(true); _steady = {...steadyOff, 'on': true, 'state': 'stuck'}; return const SteadyPage(); }, then: (t) async { expect(find.text('The net is stuck'), findsOneWidget); });
-  shot('sn4_allow', () { _steady = Map.of(steadyOff); return const SteadyTouchPage(); }, then: (t) async { _steadyDid.clear(); await t.tap(find.text('Accessibility')); expect(_steadyDid, ['touch']); });
+  shot('sn4_allow', () { _steady = Map.of(steadyOff); return const SteadyTouchPage(); }, then: (t) async { _steadyDid.clear(); await t.tap(find.text('Open settings')); expect(_steadyDid, ['touch']); });
   shot('sn5_games', () => const SteadyGames(), then: (t) async => expect(find.text('Free Fire'), findsOneWidget));
   shot('sn6_report', () => SteadyReport({'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]}), then: (t) async => expect(find.text('6'), findsNWidgets(2)));
   shot('sn7_log', () { _steady = {...steadyOff, 'on': true}; return const SteadyLog(); });

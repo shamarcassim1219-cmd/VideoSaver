@@ -9,9 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Icon
-import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -35,12 +33,12 @@ object SteadyBridge {
                 val e = s.edit()
                 for ((k, v) in (call.arguments as? Map<*, *>) ?: emptyMap<Any, Any>()) when (k) {
                     "speed" -> e.putInt("speed", (v as Number).toInt())
-                    "auto", "screen", "pro" -> e.putBoolean(k as String, v == true)
+                    "auto", "pro" -> e.putBoolean(k as String, v == true)
                     "proUntil" -> e.putLong("proUntil", (v as Number).toLong())
                     "address" -> { val t = "$v".trim(); if (t.isNotEmpty() && Steady.target(t) == null) return result.success(false); e.putString("address", t) }
                 }
                 e.apply()
-                if ((call.arguments as? Map<*, *>)?.keys?.any { it == "speed" || it == "screen" || it == "address" } == true) SteadyService.me?.again(0)
+                if ((call.arguments as? Map<*, *>)?.keys?.any { it == "speed" || it == "address" } == true) SteadyService.me?.again(0)
                 result.success(true)
             }
             "start" -> result.success(Steady.start(a))
@@ -50,17 +48,14 @@ object SteadyBridge {
                 val on = SteadyService.me
                 if (on != null) result.success(on.refresh(true))
                 else {   // switched off: only this once
-                    val t = SteadyTouch.me ?: return result.success(false)
+                    val t = SteadyAssist.me ?: return result.success(false)
                     t.refresh { }
                     result.success(true)
                 }
             }
-            "touch" -> {
-                val own = ComponentName(a, SteadyTouch::class.java).flattenToString()
-                val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", own).putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", own) })
-                result.success(try { a.startActivity(i); true } catch (_: Exception) { false })
-            }
-            "info" -> result.success(try { a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.packageName))); true } catch (_: Exception) { false })
+            // the page where the digital assistant app is chosen; brands hide it in different places
+            "touch" -> result.success(listOf(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"), Intent(Settings.ACTION_SETTINGS)).any { try { a.startActivity(it); true } catch (_: Exception) { false } })
+            "hand" -> result.success(try { a.startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)); true } catch (_: Exception) { false })
             "tile" -> {
                 if (Build.VERSION.SDK_INT < 33) return result.success(false)
                 a.getSystemService(StatusBarManager::class.java).requestAddTileService(ComponentName(a, SteadyTile::class.java), "SteadyNet", Icon.createWithResource(a, R.drawable.ic_stat_msbot), a.mainExecutor) { n ->

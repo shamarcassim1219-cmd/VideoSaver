@@ -19,7 +19,7 @@ class Steady {
   static Future<bool> stop() => _go('stop');
   static Future<bool> refresh() => _go('refresh');
   static Future<bool> touch() => _go('touch');
-  static Future<bool> info() => _go('info');
+  static Future<bool> hand() => _go('hand');
   static Future<bool> tile() => _go('tile');
   static Future<bool> play(String id) => _go('play', {'id': id});
   static Future<List<Map>> games() async => (await _ch.invokeListMethod<Map>('games')) ?? const [];

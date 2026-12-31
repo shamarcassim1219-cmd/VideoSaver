@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/lang.dart';
 import '../core/pill_nav.dart';
@@ -10,6 +11,7 @@ import '../core/plan_badge.dart';
 import '../core/smooth_route.dart';
 import '../core/steady.dart';
 import '../core/theme.dart';
+import '../core/wa_push.dart';
 import 'buy_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
@@ -63,8 +65,33 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
     await _look();
   }
 
+  /// Once, before it is switched on for the first time: it costs battery. False = not now.
+  Future<bool> _battery() async {
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool('steadyBattery') ?? false) return true;
+    if (!mounted) return false;
+    final yes = await cardSheet<bool>(
+      context,
+      (c) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Center(child: AppIcon(Icons.battery_alert_rounded, Colors.white, size: 76, fill: true)),
+        const SizedBox(height: 16),
+        SheetTitle(tx('Uses more battery')),
+        const SizedBox(height: 6),
+        Text(tx('SteadyNet works all the time, also with the screen off. It rests when the battery is below 20%.'), textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.4, color: VC.sub)),
+        BigButton(tx('Turn on'), () => Navigator.pop(c, true)),
+      ]),
+    );
+    if (yes != true) return false;
+    await p.setBool('steadyBattery', true);
+    // without this Android stops everything in its deep sleep
+    if ((await WaPush.awake()).battery) await WaPush.askBattery();
+    return true;
+  }
+
   Future<void> _power() async {
     HapticFeedback.mediumImpact();
+    if (!_on && !await _battery()) return;
+    if (!mounted) return;
     setState(() => _v = {..._v, 'on': !_on});
     await (_v['on'] == true ? Steady.start() : Steady.stop());
     await _look();
@@ -152,7 +179,6 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
             ]),
             const SizedBox(height: 14),
             _group([
-              _row(Icons.bedtime_rounded, tx('With the screen off'), sub: tx('Uses more battery'), on: _v['screen'] == true, set: (v) => _set({'screen': v})),
               _row(Icons.dns_rounded, tx('Own address'), sub: '${_v['address'] ?? ''}', onTap: _address),
               if (_v['tile'] != true) _row(Icons.widgets_rounded, tx('Button in the top panel'), onTap: _tile),
               _row(Icons.receipt_long_rounded, tx('Log'), onTap: () => Navigator.of(context).push(smoothRoute(const SteadyLog()))),
@@ -166,10 +192,12 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
     final ping = (_v['ping'] as num?)?.toInt() ?? -1;
     final live = _on && _v['state'] == 'live' && ping >= 0;
     return VCard(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
+      padding: const EdgeInsets.fromLTRB(14, 24, 14, 18),
       radius: 32,
       child: Column(children: [
-        Semantics(
+        Row(children: [
+          Expanded(child: _flow(Icons.arrow_downward_rounded, tx('Download'), _v['down'])),
+          Semantics(
           button: true,
           toggled: _on,
           label: 'SteadyNet',
@@ -196,10 +224,28 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
             ),
           ),
         ),
+          Expanded(child: _flow(Icons.arrow_upward_rounded, tx('Upload'), _v['up'])),
+        ]),
         const SizedBox(height: 16),
         Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: color)),
         const SizedBox(height: 14),
         SizedBox(height: 40, width: double.infinity, child: CustomPaint(painter: _Bars([for (final x in (_v['pings'] as List? ?? const [])) (x as num).toInt()], VC.green, VC.red, VC.rowLine))),
+      ]),
+    );
+  }
+
+  /// How fast it goes right now.
+  Widget _flow(IconData icon, String name, Object? v) {
+    final b = (v as num?)?.toDouble() ?? 0, mb = b >= 1000 * 1000;
+    final n = mb ? (b / 1000000).toStringAsFixed(b >= 10000000 ? 0 : 1) : '${(b / 1000).round()}';
+    return Semantics(
+      label: '$name $n ${mb ? 'MB/s' : 'KB/s'}',
+      excludeSemantics: true,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 22, color: VC.icon),
+        const SizedBox(height: 4),
+        FittedBox(fit: BoxFit.scaleDown, child: Text(n, maxLines: 1, style: TextStyle(fontSize: 23, height: 1.15, fontWeight: FontWeight.w800, letterSpacing: -.5, color: VC.text, fontFeatures: const [FontFeature.tabularFigures()]))),
+        Text(mb ? 'MB/s' : 'KB/s', maxLines: 1, style: TextStyle(fontSize: 12.5, color: VC.sub)),
       ]),
     );
   }
@@ -275,9 +321,11 @@ class _Bars extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     const n = 40;
-    final w = size.width / n, top = math.max(120, l.fold(0, math.max));
+    // one slow answer must not make all the others look like nothing
+    final good = l.where((x) => x >= 0).toList()..sort();
+    final w = size.width / n, top = math.max(120, good.isEmpty ? 0 : good[good.length ~/ 2] * 2);
     for (var i = 0; i < n; i++) {
-      final k = i - (n - l.length), v = k < 0 ? 0 : l[k], h = v < 0 ? size.height : math.max(4.0, size.height * v / top);
+      final k = i - (n - l.length), v = k < 0 ? 0 : l[k], h = v < 0 ? size.height : math.min(size.height, math.max(4.0, size.height * v / top));
       canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(i * w + 1, size.height - h, math.max(1, w - 2), h), const Radius.circular(3)), Paint()..color = k < 0 ? none : v < 0 ? bad : on);
     }
   }
@@ -295,7 +343,6 @@ class SteadyTouchPage extends StatefulWidget {
 
 class _SteadyTouchPageState extends State<SteadyTouchPage> {
   Timer? _t;
-  int _sdk = 0;
   bool _done = false;
 
   @override
@@ -315,7 +362,6 @@ class _SteadyTouchPageState extends State<SteadyTouchPage> {
     try {
       final v = await Steady.view();
       if (!mounted || _done) return;
-      setState(() => _sdk = (v['sdk'] as num?)?.toInt() ?? 0);
       if (v['touch'] == true && ModalRoute.of(context)?.isCurrent == true) {
         _done = true;
         _toast(context, tx('Ready'));
@@ -344,9 +390,10 @@ class _SteadyTouchPageState extends State<SteadyTouchPage> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(tx('Allow Airplane mode'))),
         body: ListView(padding: const EdgeInsets.fromLTRB(20, 6, 20, 28), children: [
-          Text(tx('Zonara switches Airplane mode on and off for you. It opens only that page and reads no other app.'), style: TextStyle(fontSize: 16, height: 1.4, color: VC.sub)),
-          _step(1, tx('Open Accessibility and turn on Zonara SteadyNet'), tx('Accessibility'), Steady.touch),
-          if (_sdk >= 33) _step(2, tx('It is grey? Open App info, tap the 3 dots and Allow restricted settings'), tx('App info'), Steady.info),
+          Text(tx('Choose Zonara as the digital assistant app. Then it can switch Airplane mode on and off. It does not listen to you.'), style: TextStyle(fontSize: 16, height: 1.4, color: VC.sub)),
+          _step(1, tx('Tap Digital assistant app and choose Zonara'), tx('Open settings'), Steady.touch),
+          _step(2, tx('Or do it yourself: Airplane mode on, 3 seconds, off'), tx('Airplane mode'), Steady.hand),
+          Padding(padding: const EdgeInsets.fromLTRB(6, 16, 6, 0), child: Text(tx('Google Assistant or Gemini no longer opens with the button of the phone.'), style: TextStyle(fontSize: 14, height: 1.4, color: VC.sub))),
         ]),
       );
 }

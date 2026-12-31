@@ -17,6 +17,7 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.TrafficStats
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -43,7 +44,7 @@ import java.util.Locale
 /**
  * SteadyNet: keeps the mobile internet awake. A phone network puts a phone to sleep after some seconds without data, and on a busy one it
  * takes long to come back, or nothing comes at all although the bars are full. A very small question every few seconds keeps that from
- * happening. When nothing answers any more, the line is checked again, and with Pro it is made new (Airplane mode on and off, see SteadyTouch).
+ * happening. When nothing answers any more, the line is checked again, and with Pro it is made new (Airplane mode on and off, see SteadyAssist).
  */
 object Steady {
     const val TURBO = 2
@@ -84,14 +85,37 @@ object Steady {
         } catch (_: Exception) {}
     }
 
+    // ---- how fast it goes right now, bytes a second ----
+    private var was = LongArray(3)
+    private var rate = 0L to 0L
+    /** What went through the phone's own line. The numbers of all lines together would count everything twice with a VPN. */
+    private fun bytes(c: Context): Pair<Long, Long> {
+        val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        @Suppress("DEPRECATION") val real = try { cm.allNetworks.mapNotNull { n -> cm.getNetworkCapabilities(n)?.let { n to it } }.filter { !it.second.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && it.second.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) } } catch (_: Exception) { emptyList() }
+        val w = real.firstOrNull { !it.second.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) }
+        if (w == null) return TrafficStats.getMobileRxBytes() to TrafficStats.getMobileTxBytes()
+        if (Build.VERSION.SDK_INT >= 31) cm.getLinkProperties(w.first)?.interfaceName?.let { val r = TrafficStats.getRxBytes(it); val t = TrafficStats.getTxBytes(it); if (r >= 0 && t >= 0) return r to t }
+        return TrafficStats.getTotalRxBytes() to TrafficStats.getTotalTxBytes()
+    }
+    private fun flow(c: Context): Pair<Long, Long> {
+        val t = SystemClock.elapsedRealtime(); val gone = t - was[0]
+        if (gone < 500) return rate
+        val (r, s) = bytes(c)
+        // the first look, a long break, or another line whose numbers begin elsewhere: nothing to compare with
+        rate = if (was[0] == 0L || gone > 5000 || r < was[1] || s < was[2] || (r - was[1]) / gone > 300_000) 0L to 0L else (r - was[1]) * 1000 / gone to (s - was[2]) * 1000 / gone
+        was = longArrayOf(t, r, s)
+        return rate
+    }
+
     @Synchronized fun view(c: Context): Map<String, Any?> {
+        val (down, up) = flow(c)
         val s = prefs(c)
         val days = try { JSONObject(s.getString("days", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
         return mapOf(
             "on" to on(c), "running" to running, "state" to (if (running) state else "off"), "ping" to ping, "gap" to gap, "speed" to speed(c), "pings" to pings.toList(),
-            "log" to log.map { mapOf("at" to it.first, "t" to it.second) }, "auto" to s.getBoolean("auto", false), "screen" to s.getBoolean("screen", false),
-            "address" to (s.getString("address", "") ?: ""), "game" to game(c), "touch" to SteadyTouch.allowed(c), "tile" to s.getBoolean("tile", false), "pro" to pro(c),
-            "airplane" to SteadyTouch.airplane(c),
+            "log" to log.map { mapOf("at" to it.first, "t" to it.second) }, "auto" to s.getBoolean("auto", false), "down" to down, "up" to up,
+            "address" to (s.getString("address", "") ?: ""), "game" to game(c), "touch" to SteadyAssist.allowed(c), "tile" to s.getBoolean("tile", false), "pro" to pro(c),
+            "airplane" to SteadyAssist.airplane(c),
             "days" to days.keys().asSequence().toList().sorted().map { k -> val d = days.getJSONObject(k); mapOf("d" to k, "stuck" to d.optInt("stuck"), "self" to d.optInt("self"), "fixed" to d.optInt("fixed"), "sum" to d.optInt("sum"), "n" to d.optInt("n")) }
         )
     }
@@ -235,13 +259,13 @@ class SteadyService : Service() {
     /** One question, and how long until the next one. */
     private fun step(): Long {
         val lit = power.isInteractive
-        val always = Steady.prefs(this).getBoolean("screen", false)
         val game = Steady.game(this)
         if (Steady.state == "refresh") return 1000
         if (low()) return rest("battery", 60_000)
-        if (!lit && !always) { bad = 0; return rest("screen", 600_000) }
+        // in its deep sleep Android lets nothing through (only when the battery question was not allowed): that is not a stuck line
+        if (!lit && Build.VERSION.SDK_INT >= 23 && power.isDeviceIdleMode && !power.isIgnoringBatteryOptimizations(packageName)) { bad = 0; return rest("screen", 60_000) }
         if (wifi && !game) { bad = 0; return rest("wifi", 60_000) }
-        hold(!lit && always)
+        hold(!lit)
         if (vpn && net != null) under()               // Wi-Fi can change to mobile data under the tunnel
         if (net == null || !(mobile || wifi)) { say("none"); if (stuckAt == 0L) stuckAt = SystemClock.elapsedRealtime(); return if (fix()) 1000 else 5000 }
 
@@ -346,10 +370,10 @@ class SteadyService : Service() {
     }
 
     fun refresh(asked: Boolean): Boolean {
-        val t = SteadyTouch.me
+        val t = SteadyAssist.me
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val locked = (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
-        if (t == null || Steady.state == "refresh" || !power.isInteractive || locked || am.mode != AudioManager.MODE_NORMAL || SteadyTouch.airplane(this)) return false
+        if (t == null || Steady.state == "refresh" || !power.isInteractive || locked || am.mode != AudioManager.MODE_NORMAL || SteadyAssist.airplane(this)) return false
         val before = Steady.state
         say("refresh")
         val began = SystemClock.elapsedRealtime()
@@ -402,7 +426,7 @@ class SteadyService : Service() {
             PendingIntent.getService(this, n, Intent(this, SteadyService::class.java).setAction(a), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build())
         b.setSmallIcon(R.drawable.ic_stat_msbot).setColor(0xFF9C7E55.toInt()).setContentTitle("SteadyNet").setContentText(text.ifEmpty { "On" }).setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(this, 72, page(), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-        if (Steady.pro(this) && SteadyTouch.me != null) act("Refresh", REFRESH, 73)
+        if (Steady.pro(this) && SteadyAssist.me != null) act("Refresh", REFRESH, 73)
         act("Turn off", STOP, 74)
         return b.build()
     }

@@ -1,4 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="steady_touch" translatable="false">Lets Zonara switch Airplane mode on and off when the net is stuck. It opens only the Airplane mode page of your phone and does not read any other app.</string>
-</resources>
