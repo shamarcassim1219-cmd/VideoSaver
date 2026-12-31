@@ -1,4 +1,4 @@
-// The plan of a linked bot is over: its owner is told once, in the own WhatsApp chat, how to go on. When it is paid again: thanks.
+// The plan of a linked bot is over: its owner is told in the own WhatsApp chat how to go on, then reminded once a day. Paid again: thanks.
 // A mark in the bot's meta file says "a plan was on", so the message goes once for each end, also after the server started again,
 // and never to people who had no plan. It covers every kind of plan (a number, an account, a package, the free day).
 const HEAD = {
@@ -24,10 +24,21 @@ const w = (t, lang) => t[lang] || t.en
 export const endedText = (lang, { paid = true, offers = '' } = {}) => [w(HEAD, lang)({ paid }), offers, w(BUY, lang)].filter(Boolean).join('\n\n')
 export const backText = (lang, until = 0) => w(BACK, lang) + (until > Date.now() ? `\n${w(UNTIL, lang)}: ${new Date(until).toLocaleDateString('en-GB', { timeZone: 'Asia/Colombo', day: 'numeric', month: 'short', year: 'numeric' })}` : '')
 
+const DAILY = {
+  en: '🔴 *Your plan has expired.*', si: '🔴 *ඔයාගේ plan එක expire වෙලා.*', singlish: '🔴 *Oyage plan eka expire wela.*',
+  ta: '🔴 *உங்கள் plan expire ஆகிவிட்டது.*', tanglish: '🔴 *Unga plan expire aagiduchu.*'
+}
+export const dailyText = (lang) => w(DAILY, lang) + '\n' + w(BUY, lang)
+const DAY = 24 * 3600_000
+/** Not at night: 8 in the morning to 9 in the evening, Sri Lanka time. */
+const dayTime = () => { const h = new Date(Date.now() + 5.5 * 3600_000).getUTCHours(); return h >= 8 && h < 21 }
+
 /** o: planOf(n), readMeta(n), writeMeta(n, meta), send(s, text), wasPaid(n), offers(), quiet(n) = nothing is told now */
 export function createPlanWatch(o) {
-  const on = new Set(), off = new Map()   // off: number -> since when it is seen locked (0 = nothing more to say)
+  const on = new Set(), off = new Map()   // off: number -> { since: seen locked, next: when to look at it again }
   const HOLD = o.hold ?? 45_000           // a plan that is being changed is not "over": it has to stay so for a moment
+  const MOST = o.most ?? 30               // reminders in one minute, so that they never all go at the same moment
+  let sent = 0
   async function look(n, s) {
     if (s.status !== 'connected' || o.quiet?.(n)) return
     const p = o.planOf(n), lang = s.settings?.lang
@@ -37,26 +48,34 @@ export function createPlanWatch(o) {
       const m = o.readMeta(n)
       if (!m) return
       on.add(n)
-      if (!m.planOn || m.planEnd) { const { planEnd, ...rest } = m; o.writeMeta(n, { ...rest, planOn: true }) }
+      if (!m.planOn || m.planEnd) { const { planEnd, planTold, ...rest } = m; o.writeMeta(n, { ...rest, planOn: true }) }
       if (m.planEnd) await o.send(s, backText(lang, p.until)).catch(() => {})
       return
     }
     on.delete(n)
-    if (off.get(n) === 0) return
-    if (!off.has(n)) off.set(n, Date.now())
+    if (!off.has(n)) off.set(n, { since: Date.now(), next: 0 })
+    const seen = off.get(n)
+    if (Date.now() < seen.next || Date.now() - seen.since < HOLD) return
     const m = o.readMeta(n)
-    if (!m?.planOn) { off.set(n, 0); return }                 // never had a plan, or was told already
-    if (Date.now() - off.get(n) < HOLD) return
-    await o.send(s, endedText(lang, { paid: o.wasPaid(n), offers: o.offers() }))   // not sent = tried again the next minute
-    const { planOn, ...rest } = o.readMeta(n) || m
-    o.writeMeta(n, { ...rest, planEnd: Date.now() })
-    off.set(n, 0)
+    if (!m) return
+    if (!m.planOn && !m.planEnd && p.type !== 'basic') { seen.next = Date.now() + 3600_000; return }   // never had a plan: told nothing
+    const first = !!m.planOn, due = (m.planTold || m.planEnd || 0) + DAY
+    if (!first) {
+      if (Date.now() < due) { seen.next = due; return }
+      if (!dayTime() || sent >= MOST) return
+      sent++
+    }
+    // the end itself with the prices, then once a day a short word until it is bought. Not sent = tried again the next minute.
+    await o.send(s, first ? endedText(lang, { paid: o.wasPaid(n), offers: o.offers() }) : dailyText(lang))
+    const { planOn, ...rest } = o.readMeta(n) || m, now = Date.now()
+    o.writeMeta(n, { ...rest, planEnd: first ? now : rest.planEnd || now, planTold: now })
+    seen.next = now + DAY
   }
   let busy = false
   return {
     tick: async (sessions) => {
       if (busy) return
-      busy = true
+      busy = true; sent = 0
       try { for (const [n, s] of [...sessions]) { try { await look(n, s) } catch {} } } finally { busy = false }
       for (const n of off.keys()) if (!sessions.has(n)) off.delete(n)
       for (const n of on) if (!sessions.has(n)) on.delete(n)
