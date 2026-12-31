@@ -103,6 +103,7 @@ class Music extends ChangeNotifier {
   final _since = Stopwatch();
   String _radioFor = '';
   int _bad = 0; // songs in a row that could not be played
+  int _vpn = 0; // how often in a row YouTube refused a song to the VPN server
 
   Future<void> start() async {
     if (_started) return;
@@ -186,7 +187,7 @@ class Music extends ChangeNotifier {
     _since.reset();
     pos.value = _basePos;
     playing && !loading ? _run() : _halt();
-    if (playing && !loading && _basePos > 1500) _bad = 0;
+    if (playing && !loading && _basePos > 1500) _bad = _vpn = 0;
     if (now != null && now != was) {
       _changed(now!);
       if (Jam.I.on && was != null && i == _jamAt + 1) unawaited(_jamDone());
@@ -233,9 +234,12 @@ class Music extends ChangeNotifier {
       if (now?.id != id || touch != _touch) return;
     }
     if (why == 'vpn') {
-      // the next song would not come either: it stays on this one, so that it can be started again after the change
-      note = tx('This VPN server is too busy for songs. Choose another server in your VPN.');
-      return;
+      // YouTube refuses some songs to a busy VPN server and gives others: another version, then the next songs. After a few it stops and says why.
+      if (Jam.I.on || ++_vpn > 6) {
+        note = tx('YouTube gives no songs to this VPN server. Choose another server.');
+        notifyListeners();
+        return;
+      }
     }
     // the same song is often there a second time, and that one can be played
     final s = now;
@@ -253,7 +257,7 @@ class Music extends ChangeNotifier {
       } catch (_) {}
       if (now != s) return;
     }
-    note = tx('This song cannot be played now.');
+    note = tx(why == 'vpn' ? 'Not given to this VPN server. Trying the next song.' : 'This song cannot be played now.');
     notifyListeners();
     await _skip();
   }
@@ -442,7 +446,7 @@ class Music extends ChangeNotifier {
     _unshuffled = null;
     _radioFor = '';
     mood = Mood.any;
-    _bad = 0;
+    _bad = _vpn = 0;
     note = null;
     playing = loading = true;
     dur = now!.ms;
