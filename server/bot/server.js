@@ -31,6 +31,7 @@ import { mediaOk } from './safemedia.js'
 import { createPlanWatch } from './planwatch.js'
 import { makeChatVideo, CV_TEXT } from './chatvideo.js'
 import { changeVoice, VOICES } from './voicefx.js'
+import { SHUT_SAYS } from './groupgate.js'
 import { WEB_PATHS, webTools, toWebp } from './webtools.js'
 import { initWebPush, webPushKey, webPushAdd, webPushRemove, webPushClear } from './webpush.js'
 import { initIos, iosHello, helloLimited, iosDevice, iosConfig, setIosConfig, forIphone, iosNotices, iosLatest } from './ios.js'
@@ -1543,6 +1544,12 @@ async function handle(req, res) {
   }
 
   try {
+    // a group where only admins write, or one that was left: WhatsApp would drop the message without a word
+    if (req.method === 'POST' && /^\/api\/chat\/(send|send-media|send-sticker|send-location|send-contact|send-poll)$/.test(url.pathname) && String(body.jid || '').endsWith('@g.us')) {
+      const n = auth(body, req), s = n && sessions.get(n)
+      const why = s?.groupStop ? await Promise.resolve(s.groupStop(String(body.jid).slice(0, 100))).catch(() => '') : ''
+      if (SHUT_SAYS[why]) return send(res, 403, { error: why === 'left' ? 'left_group' : 'admins_only', message: SHUT_SAYS[why] })
+    }
     switch (url.pathname) {
       // Bot info: mokakda thiyenne, kawda haduwe
       case '/api/info':
@@ -2266,6 +2273,7 @@ async function handle(req, res) {
           if (e.message === 'gone') return send(res, 404, { error: 'gone', message: 'This message cannot be forwarded.' })
           if (e.message === 'no_media') return send(res, 404, { error: 'no_media', message: 'The photo or file of this message is not available any more.' })
           if (e.message === 'too_many') return send(res, 400, { error: 'too_many_to', message: 'You can forward to 5 chats at a time.' })
+          if (e.message === 'shut') return send(res, 403, { error: 'admins_only', message: SHUT_SAYS.admins })
           if (e.message === 'no_target') return send(res, 400, { error: 'no_jid', message: 'Choose a chat.' })
           return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' })
         }

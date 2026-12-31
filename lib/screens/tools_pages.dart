@@ -2257,7 +2257,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
       titleSpacing: 0,
       title: count,
       actions: [
-        act(Icons.reply_rounded, tx('Reply'), () {
+        if (_shut.isEmpty) act(Icons.reply_rounded, tx('Reply'), () {
           _unselect();
           _startReply(m);
         }),
@@ -2344,7 +2344,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
   String _msgText(Map m) => ((m['kind'] ?? 'text') == 'text' ? (m['text'] ?? '') : (m['caption'] ?? '')).toString();
 
   void _startReply(Map m) {
-    if (m['del'] != null) return;
+    if (m['del'] != null || _shut.isNotEmpty) return;
     HapticFeedback.selectionClick();
     setState(() {
       _replyTo = m;
@@ -2565,7 +2565,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     final me = m['fromMe'] == true;
     final kind = (m['kind'] ?? 'text').toString();
     final age = DateTime.now().millisecondsSinceEpoch - ((m['at'] as num?) ?? 0).toInt();
-    final canEdit = me && kind == 'text' && age < 14 * 60000;
+    final canEdit = _shut.isEmpty && me && kind == 'text' && age < 14 * 60000;
     final hasHist = m['hist'] is List && (m['hist'] as List).isNotEmpty;
     final text = _msgText(m);
     final link = _firstLink(text);
@@ -2579,7 +2579,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
         child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 6),
           if (m['id'] != null && m['ph'] != true) _reactRow(c, m),
-          ListTile(
+          if (_shut.isEmpty) ListTile(
             leading: const Icon(Icons.reply_rounded),
             title: Text(tx('Reply')),
             onTap: () {
@@ -2948,7 +2948,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
   }
 
   void _sendSticker(String id) {
-    if (_recording) return;
+    if (_recording || _shut.isNotEmpty) return;
     final re = _takeReply();
     _ship({'kind': 'sticker', 'caption': '', 'kept': id, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.sendKeptSticker(widget.jid, id, reply: re?['id']?.toString()));
   }
@@ -3255,7 +3255,22 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
 
   Timer? _actEnd;
 
+  String _shut = ''; // a group where one cannot write: 'admins' = only admins may, 'left' = not in it any more
+  void _setShut(String v) {
+    if (v == _shut) return;
+    _shut = v;
+    if (v.isEmpty) return;
+    _replyTo = _editing = null;
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      _focus.unfocus();
+      _panel.close();
+      if (_recording) _stopRec(send: false);
+    });
+  }
+
   void _setLive(Map r) {
+    if (r['group'] == true) _setShut((r['shut'] ?? '').toString());
     final a = r['act'] is Map ? (r['act']['k'] ?? '').toString() : '';
     final seen = (r['seen'] ?? '').toString();
     _storyAt = _storyAtOf(r);
@@ -3480,7 +3495,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
 
   /// A sticker was tapped: it is shown big, with everything that can be done with it.
   void _stickerSheet(Map m) => showStickerSheet(context, m['id'].toString(),
-      sound: ((m['snd'] as num?) ?? 0).toInt(), keep: !widget.locked, onReply: m['ph'] == true ? null : () => _startReply(m), onSend: _sendSticker, onMake: _newSticker);
+      sound: ((m['snd'] as num?) ?? 0).toInt(), keep: !widget.locked, onReply: m['ph'] == true || _shut.isNotEmpty ? null : () => _startReply(m), onSend: _sendSticker, onMake: _newSticker);
 
   /// The small picture of an answered sticker, photo or video.
   Widget? _quotePic(Map q, {double size = 42}) {
@@ -3729,7 +3744,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
         : Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [bubble, _reactPill(m, me)]);
     // swipe the message to the right = reply to it
     final tappable = SwipeReply(
-      onReply: deleted || _selIds.isNotEmpty || m['go'] != null ? null : () => _startReply(m),
+      onReply: deleted || _shut.isNotEmpty || _selIds.isNotEmpty || m['go'] != null ? null : () => _startReply(m),
       child: GestureDetector(
         onTap: m['go'] != null && m['st'] == -1 ? () => _again(m) : null,
         onLongPressStart: deleted || m['go'] != null || picked ? null : (d) => _select(m, d.globalPosition),
@@ -3950,7 +3965,19 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
           ),
           if (_replyTo != null || _editing != null) _composerBanner(),
           if (_tr != null && _editing == null && !_recording && _text.text.trim().isNotEmpty) _trStrip(),
-          SafeArea(
+          if (_shut.isNotEmpty)
+            Container(
+              width: double.infinity,
+              color: VC.card,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 17),
+                  child: Text(tx(_shut == 'left' ? 'You are not in this group any more' : 'Only admins can send messages'), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: VC.sub)),
+                ),
+              ),
+            )
+          else SafeArea(
             top: false,
             bottom: !_panel.open,
             child: Padding(

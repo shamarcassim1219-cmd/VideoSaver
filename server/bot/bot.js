@@ -1,4 +1,5 @@
 import { isText } from './safemedia.js'
+import { groupGate } from './groupgate.js'
 import { stickerBox, stickerName, packOf } from './stickerbox.js'
 import makeWASocket, {
   DisconnectReason,
@@ -1169,6 +1170,7 @@ const spamTrack = new Map()
     return u ? [jidNormalizedUser(u.id), u.lid ? jidNormalizedUser(u.lid) : null].filter(Boolean) : []
   }
   const isPn = (j) => typeof j === 'string' && j.endsWith('@s.whatsapp.net')
+  const gate = groupGate({ sock: () => session.sock, mine: myIds, num, changed: () => wakeChats() })   // who may write in a group
   /** One key per person: @lid chats are moved to the phone-number jid when we know it. */
   const normJid = (jid, alt) => {
     if (!jid) return jid
@@ -2230,6 +2232,7 @@ const spamTrack = new Map()
       if (!done.length) throw new Error('send_failed')
       return done
     },
+    groupStop: (jid) => gate.stop(normJid(String(jid || ''))),
     chatMsgs: (jid, limit = 200) => {
       jid = normJid(jid)
       const c = chatStore.get(jid)
@@ -2240,7 +2243,8 @@ const spamTrack = new Map()
         ghosts: Array.isArray(c?.ghosts) ? c.ghosts : [],
         seen: liveSeen.get(jid)?.raw || '', storyAt: freshStatusFrom().get(jid) || 0, saved: savedContact(jid) }
       r.story = r.storyAt > 0
-      r.rev = crypto.createHash('sha1').update(JSON.stringify([r.name, r.msgs, r.total, r.watch, r.act?.k, r.ghosts, r.seen, r.storyAt, r.saved])).digest('hex').slice(0, 16)
+      if (r.group) { gate.look(jid).catch(() => {}); r.shut = gate.shut(jid) }   // '' | admins | left
+      r.rev = crypto.createHash('sha1').update(JSON.stringify([r.name, r.msgs, r.total, r.watch, r.act?.k, r.ghosts, r.seen, r.storyAt, r.saved, r.shut])).digest('hex').slice(0, 16)
       return r
     },
     // chatMsgs, but answers only when the chat is not at version `rev` any more (or after `ms`). gone(f): f is called when the app hung up.
@@ -2364,6 +2368,8 @@ const spamTrack = new Map()
       const targets = [...new Set((Array.isArray(to) ? to : []).map((j) => String(j).slice(0, 100)).filter((j) => /^[0-9-]+@(s\.whatsapp\.net|g\.us|lid)$/.test(j)).map((j) => normJid(j)))]
       if (!targets.length) throw new Error('no_target')
       if (targets.length > 5) throw new Error('too_many')
+      for (const j of [...targets]) if (await gate.stop(j)) targets.splice(targets.indexOf(j), 1)
+      if (!targets.length) throw new Error('shut')
       const ci = { isForwarded: true, forwardingScore: 1 }, reached = new Set()
       const one = async (t) => {
       let content, file = null
@@ -3136,8 +3142,9 @@ async function startBot() {
   sock.ev.on('lid-mapping.update', (u) => {
     for (const x of [].concat(u || [])) if (x?.lid && x?.pn) addContact({ id: x.pn, lid: x.lid })
   })
-  sock.ev.on('groups.upsert', (gs) => (gs || []).forEach((g) => addContact({ id: g.id, subject: g.subject })))
-  sock.ev.on('groups.update', (gs) => (gs || []).forEach((g) => g.subject && addContact({ id: g.id, subject: g.subject })))
+  sock.ev.on('groups.upsert', (gs) => (gs || []).forEach((g) => { addContact({ id: g.id, subject: g.subject }); gate.learn(g) }))
+  sock.ev.on('groups.update', (gs) => (gs || []).forEach((g) => { if (g.subject) addContact({ id: g.id, subject: g.subject }); gate.learn(g) }))
+  sock.ev.on('group-participants.update', (u) => gate.members(u))
   // old chats + saved names that the phone sends after linking (and sometimes after a reconnect)
   // a heart that WhatsApp sends locked comes open only here (the open ones too: the second time changes nothing)
   sock.ev.on('messages.reaction', (l) => {
@@ -3258,14 +3265,14 @@ async function startBot() {
       setTimeout(async () => {
         try {
           const gs = await sock.groupFetchAllParticipating()
-          for (const g of Object.values(gs || {})) addContact({ id: g.id, subject: g.subject })
+          for (const g of Object.values(gs || {})) { addContact({ id: g.id, subject: g.subject }); gate.learn({ ...g, announce: !!g.announce }) }
         } catch {}
         // WhatsApp sometimes refuses the first request: try once more a minute later when no group is known yet
         if (![...contactStore.keys()].some((j) => j.endsWith('@g.us'))) {
           setTimeout(async () => {
             try {
               const gs = await sock.groupFetchAllParticipating()
-              for (const g of Object.values(gs || {})) addContact({ id: g.id, subject: g.subject })
+              for (const g of Object.values(gs || {})) { addContact({ id: g.id, subject: g.subject }); gate.learn({ ...g, announce: !!g.announce }) }
             } catch {}
           }, 60_000)
         }
@@ -4589,6 +4596,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
   else {
     session.testRun = (sock, m) => { session.sock = sock; session.status = 'connected'; return handle(sock, m) }
     session.testIn = (m) => recordMsg(m, m.pushName)
+    session.testGate = gate
     session.testSock = (x) => { session.sock = x; session.status = 'connected' }
     session.testSeen = (from, attrs) => {   // what WhatsApp answers, as startBot hears it
       hearDeny({ attrs: { from, ...attrs } })
