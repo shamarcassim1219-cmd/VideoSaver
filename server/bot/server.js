@@ -22,7 +22,7 @@ import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, plat
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
 import { initSms, smsAdmin } from './sms.js'
-import { helperCodeMail, initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, holderPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
+import { helperCodeMail, initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, holderPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken, findAccounts } from './accounts.js'
 import { okPhone } from './wapush.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
@@ -2917,7 +2917,7 @@ initExtra({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
   /** A reported problem also goes to the email set in Shamar. */
   mailReport: (r) => { const to = reportTo(); return to ? reportMail(to, r) : 'none' },
-  accountEmail,
+  accountEmail, accountOwnPlan, findAccounts,
   send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, clearDeviceResets, deviceResetsLeft, devicesOf, devicesForNumber, getOffers, planOf, addDays, freeDevice: (d) => freeDevice(holderOf(d)), ownerOf, holderOf, accountEmail, accId,
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
