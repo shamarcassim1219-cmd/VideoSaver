@@ -7,6 +7,7 @@ import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/pill_nav.dart';
+import '../core/steady.dart';
 import '../core/theme.dart';
 
 /// Change this with every update that has something to show: the pages then come up once more, once on each phone.
@@ -59,7 +60,8 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
 
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
-        (_Round(_t, const Icon(Icons.network_check_rounded, color: Look.ink, size: 74), _shell, const [Icons.signal_cellular_alt_rounded, Icons.bolt_rounded, Icons.sports_esports_rounded, Icons.wifi_rounded, Icons.flight_rounded, Icons.speed_rounded]), _b, _a, tx('SteadyNet'), tx('Keeps the net awake, so it gets stuck less. It is on Home.')),
+        if (Steady.here)
+          (_Round(_t, const Icon(Icons.network_check_rounded, color: Look.ink, size: 74), _shell, const [Icons.signal_cellular_alt_rounded, Icons.bolt_rounded, Icons.sports_esports_rounded, Icons.wifi_rounded, Icons.flight_rounded, Icons.speed_rounded]), _b, _a, tx('SteadyNet'), tx('Keeps the net awake, so it gets stuck less. It is on Home.')),
         (_Round(_t, const Icon(Icons.bolt_rounded, color: Look.ink, size: 78), _shell, const [Icons.chat_bubble_rounded, Icons.lock_rounded, Icons.phone_android_rounded, Icons.done_all_rounded, Icons.chat_bubble_rounded, Icons.speed_rounded]), _a, _b, tx('Messages go by themselves'), tx('When the net is gone for a moment, they are sent again.')),
         (_Round(_t, const Icon(Icons.music_note_rounded, color: Look.ink, size: 76), _shell, const [Icons.favorite_rounded, Icons.trending_up_rounded, Icons.headphones_rounded, Icons.play_arrow_rounded, Icons.album_rounded, Icons.bolt_rounded]), _b, _a, tx('Songs for your mood'), tx('The next song fits what you like, and Trending is new all the time.')),
         (_More(_t), _a, _b, tx('And more'), tx('The app is faster and many bugs are gone.')),
