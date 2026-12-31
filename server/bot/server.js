@@ -14,6 +14,7 @@ import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } f
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
+import { once } from './once.js'
 import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
 import { communityAdmin } from './community.js'
 import { initGuide, guidePublic, guideFile, guideAdmin, howtoList, howtoFile, howtoAdmin } from './guide.js'
@@ -180,7 +181,8 @@ const cleanNumber = (v = '') => {
 }
 
 function send(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.once_?.(code, obj); res.once_ = null
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Once': '1' })   // X-Once: a message may be sent again (once.js)
   res.end(JSON.stringify(obj))
 }
 
@@ -1258,6 +1260,11 @@ async function handle(req, res) {
     if (!chatsOpen(n, meta, dev)) return send(res, 200, { ok: true, items: [] })
     try {
       if (part === 'read') return (await s.pushRead(dev, key, String(b.chat || '').slice(0, 100))) ? send(res, 200, { ok: true }) : gone()
+      if (part === 'reply' && /^[\w-]{8,40}$/.test(String(b.cid || ''))) {   // sent again because no answer came
+        const o = once(`${n}|${b.cid}`)
+        if (o.had) { const [code, out] = await o.had; return send(res, code, out) }
+        res.once_ = o.give
+      }
       if (part === 'reply') return (await s.pushReply(dev, key, String(b.chat || '').slice(0, 100), String(b.text || ''))) ? send(res, 200, { ok: true }) : gone()
       const r = await s.pushAsk(dev, key)
       if (!r) return gone()
@@ -1551,6 +1558,12 @@ async function handle(req, res) {
       const n = auth(body, req), s = n && sessions.get(n)
       const why = s?.groupStop ? await Promise.resolve(s.groupStop(String(body.jid).slice(0, 100))).catch(() => '') : ''
       if (SHUT_SAYS[why]) return send(res, 403, { error: why === 'left' ? 'left_group' : 'admins_only', message: SHUT_SAYS[why] })
+    }
+    // the app did not hear the answer and sends the same message again
+    if (req.method === 'POST' && url.pathname.startsWith('/api/chat/send') && /^[\w-]{8,40}$/.test(String(body.cid || ''))) {
+      const n = auth(body, req), o = n ? once(`${n}|${body.cid}`) : null
+      if (o?.had) { const [code, out] = await o.had; return send(res, code, out) }
+      if (o) res.once_ = o.give
     }
     switch (url.pathname) {
       // Bot info: mokakda thiyenne, kawda haduwe
