@@ -223,7 +223,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       setSpecialNumbers(g.special || []); setJoinLinks((g.joins || []).map((c) => 'https://chat.whatsapp.com/' + c))
     },
   })
-  setPlanSource((n) => { const p = plans[n]; return p || { type: 'new', until: 0, active: true, tier: null } })
+  setPlanSource((n) => {
+    const p = plans[n]
+    // no word from the main server about it, or its time ran out since the last word: locked, never open by itself
+    return p && !(p.until > 0 && p.until <= Date.now()) ? p : { type: 'basic', until: 0, active: true, locked: true, tier: null }
+  })
   setFcmRelay((token, data) => { w.fcm(token, data); return true })
   process.on('unhandledRejection', (e) => console.error('Unhandled rejection:', e?.name || 'Error'))
   console.log('Extra server: ready')

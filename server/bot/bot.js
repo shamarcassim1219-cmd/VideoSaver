@@ -40,6 +40,7 @@ import { appStopped, pausedText } from './appstate.js'
 import { planOf } from './plans.js'
 import { sendFcm, sendFcmTopic, fcmReady } from './fcm.js'
 import { createPush } from './wapush.js'
+import { endedText } from './planwatch.js'
 import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from './lang.js'
 
 const logger = pino({ level: 'silent' })
@@ -53,12 +54,12 @@ const GET_PRO = {
   ta: '🔒 *இது Pro-ல் மட்டுமே வேலை செய்யும்.*\nWhatsApp bot-ஐப் பயன்படுத்த Zonara app-ல் Settings > Buy package-ல் Pro வாங்குங்கள்.',
   tanglish: '🔒 *Ithu Pro la mattum than velai seyyum.*\nWhatsApp bot use panna Zonara app la Settings > Buy package la Pro vaangunga.'
 }
-function expiredText(chat, lang) {
+function expiredText(chat, lang, ended = false) {
   const now = Date.now()
   if (now - (expiredTold.get(chat) || 0) < 30_000) return ''
   expiredTold.set(chat, now)
   if (expiredTold.size > 5000) expiredTold.clear()
-  return GET_PRO[lang] || GET_PRO.en
+  return ended ? endedText(lang) : GET_PRO[lang] || GET_PRO.en
 }
 
 // Heavy packages – install nathi unath bot eka crash wenne naha
@@ -3481,7 +3482,7 @@ async function handle(sock, m) {
           if (txt) await sock.sendMessage(from, { text: txt }, { quoted: m }).catch(() => {})
         } else if (m.key.fromMe) {
           // only the owner hears that it needs Pro, and always in the own chat: other people are told nothing
-          const txt = expiredText(myJid, settings.lang)
+          const txt = expiredText(myJid, settings.lang, planOf(id).type === 'basic')
           if (txt) await sock.sendMessage(myJid, { text: txt }, from === myJid ? { quoted: m } : {}).catch(() => {})
         }
       }
@@ -3759,7 +3760,7 @@ async function handle(sock, m) {
   if (settings.mode === 'private' && !isOwner) return
   // Shamar > Control > "Stop the app": commands are paused too
   // Plan ended / free trial over (also while the app is paused): no command runs, the chat is told to renew (once per 10 minutes per chat)
-  if (!planOf(id).active || botLocked()) { const t = isOwner ? expiredText(from, settings.lang) : ''; return t ? reply(t) : undefined }
+  if (!planOf(id).active || botLocked()) { const t = isOwner ? expiredText(from, settings.lang, planOf(id).type === 'basic') : ''; return t ? reply(t) : undefined }
   if (appStopped()) { const t = pausedText(from); return t ? reply(t) : undefined }
 
   const [cmdRaw, ...args] = auto || body.slice(config.PREFIX.length).trim().split(/\s+/)
