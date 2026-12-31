@@ -188,11 +188,21 @@ export function endOwner(owner) {
   save()
 }
 /** Admin gave an account Pro until `until`: its bots run on the plan record, so that lasts at least as long. */
-export function raiseOwner(owner, until, tier) {
+export function raiseOwner(owner, until, tier, ms = 0) {
   const r = R(devKey(owner)), live = (r.paidUntil || 0) > Date.now()
+  if (ms > 0) for (const k of Object.keys(liveFeats(r))) r.feat[k] += ms   // package days wait while Pro runs
   if (!live || (RANK[tier] || 0) > (RANK[r.tier || 'pro'] || 0)) r.tier = tier
   r.paidUntil = Math.max(r.paidUntil || 0, until)
   if (!r.trialStart) r.trialStart = Date.now()
+  save()
+}
+/** Shamar took time off an account: its plan record ends at `until` too, and the packages that waited for the end of Pro move with it. */
+export function lowerOwner(owner, until) {
+  const r = R(devKey(owner)), now = Date.now(), had = r.paidUntil || 0
+  if (had <= now || had <= until) return
+  r.paidUntil = until > now ? until : now - 1000
+  for (const k of Object.keys(liveFeats(r))) if (r.feat[k] > had) r.feat[k] -= had - Math.max(now, until)
+  if (until <= now) r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
   save()
 }
 /** The Pro day of a new sign-up reaches the number it is linked with: Pro until that moment, never a day on top of other days. */
@@ -517,12 +527,12 @@ function addDaysKey(key, days, tier) {
   for (const k of Object.keys(liveFeats(r))) r.feat[k] += Math.floor(+days || 0) * DAY   // package days wait while Pro runs
 }
 /** Adds a bought plan: everything (feats = null) or only the parts of a package. */
-function addPlanKey(key, days, tier, feats) {
+function addPlanKey(key, days, tier, feats, from = 0) {
   if (!feats?.length) return addDaysKey(key, days, tier)
   const r = R(key), now = Date.now()
   const proEnd = r.noPro ? 0 : (r.paidUntil || 0)   // on Pro now: the package starts after it
   r.feat ||= {}
-  for (const k of feats) r.feat[k] = Math.max(now, proEnd, r.feat[k] || 0) + Math.floor(+days || 0) * DAY
+  for (const k of feats) r.feat[k] = Math.max(now, proEnd, from, r.feat[k] || 0) + Math.floor(+days || 0) * DAY
 }
 /** The offer the app means. The id wins, so a price list that changed meanwhile can never sell the wrong plan. */
 export function findOffer(index, id) {
@@ -532,8 +542,8 @@ export function findOffer(index, id) {
 
 /** Adds the key's days to the PHONE (and so to every number it links). One key can be used on up to 3 phones (all end together). */
 /** Shamar gives an account only WhatsApp or only Telegram. */
-export function givePart(acc, what, days) {
-  addPlanKey(devKey(acc), Math.max(1, Math.min(3650, Math.floor(+days || 30))), 'pro', dropFeats(what === 'tg' ? 'tg' : 'wa'))
+export function givePart(acc, what, days, from = 0) {   // from: the account has Pro until then, the part starts after it
+  addPlanKey(devKey(acc), Math.max(1, Math.min(3650, Math.floor(+days || 30))), 'pro', dropFeats(what === 'tg' ? 'tg' : 'wa'), from)
   R(devKey(acc)).trialStart ||= Date.now()
   save()
 }
@@ -615,6 +625,8 @@ export function addTime(n, ms, bonus = false) {
   if (ms > 0 && bonus && (r.paidUntil || 0) <= now) {
     // daily reward / invite on a bot without a plan: more free time for the bot, not a Pro plan
     r.bonusUntil = Math.max(now, r.feat?.wa || 0, r.bonusUntil || 0) + ms
+  } else if (ms > 0 && !bonus && (r.paidUntil || 0) <= now && Object.keys(liveFeats(r)).length) {
+    for (const k of Object.keys(liveFeats(r))) r.feat[k] += ms   // only WhatsApp or only Telegram: more time for that, not everything
   } else if (ms > 0) {
     if (!bonus) delete r.noPro
     r.paidUntil = Math.max(now, r.paidUntil || 0) + ms

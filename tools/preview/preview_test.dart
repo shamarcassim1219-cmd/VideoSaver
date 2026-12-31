@@ -1809,6 +1809,44 @@ void main() {
     expect(l.first.title, 'Kandulu sad');
     expect(l.any((x) => x.title == 'DJ Remix'), false); // no party song after a sad one
   });
+  test('the own vibe', () async {
+    Song s(String t, String a) => Song(id: t.padRight(11, '_'), title: t, artist: a, ms: 200000);
+    SharedPreferences.setMockInitialValues({});
+    final was = Vibe.make(DateTime.now().millisecondsSinceEpoch ~/ 60000);
+    for (var i = 0; i < 12; i++) {
+      Taste.I.add(s('V$i', 'Vibe Singer'), 900000, fresh: true);
+      Taste.I.add(s('N$i', 'Other Man'), 4000, fresh: true); // skipped every time
+    }
+    Taste.I.add(s('end', 'x'), 900000, fresh: true);
+    final v = Vibe.make(DateTime.now().millisecondsSinceEpoch ~/ 60000);
+    expect(was.of(s('new', 'Vibe Singer')), 0);
+    expect(v.of(s('new', 'Vibe Singer')), greaterThan(.5));
+    expect(v.of(s('new', 'Other Man')), lessThan(0));
+    expect(v.of(s('N1', 'Other Man')), lessThan(-2));
+    final l = v.order([s('o', 'Other Man'), s('p', 'P'), s('q', 'Q'), s('a', 'Vibe Singer'), s('b', 'Vibe Singer'), s('r', 'R')]);
+    expect(l.length, 6);
+    expect(l.first.artist, 'Vibe Singer');
+    expect(l[1].artist, isNot('Vibe Singer')); // never twice in a row
+    expect(l.last.artist, 'Other Man');
+    expect(Feel.tongue(s('Kabira', 'Arijit Singh')), 'hindi');
+    expect(Feel.tongue(s('Manike', 'Yohani')), 'sinhala');
+    expect(Feel.tongueOf('aluth sindu 2026'), 'sinhala');
+    Vibe.forget();
+  });
+  test('Trending is new every time', () => http.runWithClient(() async {
+    Shelf.fresh();
+    Shelf t(int turn) => Shelf('Trending', const ['new sinhala songs', 'viral hits', 'new tamil songs'], turn: turn, quick: true);
+    final a = t(0), b = t(1);
+    await a.more(4);
+    await b.more(4);
+    expect(a.songs, isNotEmpty);
+    expect(b.songs, isNotEmpty);
+    expect(b.songs.where(a.songs.contains), isEmpty);
+    final hot = [for (var i = 0; i < 5; i++) Song(id: 'hot_______$i', title: 'Hot $i', artist: 'H', thumb: 'x', ms: 200000)];
+    b.put(hot);
+    expect(b.songs.where(hot.contains).length, 3);
+    expect(b.songs.first, hot.first);
+  }, () => _mock));
   shot('m7_down', () { _musicDown = true; Music.I.test([]); return const SongList('Hindi', _none); }, then: (t) async { expect(find.text('Try again'), findsOneWidget); _musicDown = false; });
   shot('9_voice', () => const VoicePage());
   shot('8_line', () { _help = 'line'; return const ThreadScreen(threadId: 'x', helpMode: true); }, then: (t) async {

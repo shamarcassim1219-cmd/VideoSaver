@@ -453,7 +453,52 @@ class _Fresh {
   static int _day = 0;
   static Future<void>? _going;
 
-  static Shelf _trend() => Shelf('Trending', ['new sinhala songs $_y', 'sinhala trending songs $_y', 'aluth sindu $_y', 'sinhala hit songs $_y', 'new sinhala songs this week', 'sinhala viral songs', 'sinhala top songs $_y', 'new sinhala love songs $_y', 'new sinhala rap $_y'], tongue: 'sinhala');
+  /// Trending begins at another place every five minutes, in the languages that are heard here.
+  static Shelf _trend() {
+    final v = Vibe.now;
+    final si = ['new sinhala songs $_y', 'sinhala trending songs $_y', 'aluth sindu $_y', 'sinhala hit songs $_y', 'new sinhala songs this week', 'sinhala viral songs', 'sinhala top songs $_y', 'new sinhala love songs $_y', 'new sinhala rap $_y', 'sinhala tiktok songs', 'sinhala dj remix $_y', 'sinhala songs ${_y - 1}'];
+    final ta = ['new tamil songs $_y', 'tamil trending songs $_y', 'tamil viral songs', 'tamil hit songs ${_y - 1}'], hi = ['new hindi songs $_y', 'hindi trending songs $_y', 'bollywood viral songs', 'hindi hit songs ${_y - 1}'], en = ['new english songs $_y', 'viral hits $_y', 'global top songs', 'top english hits ${_y - 1}'];
+    final more = [for (var i = 0; i < 4; i++) ...[if (v.share('tamil') > .15) ta[i], if (v.share('hindi') > .15) hi[i], if (v.share('') > .4) en[i]]];
+    final l = <String>[];
+    for (var i = 0; i < si.length || i < more.length; i++) {
+      if (i < si.length) l.add(si[i]);
+      if (i < more.length) l.add(more[i]);
+    }
+    return Shelf('Trending', l, turn: Shown.slot(), quick: true);
+  }
+
+  static int _slot = 0;
+  static DateTime touched = DateTime(2000); // somebody swipes through Trending: it waits
+  static Future<void>? _turning;
+
+  /// Every five minutes other songs are in Trending. Without internet the ones that are there stay.
+  static Future<void> turn() {
+    if (top.value == null || _going != null || _slot == Shown.slot() || DateTime.now().difference(touched).inSeconds < 45) return Future.value();
+    return _turning ??= _turn().catchError((_) {}).whenComplete(() => _turning = null);
+  }
+
+  static Future<void> _turn() async {
+    final slot = Shown.slot(), was = trending, t = await _filled();
+    if (trending != was) return;
+    _slot = slot;
+    if (t.songs.length < 4) return;
+    trending = t;
+    top.value = [...t.songs];
+  }
+
+  static Future<Shelf> _filled() async {
+    var t = _trend();
+    final hot = Social.I.trend();
+    await t.more(10);
+    if (t.songs.length < 4) {
+      Shown.I.again();
+      t = _trend();
+      await t.more(10);
+    }
+    t.put(await hot);
+    return t;
+  }
+
   static List<Shelf> _rows() => [
         Shelf('Sinhala', const ['sinhala songs', 'best sinhala songs', 'sinhala hits', 'sinhala love songs', 'sinhala old songs', 'sinhala cover songs', 'sinhala band songs', 'sinhala sad songs', 'baila songs', 'sinhala duet songs', 'sinhala acoustic songs'], tongue: 'sinhala'),
         Shelf('Tamil', ['tamil hit songs $_y', 'tamil songs', 'tamil melody songs', 'tamil love songs', 'anirudh songs', 'ar rahman tamil songs', 'tamil kuthu songs', 'yuvan shankar raja songs', 'tamil 2000s hits'], loved: true, tongue: 'tamil'),
@@ -462,16 +507,16 @@ class _Fresh {
       ];
 
   static Future<void> load({bool again = false}) {
-    if (!again && top.value != null && _day == Shown.today()) return Future.value();
+    if (!again && top.value != null && _day == Shown.today()) return turn();
     return _going ??= _load().whenComplete(() => _going = null);
   }
 
   static Future<void> _load() async {
     if (_day != Shown.today()) Shelf.fresh();
-    final t = _trend();
-    await t.more(10);
+    final slot = Shown.slot(), t = await _filled();
     if (t.songs.isEmpty) throw Exception('empty');
     _day = Shown.today();
+    _slot = slot;
     trending = t;
     final l = _rows();
     rows = l;
@@ -480,7 +525,7 @@ class _Fresh {
       try {
         await r.more(9);
         if (rows != l) return;
-        top.value = [...t.songs]; // tells the pages
+        top.value = [...trending.songs]; // tells the pages
       } catch (_) {}
     }
   }
@@ -518,6 +563,7 @@ class _HomeTab extends StatefulWidget {
 }
 
 class _HomeTabState extends State<_HomeTab> {
+  Timer? _clock;
   final _sc = ScrollController();
   final _more = Endless();
   bool _bad = false;
@@ -530,10 +576,14 @@ class _HomeTabState extends State<_HomeTab> {
       if (_sc.position.pixels > _sc.position.maxScrollExtent - 900) _next();
     });
     _load();
+    _clock = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed) unawaited(_Fresh.turn());
+    });
   }
 
   @override
   void dispose() {
+    _clock?.cancel();
     _Fresh.top.removeListener(_set);
     _sc.dispose();
     super.dispose();
@@ -591,7 +641,7 @@ class _HomeTabState extends State<_HomeTab> {
             if (top == null) const _Wait(height: 300) else _TopPicks(_picks()),
             const _MoreLike(0),
             if (Music.I.recent.length > 2) _shelfOf(context, tx('Recently played'), Music.I.recent),
-            if (top != null) ...[_titleRow(tx('Trending')), _BigCards(_Fresh.trending, key: ObjectKey(_Fresh.trending))],
+            if (top != null) ...[_titleRow(tx('Trending')), AnimatedSwitcher(duration: const Duration(milliseconds: 500), child: _BigCards(_Fresh.trending, key: ObjectKey(_Fresh.trending)))],
             for (final (i, r) in _Fresh.rows.indexed) ...[i.isEven ? _CoverRow(r, key: ObjectKey(r)) : _TripleRow(r, key: ObjectKey(r)), if (i < 2) _MoreLike(i + 1)],
             if (_more.songs.isNotEmpty) _titleRow(tx('New for you')),
           ],
@@ -601,7 +651,7 @@ class _HomeTabState extends State<_HomeTab> {
             padding: EdgeInsets.zero,
             sliver: SliverList.builder(itemCount: _more.songs.length, itemBuilder: (_, i) {
                   Shown.I.saw(_more.songs[i]);
-                  return _SongLine(_more.songs[i], () => Music.I.play(_more.songs, i));
+                  return _SongLine(_more.songs[i], () => Music.I.play([_more.songs[i]]));
                 }),
           ),
         SliverToBoxAdapter(

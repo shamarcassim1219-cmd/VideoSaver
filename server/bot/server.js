@@ -22,7 +22,7 @@ import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, plat
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
 import { initSms, smsAdmin } from './sms.js'
-import { helperCodeMail, initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, holderPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken, findAccounts } from './accounts.js'
+import { helperCodeMail, initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, holderPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, moveNumberTime, shownPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken, findAccounts } from './accounts.js'
 import { okPhone } from './wapush.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
@@ -1041,7 +1041,7 @@ async function adminRoute(req, res, url, clientIp) {
         created: meta?.created || null, agreedAt: meta?.agreedAt || 0,
         uptime: s ? s.uptime() : '',
         runsOn: runsOn(s?.status, !!meta?.disabled, 'wa:' + n),
-        plan: { ...planOf(n), now: Date.now() },
+        plan: { ...shownPlan(n, meta?.acc), now: Date.now() },
         devices,
         // there is no limit on linking any more (kept so the admin app still gets the field)
         deviceResets: Object.fromEntries(devices.map((d) => [d, deviceResetsLeft(d)])),
@@ -1070,15 +1070,17 @@ async function adminRoute(req, res, url, clientIp) {
           notifyNumber(id, 'Zonara', 'Your bot was turned on.')
           if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
         } else if (body.action === 'adddays') {
-          addDays(id, Math.max(1, Math.min(3650, +body.days || 30)), true, body.tier)
-          notifyNumber(id, 'Zonara', `${Math.max(1, Math.min(3650, +body.days || 30))} days were added to your plan.`)
+          const days = Math.max(1, Math.min(3650, Math.floor(+body.days || 30)))
+          if (!moveNumberTime(id, meta.acc, days * 86400_000, body.tier === 'premium' ? 'premium' : 'pro')) addDays(id, days, true, body.tier)
+          notifyNumber(id, 'Zonara', `${days} days were added to your plan.`)
           if (!sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
         } else if (body.action === 'addtime') {
           // Shamar: + or - time, in minutes (negative takes time away)
-          const p = addTime(id, Math.max(-5256000, Math.min(5256000, Math.trunc(+body.minutes || 0))) * 60_000)
+          const ms = Math.max(-5256000, Math.min(5256000, Math.trunc(+body.minutes || 0))) * 60_000
+          if (!moveNumberTime(id, meta.acc, ms)) addTime(id, ms)
+          const p = shownPlan(id, meta.acc)
           if (p.active && !sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
           const mins = Math.trunc(+body.minutes || 0)
-          if (mins < 0) cutAccountPlan(numberOwner(id), Math.max(-5256000, mins) * 60_000)
           notifyNumber(id, 'Zonara', mins >= 0 ? `${fmtMins(mins)} was added to your plan.` : `${fmtMins(mins)} was taken off your plan.`)
           return send(res, 200, { ok: true, plan: p })
         } else if (body.action === 'expire') {
