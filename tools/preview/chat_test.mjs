@@ -111,5 +111,22 @@ plans.raiseOwner('acc-' + 'a'.repeat(40), Date.now() + 3600_000, 'pro'); plans.b
     const p = await sharp({ create: { width: 400, height: 300, channels: 3, background: '#a33' } }).jpeg().toBuffer(); ok((await uprightPhoto(p)) === p, 'an upright photo was changed'); const j = Buffer.alloc(300, 1); ok((await uprightPhoto(j)) === j, 'no photo')
   }
 }
+{ // a group where only admins write
+  real.user = { id: `${ME}:1@s.whatsapp.net` }; const G = '120363000000000001@g.us', wait0 = () => wait(20); let meta, err = null, asked = 0
+  real.groupMetadata = async () => { asked++; if (err) throw err; return meta }
+  const ppl = (admin, extra = {}) => ({ id: G, subject: 'News', announce: true, participants: [{ id: B, admin: 'admin' }, { id: `${ME}@s.whatsapp.net`, admin, ...extra }] })
+  bot.testIn({ key: { remoteJid: G, id: 'G1', fromMe: false, participant: B }, pushName: 'N', messageTimestamp: at(), message: { conversation: 'news' } })
+  meta = ppl(null); const r0 = bot.chatMsgs(G); await wait0(); const r1 = bot.chatMsgs(G); ok(r1.shut === 'admins' && r1.rev !== r0.rev && asked === 1, 'the box is open ' + JSON.stringify([r1.shut, asked]))
+  ok(await bot.groupStop(G) === 'admins' && await bot.groupStop(A) === '', 'stop'); ok(await bot.forwardMsg(G, 'G1', [G], '').then(() => '', (e) => e.message) === 'shut', 'forwarded into it')
+  bot.testGate.members({ id: G, participants: [{ id: B }], action: 'demote' }); ok(bot.chatMsgs(G).shut === 'admins', 'somebody else')
+  bot.testGate.members({ id: G, participants: [`${ME}@s.whatsapp.net`], action: 'promote' }); ok(bot.chatMsgs(G).shut === '' && await bot.groupStop(G) === '', 'an admin may write')
+  bot.testGate.members({ id: G, participants: [{ id: '9@lid', phoneNumber: `${ME}@s.whatsapp.net` }], action: 'demote' }); ok(bot.chatMsgs(G).shut === 'admins', 'demoted')
+  bot.testGate.learn({ id: G, announce: false }); ok(bot.chatMsgs(G).shut === '', 'opened for all'); bot.testGate.learn({ id: G, announce: true }); ok(bot.chatMsgs(G).shut === 'admins', 'shut again'); bot.testGate.learn({ id: G, subject: 'Other' }); ok(bot.chatMsgs(G).shut === 'admins', 'a new name opens it')
+  const H = '120363000000000002@g.us', I = '120363000000000003@g.us', K = '120363000000000004@g.us'
+  meta = { ...ppl('superadmin'), id: H }; ok(await bot.groupStop(H) === '', 'the owner of the group')
+  meta = { ...ppl(null), id: I, participants: [{ id: '55@lid', admin: 'admin' }] }; ok(await bot.groupStop(I) === '', 'stopped without being sure')
+  err = Object.assign(new Error('forbidden'), { output: { statusCode: 403 } }); ok(await bot.groupStop(K) === 'left', 'left'); err = Object.assign(new Error('late'), { output: { statusCode: 408 } }); ok(await bot.groupStop('120363000000000005@g.us') === '', 'a slow line shuts a group')
+  delete real.groupMetadata
+}
 console.log(`CHAT ${bad ? 'FAILED' : 'PASSED'}: ${n} checks, ${bad} bad`)
 process.exit(bad ? 1 : 0)

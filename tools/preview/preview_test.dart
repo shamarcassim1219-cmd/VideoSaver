@@ -2642,6 +2642,40 @@ void main() {
       await _wait(t, 3);
     }, () => srv);
   });
+  testWidgets('a group where only admins write has no message box', (t) async {
+    var shut = 'admins', rev = 0;
+    final srv = MockClient((r) async {
+      if (r.url.path == '/api/chat') return _j({'ok': true, 'group': true, 'number': '', 'rev': '${rev++}', 'shut': shut, 'msgs': [{'id': '1', 'kind': 'text', 'text': 'The shop is closed today', 'who': 'Nimal', 'fromMe': false, 'at': DateTime.now().millisecondsSinceEpoch - 60000}]});
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: '120363000000000077@g.us', name: 'Shop news')));
+      await _wait(t, 8);
+      expect(find.text('Only admins can send messages'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byIcon(Icons.mic_rounded), findsNothing);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/photo_admins.png'));
+      await t.drag(find.text('The shop is closed today'), const Offset(120, 0));
+      await _wait(t, 3);
+      expect(find.textContaining('Replying to'), findsNothing);
+      shut = ''; // made an admin, or opened for everybody: the box is there without going out and in
+      await _wait(t, 20);
+      expect(find.byType(TextField), findsOneWidget);
+      await t.tap(find.byIcon(Icons.emoji_emotions_outlined).last);
+      await _wait(t, 3);
+      shut = 'left';
+      await _wait(t, 20);
+      expect(find.text('You are not in this group any more'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Emoji'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 3);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+    }, () => srv);
+  });
   testWidgets('photos lie in the chat like in WhatsApp', (t) async {
     Future<List<int>> draw(double w, double h) async {
       final rec = ui.PictureRecorder(), c = Canvas(rec);

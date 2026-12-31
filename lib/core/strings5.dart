@@ -1344,4 +1344,6 @@ const Map<String, List<String>> kUi = {
   'Objects': ['දේවල්', 'பொருட்கள்'],
   'Symbols': ['ලකුණු', 'சின்னங்கள்'],
   'Flags': ['කොඩි', 'கொடிகள்'],
+  'Only admins can send messages': ['Admin ලට විතරයි message දාන්න පුළුවන්', 'Admin மட்டுமே message அனுப்ப முடியும்'],
+  'You are not in this group any more': ['ඔයා දැන් මේ group එකේ නැහැ', 'நீங்கள் இப்போது இந்த group-இல் இல்லை'],
 };
