@@ -272,6 +272,17 @@ try {
     ok((await st(TA, 'android-audit-phone-00zz')).drop === null && (await take(TB, D9, id)).c === 409 && (await call('/api/drop/claim', { body: { gift: id } })).c === 401, 'gift twice')
     ok((await take(TB, 'android-audit-phone-000b', id)).c === 200 && (await adm('/admin/drops', { remove: 'x' })).j.drops[0].claimed === 2, 'gift of B')
     ok((await adm('/admin/drops', { remove: id })).j.drops.length === 0, 'gift is not deleted') }
+  // the question to everybody: one vote each, the numbers are for Shamar only
+  { const D9 = 'android-audit-phone-000a', DB = 'android-audit-phone-000b', ask = async (k, d) => (await call('/api/poll', { token: k, dev: d })).j, vote = (k, d, b) => call('/api/poll/vote', { token: k, dev: d, body: b })
+    ok((await adm('/admin/poll', { q: 'x', options: ['one'], days: 3 })).c === 400 && (await call('/admin/poll')).c >= 401, 'odd poll')
+    const mk = await adm('/admin/poll', { q: 'Next?', options: ['V2Ray', 'Music'], days: 3, other: true }), id = mk.j?.polls?.[0]?.id, s1 = await ask(TA, D9)
+    ok(s1.poll?.id === id && s1.poll.options.length === 2 && !/votes|"n"/.test(JSON.stringify(s1)), 'poll is not shown ' + JSON.stringify(s1))
+    ok((await call('/api/poll')).j.poll == null && (await call('/api/poll/vote', { body: { poll: id, k: 'o0' } })).c === 401, 'poll without a login')
+    ok((await vote(TA, D9, { poll: id, k: 'zz' })).c === 400 && (await vote(TA, D9, { poll: id, k: { a: 1 } })).c === 400 && (await vote(TA, D9, { poll: id, k: 'other', text: '' })).c === 400, 'odd vote')
+    const all = await Promise.all([1, 2, 3].map(() => vote(TA, D9, { poll: id, k: 'o0' }))); ok(all.every((x) => x.c === 200) && (await ask(TA, D9)).poll === null, 'vote')
+    ok((await vote(TB, DB, { poll: id, k: 'other', text: 'Bigger text' })).c === 200, 'own idea')
+    const p = (await adm('/admin/poll', { stop: id })).j.polls[0]; ok(p.votes === 2 && p.options[0].n === 1 && p.ideas[0]?.text === 'Bigger text' && !p.live && !/@audit/.test(JSON.stringify(p)), 'numbers ' + JSON.stringify(p))
+    ok((await adm('/admin/poll', { remove: id })).j.polls.every((x) => x.id !== id), 'poll is not deleted') }
   // the photo of a notification can be opened by everybody, but no other picture
   { const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), crypto.randomBytes(2_600_000)]).toString('base64'), n0 = await adm('/admin/notify', { title: 'Hi', body: 'There', image: png }), nm = n0.j?.last?.img || ''
     ok(n0.c === 200 && nm.startsWith('notice-') && (await fetch(`${B}/api/notice/img?name=${nm}`)).status === 200, 'photo of a notification ' + n0.c)

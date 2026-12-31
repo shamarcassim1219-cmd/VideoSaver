@@ -583,6 +583,8 @@ class BotApi {
   /// The gift of a special day (set in Shamar): what is there now, and taking it.
   Future<Map<String, dynamic>> dropStatus() => _call('/api/drop/status');
   Future<Map<String, dynamic>> dropClaim(String id) => _call('/api/drop/claim', body: {'gift': id});
+  Future<Map<String, dynamic>> poll() => _call('/api/poll');
+  Future<Map<String, dynamic>> pollVote(String id, String k, String text) => _call('/api/poll/vote', body: {'poll': id, 'k': k, 'text': text});
   Future<Map<String, dynamic>> giftClaim() => _call('/api/gift/claim', body: const {});
   Future<Map<String, dynamic>> inviteMe() => _call('/api/invite/me');
   Future<Map<String, dynamic>> inviteJoin(String code) => _call('/api/invite/join', body: {'code': code});

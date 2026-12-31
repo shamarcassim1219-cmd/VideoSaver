@@ -10,23 +10,25 @@ import '../core/pill_nav.dart';
 import '../core/theme.dart';
 
 /// Change this with every update that has something to show: the pages then come up once more, once on each phone.
-const kNewsId = '2026-12-zonara-152';
+const kNewsId = '2026-12-zonara-153';
 const _kSeen = 'whatsNewSeen';
 
 /// The pages after an update, once on each phone (whoever is logged in). A new install has nothing "new": [updated] is
 /// false there and the pages are only marked as seen.
-Future<void> showWhatsNew(BuildContext context, {required bool updated}) async {
+/// true = they were shown.
+Future<bool> showWhatsNew(BuildContext context, {required bool updated}) async {
   final p = await SharedPreferences.getInstance();
-  if (p.getString(_kSeen) == kNewsId) return;
+  if (p.getString(_kSeen) == kNewsId) return false;
   await p.setString(_kSeen, kNewsId);
-  if (!updated) return;
+  if (!updated) return false;
   if (BotApi.platformCache.isEmpty) {
     try {
       await BotApi.I.platforms().timeout(const Duration(seconds: 4));
     } catch (_) {}
   }
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
   await Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const WhatsNewPage()));
+  return true;
 }
 
 class WhatsNewPage extends StatefulWidget {
@@ -57,9 +59,9 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
 
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
-        (_Round(_t, const Icon(Icons.people_alt_rounded, color: Look.ink, size: 72), _shell, const [Icons.person_rounded, Icons.add_rounded, Icons.notifications_rounded, Icons.person_rounded, Icons.chat_rounded, Icons.person_rounded]), _b, _a, tx('Up to 3 accounts'), tx('Tap the circle in the corner of Chats to add one or to switch.')),
-        (_Round(_t, const Icon(Icons.bolt_rounded, color: Look.ink, size: 78), _shell, const [Icons.chat_bubble_rounded, Icons.lock_rounded, Icons.phone_android_rounded, Icons.done_all_rounded, Icons.chat_bubble_rounded, Icons.speed_rounded]), _a, _b, tx('Chats open at once'), tx('Old messages are there right away. Only new ones load.')),
-        (_Round(_t, const Icon(Icons.system_update_rounded, color: Look.ink, size: 74), _shell, const [Icons.download_done_rounded, Icons.data_saver_on_rounded, Icons.wifi_rounded, Icons.bolt_rounded, Icons.savings_rounded, Icons.check_rounded]), _b, _a, tx('Small updates'), tx('From now on only what changed is downloaded, not the whole app.')),
+        (_Round(_t, const Icon(Icons.network_check_rounded, color: Look.ink, size: 74), _shell, const [Icons.signal_cellular_alt_rounded, Icons.bolt_rounded, Icons.sports_esports_rounded, Icons.wifi_rounded, Icons.flight_rounded, Icons.speed_rounded]), _b, _a, tx('SteadyNet'), tx('Keeps the net awake, so it gets stuck less. It is on Home.')),
+        (_Round(_t, const Icon(Icons.bolt_rounded, color: Look.ink, size: 78), _shell, const [Icons.chat_bubble_rounded, Icons.lock_rounded, Icons.phone_android_rounded, Icons.done_all_rounded, Icons.chat_bubble_rounded, Icons.speed_rounded]), _a, _b, tx('Messages go by themselves'), tx('When the net is gone for a moment, they are sent again.')),
+        (_Round(_t, const Icon(Icons.music_note_rounded, color: Look.ink, size: 76), _shell, const [Icons.favorite_rounded, Icons.trending_up_rounded, Icons.headphones_rounded, Icons.play_arrow_rounded, Icons.album_rounded, Icons.bolt_rounded]), _b, _a, tx('Songs for your mood'), tx('The next song fits what you like, and Trending is new all the time.')),
         (_More(_t), _a, _b, tx('And more'), tx('The app is faster and many bugs are gone.')),
       ];
 
@@ -227,8 +229,8 @@ class _More extends StatelessWidget {
   Widget build(BuildContext context) => Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final (i, (icon, k)) in const [
-            (Icons.notifications_active_rounded, 'Test your notifications in Settings'),
-            (Icons.workspace_premium_rounded, 'Upgrade opens the packages at once'),
+            (Icons.reply_rounded, 'Replies from a notification show at once'),
+            (Icons.play_arrow_rounded, 'Songs start sooner'),
             (Icons.speed_rounded, 'Messages load faster'),
           ].indexed)
             _In(

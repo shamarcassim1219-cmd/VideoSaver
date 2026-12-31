@@ -27,6 +27,7 @@ import 'package:videosaver/core/packages.dart';
 import 'package:videosaver/screens/splash_screen.dart';
 import 'package:videosaver/core/plan_badge.dart';
 import 'package:videosaver/screens/drop_gift.dart';
+import 'package:videosaver/screens/poll_sheet.dart';
 import 'package:videosaver/screens/tg_connect.dart';
 import 'package:videosaver/screens/tg_chat.dart';
 import 'package:videosaver/screens/tg_tools.dart';
@@ -390,6 +391,8 @@ final _mock = MockClient((r) async {
       _ => {'list': []},
     }});
   }
+  if (p == '/api/poll') return _j({'ok': true, 'poll': _poll});
+  if (p == '/api/poll/vote') { _votes.add(jsonDecode(r.body) as Map); return _j({'ok': true}); }
   if (p == '/api/drop/status') return _j({'ok': true, 'now': now, 'drop': null, 'next': 0});
   if (p == '/api/drop/claim') return _j({'ok': true, 'days': 3, 'what': 'all', 'plan': {'type': 'paid', 'until': now + 3 * 86400000, 'now': now}});
   if (p == '/api/tgu/chats') {
@@ -563,6 +566,9 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
 
 Widget _app(Widget w) => MaterialApp(debugShowCheckedModeBanner: false, theme: _roboto(appTheme()), builder: (c, child) => Smaller(child: SnowLayer(child: child!)), home: Backdrop(child: w));
 
+Map? _poll;
+final _votes = <Map>[];
+const _pollNow = {'id': 'p1', 'q': 'What should come next?', 'other': true, 'options': [{'k': 'o0', 'icon': 'vpn', 'text': 'V2Ray', 'sub': 'Your own fast VPN'}, {'k': 'o1', 'icon': 'theme', 'text': 'New themes', 'sub': ''}, {'k': 'o2', 'icon': 'chat', 'text': 'More for chats', 'sub': ''}]};
 Map<String, Object?> _steady = {'on': false, 'state': 'off', 'ping': -1, 'speed': 5, 'auto': false, 'screen': false, 'address': '', 'touch': false, 'tile': false, 'sdk': 34};
 final _steadySet = <String, Object?>{}, _steadyDid = <String>[];
 List<Song> songsNow() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
@@ -1117,6 +1123,71 @@ void main() {
     await t.tap(find.text('Next'));
     await _wait(t, 14);
   });
+  Widget pollPage() => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: PollSheet(Map.of(_pollNow))));
+  shot('pl1_ask', () { _votes.clear(); return pollPage(); }, then: (t) async {
+    await t.tap(find.text('Vote'));
+    await _wait(t, 2);
+    expect(_votes, isEmpty); // nothing is chosen by itself
+    await t.tap(find.text('V2Ray'));
+    await _wait(t, 3);
+  });
+  shot('pl2_thanks', () { _votes.clear(); return pollPage(); }, then: (t) async {
+    await t.tap(find.text('V2Ray'));
+    await _wait(t, 2);
+    await t.tap(find.text('Vote'));
+    await t.tap(find.text('Vote'), warnIfMissed: false); // twice, quickly
+    await _wait(t, 6);
+    expect(_votes, hasLength(1));
+    expect(_votes.first, containsPair('k', 'o0'));
+    expect(find.text('Thank you'), findsOneWidget);
+    expect(find.textContaining('%'), findsNothing);
+  });
+  shot('pl3_dark', () { VC.apply(true); _votes.clear(); return pollPage(); }, then: (t) async {
+    addTearDown(() => VC.apply(false));
+    await t.ensureVisible(find.text('Something else'));
+    await t.tap(find.text('Something else'));
+    await _wait(t, 3);
+    await t.ensureVisible(find.text('Vote'));
+    await t.tap(find.text('Vote'));
+    await _wait(t, 2);
+    expect(_votes, isEmpty);
+    await t.enterText(find.byType(TextField), 'Bigger text in chats');
+    await _wait(t, 2);
+    expect(find.text('Write your idea').hitTestable(), findsNothing); // the red line is gone
+  });
+  testWidgets('the poll comes up once, and once more after three days', (t) => http.runWithClient(() async {
+    await _start(t);
+    addTearDown(() => _poll = null);
+    late BuildContext c;
+    await t.pumpWidget(_app(Scaffold(body: Builder(builder: (x) { c = x; return const SizedBox.expand(); }))));
+    Future<bool> look() async {
+      final f = PollAsk.check(() => c, () => true);
+      await _wait(t, 6);
+      final up = find.byType(PollSheet).evaluate().isNotEmpty;
+      if (up) {
+        await t.tap(find.byIcon(Icons.close_rounded));
+        await _wait(t, 4);
+        await f;
+      }
+      return up;
+    }
+    _poll = null;
+    expect(await look(), false);
+    _poll = _pollNow;
+    PollAsk.later = true;
+    expect(await look(), false);
+    PollAsk.later = false;
+    expect(await look(), true);
+    expect(await look(), false);
+    final p = await SharedPreferences.getInstance();
+    await p.setString('poll_p1', '1 ${DateTime.now().millisecondsSinceEpoch - 4 * 86400000}');
+    expect(await look(), true);
+    await p.setString('poll_p1', '2 0');
+    expect(await look(), false); // never a third time
+    _poll = null;
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 32));
+  }, () => _mock));
   shot('c5_welcome', () => const WelcomePage());
   shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await t.ensureVisible(find.byIcon(Icons.card_giftcard_rounded).first);
@@ -1964,6 +2035,7 @@ void main() {
     'welcome': () => const WelcomePage(),
     'search': () => const ChatSearchPage(),
     'whatsnew': () => const WhatsNewPage(),
+    'poll': () => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: PollSheet(Map.of(_pollNow)))),
     'mhome': () => const MusicPageHome(),
     'mexplore': () => const MusicPageHome(tab: 1),
     'mlibrary': () => const MusicPageHome(tab: 2),
@@ -2376,11 +2448,11 @@ void main() {
           return switch (c.method) {
             'dlStatus' => {'state': 'none'},
             'versionCode' => 1,
-            'versionName' => '1.5.2',
+            'versionName' => '1.5.3',
             _ => null,
           };
         });
-        appUpdater.available.value = {'code': 999, 'name': '1.5.2', 'notes': '', 'url': 'https://worker.test/apk', 'small': true, 'bytes': 1320823};
+        appUpdater.available.value = {'code': 999, 'name': '1.5.3', 'notes': '', 'url': 'https://worker.test/apk', 'small': true, 'bytes': 1320823};
         await t.pumpWidget(_app(const Scaffold(body: SettingsScreen())));
         await _wait(t, 10);
         expect(find.text('1.3 MB'), findsOneWidget);

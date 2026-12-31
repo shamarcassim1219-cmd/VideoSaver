@@ -25,6 +25,7 @@ import '../core/wa_push.dart';
 import '../music/social.dart';
 import 'blocked_screen.dart';
 import 'drop_gift.dart';
+import 'poll_sheet.dart';
 import 'gift_claim.dart';
 import 'login_ask.dart';
 import 'notify_page.dart';
@@ -98,13 +99,15 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       await _handleRoute();
       await _handleShare();
       _joinInvite();
-      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) await showWhatsNew(context, updated: updated);
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) PollAsk.later = await showWhatsNew(context, updated: updated) || !updated;
       // December Season Offer card (December only, nothing is given before the tap)
       await Future.delayed(const Duration(milliseconds: 1200));
       if (mounted) await showGiftIfAvailable(context);
       if (mounted) await DropGift.I.check(() => context, () => mounted); // free days on a special day
       if (mounted) await showPresentIfAvailable(context); // a new phone's promo code
       if (mounted) await askAwake(context);
+      if (mounted) await PollAsk.check(() => context, () => mounted); // what should come next?
+      PollAsk.later = false;
     });
   }
 
@@ -244,7 +247,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       LoginAsks.I.start(Navigator.of(context));
       appUpdater.probe();
       WaPush.I.sync();
-      _handleRoute().then((_) => _handleShare()).then((_) => mounted ? DropGift.I.check(() => context, () => mounted) : null);
+      _handleRoute().then((_) => _handleShare()).then((_) => mounted ? DropGift.I.check(() => context, () => mounted) : null).then((_) => mounted ? PollAsk.check(() => context, () => mounted) : null);
     } else if (s == AppLifecycleState.paused) {
       LoginAsks.I.stop();
       Remote.I.stopPolling();
