@@ -1,4 +1,5 @@
 import { isText } from './safemedia.js'
+import { stickerBox, stickerName, packOf } from './stickerbox.js'
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
@@ -307,6 +308,18 @@ async function voiceContent(buf) {
   return { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true, ...(ready ? await voiceLook(ogg) : {}) }
 }
 
+/** A phone keeps a photo lying down with a note which side is up; WhatsApp then shows it in the wrong shape, cut off. It is
+ *  turned for real here, and a very big one gets the size WhatsApp itself sends. Any trouble = the photo as it came. */
+export async function uprightPhoto(buf) {
+  const s = sharpLib?.default
+  if (!s) return buf
+  try {
+    const m = await s(buf).metadata()
+    if (!((m.orientation || 1) > 1 || Math.max(m.width, m.height) > 2560)) return buf
+    const out = await s(buf).rotate().resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer()
+    return out.length > 100 ? out : buf
+  } catch { return buf }
+}
 const isWebp = (b) => b.length > 12 && b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP'
 
 const streamToBuffer = (stream) => new Promise((res, rej) => {
@@ -1062,9 +1075,8 @@ const spamTrack = new Map()
     if (!/^sv-[a-f0-9]{32}(\.snd)?$/.test(String(mid))) return null
     try { const f = path.join(SV_DIR, String(mid).replace('.', '_')); return { buf: fs.readFileSync(f), mime: fs.readFileSync(f + '.mime', 'utf8') } } catch { return null }
   }
-  const svList = () => {
-    try { return fs.readdirSync(SV_DIR).filter((n) => /^sv-[a-f0-9]{32}$/.test(n)).map((n) => ({ n, t: fs.statSync(path.join(SV_DIR, n)).mtimeMs })).sort((a, b) => b.t - a.t).map((x) => x.n) } catch { return [] }
-  }
+  const box = stickerBox(SV_DIR)   // favourites and the own packs
+  const svList = () => box.favs()
   // New photos / voice / stickers / small videos are downloaded right away (a few at a time), not only when the app asks.
   let mcBusy = 0
   const mcQueue = []
@@ -2531,10 +2543,11 @@ const spamTrack = new Map()
     sendMedia: async (jid, { kind, data, caption, secs, once, name, mime, reply }) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
-      const buf = Buffer.from(String(data || ''), 'base64')
+      let buf = Buffer.from(String(data || ''), 'base64')
       if (buf.length < 100 || buf.length > 9_000_000) throw new Error('bad_media')
       let content
       if (kind === 'image') {
+        buf = await uprightPhoto(buf)
         const cap = String(caption || '').slice(0, 1000)
         content = cap ? { image: buf, caption: cap } : { image: buf }
       } else if (kind === 'audio') {
@@ -2650,7 +2663,7 @@ const spamTrack = new Map()
     // Kept stickers for the app's "My WhatsApp stickers": every sticker once (the same picture that arrived in several
     // chats / messages is stored once per message, so they are matched by their content), newest first, at most 60.
     // What was learnt about a file never changes, so it is remembered and a repeat call only looks at new files.
-    stickerList: () => {
+    stickerList: (max = 60) => {
       const mine = svList()
       try {
         if (!fs.existsSync(MC_DIR)) return mine
@@ -2665,7 +2678,8 @@ const spamTrack = new Map()
             if (fs.readFileSync(path.join(MC_DIR, n), 'utf8') === 'image/webp') {
               const f = path.join(MC_DIR, k)
               const buf = fs.readFileSync(f)
-              e = { at: fs.statSync(f).mtimeMs, hash: crypto.createHash('md5').update(buf).digest('hex') }
+              const p = packOf(buf)
+              e = { at: fs.statSync(f).mtimeMs, hash: crypto.createHash('md5').update(buf).digest('hex'), pack: p.id || p.name }
             }
           } catch {}
           stkIdx.set(k, e)
@@ -2675,8 +2689,8 @@ const spamTrack = new Map()
         const out = [], own = new Set(mine.map((x) => x.slice(3)))
         for (const [k, e] of [...stkIdx.entries()].filter(([, e]) => e && e.at).sort((a, b) => b[1].at - a[1].at)) {
           if (own.has(e.hash)) continue
-          if (seen.has(e.hash)) { const i = seen.get(e.hash); if (!live.has(out[i] + '_snd') && live.has(k + '_snd')) out[i] = k; continue }   // the copy with the sound
-          if (out.length >= 60) continue
+          if (seen.has(e.hash)) { const i = seen.get(e.hash); if (live.has(k + '_snd') || !live.has(out[i] + '_snd')) out[i] = k; continue }   // the copy with the sound, and the oldest: its picture is on the phone already
+          if (out.length >= max) continue
           seen.set(e.hash, out.length)
           out.push(k)
         }
@@ -2686,22 +2700,35 @@ const spamTrack = new Map()
     // which of these stickers have a sound
     stickerSounds: (list) => list.filter((k) => fs.existsSync(k.startsWith('sv-') ? path.join(SV_DIR, k + '_snd') : mcPath(k + '.snd'))),
     /** Keep a sticker of a chat for good. -> its id in the tray */
-    saveSticker: async (mid) => {
+    saveSticker: async (mid, fav = true) => {
+      if (box.has(mid)) { const r = svRead(mid); return box.put(r.buf, null, fav) }
       const r = await session.media(String(mid))
       if (!r?.buf || !isWebp(r.buf)) throw new Error('bad_sticker')
-      const name = 'sv-' + crypto.createHash('md5').update(r.buf).digest('hex')
-      const f = path.join(SV_DIR, name)
-      if (!fs.existsSync(f) && svList().length >= 200) throw new Error('full')
-      fs.mkdirSync(SV_DIR, { recursive: true, mode: 0o700 })
-      fs.writeFileSync(f + '.mime', 'image/webp'); fs.writeFileSync(f, r.buf)
       const snd = await session.media(String(mid) + '.snd').catch(() => null)
-      if (snd?.buf) { fs.writeFileSync(f + '_snd.mime', snd.mime); fs.writeFileSync(f + '_snd', snd.buf) }
-      return name
+      return box.put(r.buf, snd, fav)
     },
-    unsaveSticker: (name) => {
-      if (!/^sv-[a-f0-9]{32}$/.test(String(name))) return false
-      for (const e of ['', '.mime', '_snd', '_snd.mime']) { try { fs.unlinkSync(path.join(SV_DIR, name + e)) } catch {} }
-      return true
+    unsaveSticker: (name) => box.unfav(String(name)),
+    /** A sticker made in the app (webp as base64). */
+    newSticker: (b64, fav = true) => {
+      const buf = Buffer.from(String(b64), 'base64')
+      if (!isWebp(buf)) throw new Error('bad_sticker')
+      return box.put(buf, null, fav)
+    },
+    stickerPacks: () => box.packs(),
+    /** op: new | name | drop | add | take */
+    stickerPack: async ({ op, pack, name, id }) => {
+      if (op === 'new') pack = box.newPack(name)
+      if (op === 'add' || (op === 'new' && id)) box.edit('add', pack, await session.saveSticker(id, false))
+      else if (op !== 'new') box.edit(op, pack, op === 'name' ? name : id)
+      return { pack, packs: box.packs() }
+    },
+    /** What the sheet of one sticker shows: its pack, whether it is a favourite, and which others of its pack are here. */
+    stickerInfo: async (mid) => {
+      const r = await session.media(String(mid))
+      if (!r?.buf || !isWebp(r.buf)) throw new Error('bad_sticker')
+      const id = stickerName(r.buf), p = packOf(r.buf), key = p.id || p.name
+      const same = key ? session.stickerList(300).filter((k) => (k.startsWith('sv-') ? ((x) => x.id || x.name)(packOf(svRead(k)?.buf || Buffer.alloc(0))) : stkIdx.get(k)?.pack) === key) : []
+      return { name: p.name, by: p.by, id, fav: box.isFav(id), moving: r.buf.includes('ANIM'), same: same.slice(0, 60) }
     },
     sendSoundSticker: async ({ media, mid, kind, audio, sfx, tiktok, start, soundLen, clipStart, clipLen, to }) => {
       const sock = session.sock

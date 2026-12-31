@@ -1364,7 +1364,7 @@ async function handle(req, res) {
 
   // how much this address may send; whoever is not logged in may not make the server keep megabytes for them
   const isFile = url.pathname === '/api/videocall/file'
-  const most = isFile ? 30 * 1024 * 1024 : url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : (url.pathname === '/api/tgu/media' || url.pathname === '/api/tgu/voice') ? 24_000_000 : url.pathname === '/api/tgu/auto' ? 80_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)
+  const most = isFile ? 30 * 1024 * 1024 : url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/chat/save-sticker' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : (url.pathname === '/api/tgu/media' || url.pathname === '/api/tgu/voice') ? 24_000_000 : url.pathname === '/api/tgu/auto' ? 80_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)
   let doneSending = () => {}
   if (req.method === 'POST' && most > 100_000) {
     const hn = cleanNumber(req.headers['x-number'])
@@ -1387,7 +1387,7 @@ async function handle(req, res) {
   if (url.pathname.startsWith('/api/numinfo') && req.headers['x-number'] && body.target == null) { body.target = body.number; body.number = String(req.headers['x-number']).slice(0, 20) }
   // uploads that go to ffmpeg must be real pictures / videos / sounds
   if (!mediaOk(...({ '/api/soundsticker': [body.media, body.audio], '/api/meme': [body.sticker, body.audio], '/api/stego/hide': [body.photo], '/api/stego/read': [body.photo], '/api/videocall': [body.video], '/api/status/reply': [body.audio], '/api/voice/try': [body.audio],
-    '/api/chat/send-media': body.kind === 'document' ? [] : [body.data] }[url.pathname] || []))) return send(res, 400, { error: 'bad_file', message: 'That file is not a photo, video or sound this tool can use.' })
+    '/api/chat/send-media': body.kind === 'document' ? [] : [body.data], '/api/chat/save-sticker': [body.data] }[url.pathname] || []))) return send(res, 400, { error: 'bad_file', message: 'That file is not a photo, video or sound this tool can use.' })
   // the phone id of a web user is made on this server; nobody may send one from outside
   if (!web && !ios && [body.device, body.did, req.headers['x-id']].some((d) => /^\s*(web|ios|acc)-/i.test(String(d || '')))) return send(res, 403, { error: 'bad_device', message: 'Device not accepted.' })
   if (ios) {
@@ -1510,7 +1510,7 @@ async function handle(req, res) {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/tr' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/forward' || p === '/api/search' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/tr' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/sticker-info' || p === '/api/chat/sticker-pack' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/forward' || p === '/api/search' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply' || p === '/api/status/like') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
@@ -2312,7 +2312,9 @@ async function handle(req, res) {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const list = (await s.stickerList())
-        return send(res, 200, { ok: true, stickers: list, sounds: s.stickerSounds ? (await s.stickerSounds(list)) : [] })
+        const packs = await Promise.resolve(s.stickerPacks?.()).catch(() => null)
+        const every = [...new Set([...list, ...(packs || []).flatMap((p) => p.s)])]
+        return send(res, 200, { ok: true, stickers: list, sounds: s.stickerSounds ? (await s.stickerSounds(every)) : [], ...(packs ? { packs } : {}) })
       }
       case '/api/chat/save-sticker': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -2321,10 +2323,36 @@ async function handle(req, res) {
         const s = sessions.get(n)
         if (!s?.saveSticker) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         if (body.remove) return send(res, 200, { ok: (await s.unsaveSticker(String(body.remove))) })
-        try { return send(res, 200, { ok: true, id: await s.saveSticker(String(body.id || '').slice(0, 80)) }) }
+        try {
+          // one that was made in the app: a picture, turned into a sticker here
+          if (body.data) return send(res, 200, { ok: true, id: await s.newSticker((await toWebp(Buffer.from(String(body.data), 'base64'))).toString('base64')) })
+          return send(res, 200, { ok: true, id: await s.saveSticker(String(body.id || '').slice(0, 80)) })
+        }
         catch (e) {
           if (e.message === 'full') return send(res, 409, { error: 'full', message: 'You can keep 200 stickers. Remove some first.' })
+          if (body.data) return send(res, 500, { error: 'failed', message: 'The sticker could not be made. Please try again.' })
           return send(res, 404, { error: 'gone', message: 'This sticker is no longer available.' })
+        }
+      }
+      case '/api/chat/sticker-info': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s?.stickerInfo) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try { return send(res, 200, { ok: true, ...(await s.stickerInfo(String(body.id || '').slice(0, 120))) }) }
+        catch { return send(res, 404, { error: 'gone', message: 'This sticker is no longer available.' }) }
+      }
+      case '/api/chat/sticker-pack': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s?.stickerPack) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const t = (v, l) => String(v ?? '').slice(0, l)
+        try { return send(res, 200, { ok: true, ...(await s.stickerPack({ op: t(body.op, 8), pack: t(body.pack, 20), name: t(body.name, 60), id: t(body.id, 120) })) }) }
+        catch (e) {
+          const why = { full: [409, 'You can keep 200 stickers. Remove some first.'], many_packs: [409, 'You can have 30 packs. Delete one first.'], no_name: [400, 'Write a name for the pack.'], no_pack: [404, 'This pack is no longer there.'] }[e.message] || [404, 'This sticker is no longer available.']
+          return send(res, why[0], { error: e.message, message: why[1] })
         }
       }
       case '/api/chat/send-sticker': {
