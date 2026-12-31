@@ -782,6 +782,57 @@ export function dropAdmin(body, t = Date.now()) {
   }
   return { ok: true, now: t, drops: [...db.drops].sort((a, b) => b.from - a.from).map((x) => ({ ...dropPub(x), on: x.on, push: x.push !== false, claimed: Object.keys(x.got || {}).length })) }
 }
+// ---------------- a question to everybody: what should come next ----------------
+/** db.polls: [{ id, q, options: [{ k, icon, text, sub }], other, on, from, to, votes: { account: { o, text, pro, at } }, marks: { phone / email mark: when } }]. The newest is the first. */
+const POLL_ICONS = [['vpn', /v2ray|vpn|vless|vmess|net/i], ['theme', /theme|colou?r|look|design|පාට/i], ['chat', /chat|message|whatsapp|telegram/i], ['music', /music|song|සින්දු/i], ['game', /game/i], ['photo', /photo|video|status|camera/i], ['fast', /fast|speed|battery/i]]
+const pollIcon = (t) => POLL_ICONS.find(([, re]) => re.test(t))?.[0] || 'star'
+const pollOption = (text, i) => ({ k: 'o' + i, icon: pollIcon(text), text, sub: /^v2ray$/i.test(text) ? 'Your own fast VPN' : '' })
+const newPoll = (q, texts, days, other, t) => ({ id: crypto.randomBytes(5).toString('hex'), q, options: texts.map(pollOption), other, on: true, from: t, to: t + days * DAY, votes: {}, marks: {} })
+const polls = (t) => {
+  if (!db.polls) { db.polls = [newPoll('What should come next?', ['V2Ray', 'New themes', 'More for chats'], 14, true, t)]; save() }
+  return db.polls
+}
+const pollHad = (x, acc, phone, email) => !!(x.votes[acc] || (phone && x.marks[phone]) || (email && x.marks[mailKey(email)]))
+/** What the app asks this person now. Never how many voted, or for what. */
+export function pollStatus(acc, phone = '', email = '', t = Date.now()) {
+  const x = isAcc(acc) ? polls(t).find((v) => v.on && v.to > t) : null
+  return { ok: true, poll: x && !pollHad(x, acc, phone, email) ? { id: x.id, q: x.q, options: x.options, other: x.other } : null }
+}
+export function pollVote(id, k, text, acc, phone = '', email = '', t = Date.now()) {
+  if (!isAcc(acc)) return { error: 'need_login', message: 'Log in first.' }
+  const x = polls(t).find((v) => v.id === String(id))
+  if (!x || !x.on || x.to <= t) return { error: 'poll_over', message: 'This poll has ended.' }
+  if (pollHad(x, acc, phone, email)) return { ok: true, had: true }        // sent twice, or voted on another phone: one vote stays
+  const words = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300)
+  if (k === 'other' ? !x.other : !x.options.some((o) => o.k === k)) return { error: 'bad_vote', message: 'Choose one.' }
+  if (k === 'other' && !words) return { error: 'bad_text', message: 'Write your idea.' }
+  x.votes[acc] = { o: k, ...(k === 'other' ? { text: words } : {}), pro: planOfDevice(acc).type === 'paid', at: t }
+  if (phone) x.marks[phone] = t
+  if (email) x.marks[mailKey(email)] = t
+  save()
+  return { ok: true }
+}
+/** Shamar: all of them with the numbers; { q, options, days, other } = a new one (the one before stops), { stop: id }, { remove: id }. */
+export function pollAdmin(body, t = Date.now()) {
+  const list = polls(t)
+  if (body?.remove) { db.polls = list.filter((x) => x.id !== String(body.remove)); save() }
+  else if (body?.stop) { const x = list.find((v) => v.id === String(body.stop)); if (x?.on) { x.on = false; x.to = Math.min(x.to, t); save() } }
+  else if (body) {
+    const q = String(body.q || '').trim().slice(0, 80), days = Math.floor(+body.days), texts = [...new Set((Array.isArray(body.options) ? body.options : []).map((o) => String(o || '').trim().slice(0, 40)).filter(Boolean))]
+    if (!q) return { error: 'bad_title', message: 'Write the question.' }
+    if (texts.length < 2 || texts.length > 5) return { error: 'bad_options', message: 'Write 2 to 5 answers.' }
+    if (!(days >= 1 && days <= 60)) return { error: 'bad_days', message: 'Enter 1 to 60 days.' }
+    for (const x of list) if (x.on) { x.on = false; x.to = Math.min(x.to, t) }
+    db.polls = [newPoll(q, texts, days, body.other !== false, t), ...list].slice(0, 20)
+    save()
+  }
+  return { ok: true, now: t, polls: db.polls.map((x) => {
+    const v = Object.values(x.votes), n = (k) => v.filter((y) => y.o === k).length
+    return { id: x.id, q: x.q, from: x.from, to: x.to, live: x.on && x.to > t, votes: v.length, pro: v.filter((y) => y.pro).length,
+      options: [...x.options.map((o) => ({ text: o.text, n: n(o.k) })), ...(x.other ? [{ text: 'Something else', n: n('other') }] : [])].sort((a, b) => b.n - a.n),
+      ideas: v.filter((y) => y.text).sort((a, b) => b.at - a.at).slice(0, 500).map((y) => ({ text: y.text, pro: y.pro, at: y.at })) }
+  }) }
+}
 /** The ones that just started and still have to be told to everybody (once). */
 export function dropsToTell(t = Date.now()) {
   const l = (db.drops || []).filter((x) => x.on && x.push !== false && !x.told && x.from <= t && x.to > t)

@@ -52,7 +52,7 @@ import { startWatchdog } from './watchdog.js'
 import { openOffline, hasOfflineData } from './chatview-offline.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks, isSpecialNumber } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { setAccountPro, numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, dropStatus, dropClaim, dropAdmin, dropsToTell, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn, endOwner } from './plans.js'
+import { setAccountPro, numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, dropStatus, dropClaim, pollStatus, pollVote, pollAdmin, dropAdmin, dropsToTell, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn, endOwner } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -775,6 +775,10 @@ async function adminRoute(req, res, url, clientIp) {
     // a gift of free days for everybody at a chosen time
     if (url.pathname === '/admin/drops') {
       const out = dropAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
+    }
+    if (url.pathname === '/admin/poll') {
+      const out = pollAdmin(req.method === 'POST' ? await readBody(req) : null)
       return send(res, out.error ? 400 : 200, out)
     }
     // promo codes that new people type when they make their account, and who came through which code
@@ -1814,6 +1818,15 @@ async function handle(req, res) {
         const out = dropClaim(body.gift, body[ACC], web ? '' : String(body.phone || ''), mail)
         if (out.ok) { const n = deviceNumber(body[ACC]); if (n) claimNumber(n, body[ACC]) }
         return send(res, out.error ? (out.error === 'need_login' ? 401 : 409) : 200, out)
+      }
+
+      // the question "what should come next": one vote for each account, phone and email
+      case '/api/poll':
+        return send(res, 200, pollStatus(body[ACC] || '', String(body.phone || ''), mail))
+      case '/api/poll/vote': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const out = pollVote(body.poll, String(body.k || ''), body.text, body[ACC] || '', web ? '' : String(body.phone || ''), mail)
+        return send(res, out.error ? (out.error === 'need_login' ? 401 : out.error === 'poll_over' ? 409 : 400) : 200, out)
       }
 
       // Plans (prices) the app shows
