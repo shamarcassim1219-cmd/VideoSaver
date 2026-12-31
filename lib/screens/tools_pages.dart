@@ -1013,6 +1013,36 @@ class ChatsPage extends StatefulWidget {
     } catch (_) {}
   }
 
+  /// Up to which message a chat was read on this phone: number + chat -> the time of that message.
+  static final Map<String, int> _readTo = {};
+
+  /// The chat is on the screen with its newest message (from [at]): its count is gone at once in every list, and a list the
+  /// server made a moment before does not bring it back.
+  static void read(String jid, int at) {
+    final k = '${BotApi.I.number} $jid';
+    if (at > (_readTo[k] ?? 0)) _readTo[k] = at;
+    var any = false;
+    for (final e in _Again._last.entries) {
+      if (e.key.startsWith('${BotApi.I.number} ') && e.key.contains(' /api/chats ')) any = clean(e.value.$2) || any;
+    }
+    if (!any) return;
+    final l = lastList;
+    if (l != null) unread.value = l.fold(0, (a, m) => a + ((m['unread'] as num?) ?? 0).toInt());
+    fresh.value++;
+  }
+
+  /// Takes the count off the chats that were read here and have nothing newer. true = one was changed.
+  static bool clean(List<Map> l) {
+    var any = false;
+    for (final m in l) {
+      if (((m['unread'] as num?) ?? 0) > 0 && ((m['at'] as num?) ?? 0) <= (_readTo['${BotApi.I.number} ${m['jid']}'] ?? 0)) {
+        m['unread'] = 0;
+        any = true;
+      }
+    }
+    return any;
+  }
+
   /// The chats as they are now, for a page where one is picked.
   static Future<List<Map>> list() => _Again.list('/api/chats', 'chats', const {'locked': '0', 'archived': '0'});
   static List<Map>? get lastList => _Again.last('/api/chats', const {'locked': '0', 'archived': '0'});
@@ -1064,12 +1094,14 @@ class _ChatsPageState extends State<ChatsPage> {
       });
     }
     _StorySeen.tick.addListener(_seenChanged);
+    ChatsPage.fresh.addListener(_seenChanged);
   }
 
   @override
   void dispose() {
     _storyT?.cancel();
     _StorySeen.tick.removeListener(_seenChanged);
+    ChatsPage.fresh.removeListener(_seenChanged);
     super.dispose();
   }
 
@@ -1708,6 +1740,8 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
 
   @override
   void dispose() {
+    // gone back a moment after a message came: that one was seen too
+    if (!_told && BotApi.I.number == _acc) BotApi.I.api('/api/chat', query: {'jid': widget.jid, 'read': '1', 'limit': '1'}).ignore();
     WaPush.here('');
     ChatLang.tick.removeListener(_trCame);
     _trT?.cancel();
@@ -1994,6 +2028,15 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     }
   }
 
+  /// What is on the screen is read: the lists behind this page know it before one goes back to them.
+  void _isRead() {
+    final st = WidgetsBinding.instance.lifecycleState;
+    if (_msgs.isEmpty || (st != null && st != AppLifecycleState.resumed)) return;
+    final at = _msgs.fold<int>(0, (a, m) => math.max(a, ((m['at'] as num?) ?? 0).toInt())), jid = widget.jid;
+    scheduleMicrotask(() => ChatsPage.read(jid, at)); // the list is a page of its own: never while this one is being built
+  }
+
+  bool _told = true; // the server knows that what came last was read
   void _set(Map r) {
     _sameSticker(r);
     final atEnd = !_scroll.hasClients || _scroll.position.pixels < 60;
@@ -2005,6 +2048,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     }
     _arrived(next);
     _msgs = next;
+    _isRead();
     // a picked message that is gone (deleted by the other side) is not picked any more
     if (_selIds.isNotEmpty) _selIds.retainAll({for (final m in next) if (m['del'] == null) m['id']?.toString() ?? ''});
     _msgsTick.value++;
@@ -2071,10 +2115,12 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
       if (st == null || st == AppLifecycleState.resumed) {
         final took = Stopwatch()..start();
         try {
+          _told = true; // this request says it
           final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, 'read': '1', 'limit': _limit, 'rev': _rev, 'wait': '20'});
           if (!mounted) return;
           final same = r['same'] == true;
           if (!same) {
+            _told = false;
             final hole = ChatKeep.gap(_msgs, ((r['msgs'] as List?) ?? []).cast<Map>());
             if (hole) unawaited(_fill()); // the phone slept while many came
             setState(() {
@@ -5934,6 +5980,7 @@ class _Again {
     final r = await BotApi.I.api(path, query: {...query, if (live) 'live': '1', if (old != null) 'rev': old.$1, if (old != null && hold > 0) 'hold': '$hold'});
     if (r['same'] == true && old != null) return old.$2;
     final l = ((r[field] as List?) ?? []).cast<Map>();
+    if (path == '/api/chats') ChatsPage.clean(l);
     if (r['rev'] != null) _last[key] = (r['rev'].toString(), l);
     return l;
   }

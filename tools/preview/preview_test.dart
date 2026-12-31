@@ -2602,6 +2602,46 @@ void main() {
       debugPrint('PANEL KEEP $did');
     }, () => srv);
   });
+  testWidgets('a chat that was read has no count when one goes back', (t) async {
+    final n = DateTime.now().millisecondsSinceEpoch;
+    var slow = false, came = false;
+    final srv = MockClient((r) async {
+      final p = r.url.path;
+      // a server that still says "unread", and answers late
+      if (p == '/api/chats') {
+        if (slow) await Future<void>.delayed(const Duration(seconds: 3));
+        return _j({'ok': true, 'rev': 'x$slow$came', 'chats': [{'jid': '94770000031@s.whatsapp.net', 'name': 'Sahan', 'number': '94770000031', 'last': 'Hello there', 'at': came ? n + 90000 : n - 60000, 'unread': came ? 1 : 3, 'fromMe': false}]});
+      }
+      if (p == '/api/chat') return _j({'ok': true, 'rev': 'r', 'msgs': [{'id': '1', 'kind': 'text', 'text': 'Hello there', 'fromMe': false, 'at': n - 60000}]});
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatsPage()));
+      await _wait(t, 8);
+      expect(find.widgetWithText(CountDot, '3'), findsOneWidget);
+      slow = true;
+      await t.tap(find.text('Sahan').last);
+      await _wait(t, 8);
+      expect(find.byType(ChatPage), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.byType(CountDot), findsNothing, reason: 'the count is still there when the list comes back');
+      expect(ChatsPage.unread.value, 0);
+      await _wait(t, 20);
+      expect(find.byType(CountDot), findsNothing, reason: 'the count came back with an old answer');
+      came = true; // a new message counts again
+      slow = false;
+      await _wait(t, 30);
+      expect(find.widgetWithText(CountDot, '1'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 3);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+    }, () => srv);
+  });
   testWidgets('photos lie in the chat like in WhatsApp', (t) async {
     Future<List<int>> draw(double w, double h) async {
       final rec = ui.PictureRecorder(), c = Canvas(rec);
