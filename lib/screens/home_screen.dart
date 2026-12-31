@@ -15,6 +15,7 @@ import '../core/icon_grid.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/nav.dart';
+import '../core/nav_hide.dart';
 import '../core/packages.dart';
 import '../core/pill_nav.dart';
 import '../core/remote.dart';
@@ -80,6 +81,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Future<void> _tap(String k) async {
     HapticFeedback.selectionClick();
     FocusScope.of(context).unfocus();
+    const NavBack().dispatch(context); // reading in a tool sends the menu away; Home itself is too short to bring it back
     final turn = ++_turn, was = _up;
     setState(() => _up = was == k ? null : k);
     if (_up == null) {

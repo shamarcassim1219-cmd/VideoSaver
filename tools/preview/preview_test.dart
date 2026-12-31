@@ -17,6 +17,7 @@ import 'package:videosaver/core/look.dart';
 import 'package:videosaver/core/wake.dart';
 import 'package:videosaver/screens/steady_page.dart';
 import 'package:videosaver/core/steady.dart';
+import 'package:videosaver/core/nav_hide.dart';
 import 'package:videosaver/core/steady_ios.dart';
 import 'package:videosaver/screens/chat_cards.dart' show StickerBubble;
 import 'package:videosaver/core/nav.dart';
@@ -888,6 +889,32 @@ void main() {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_grow.png'));
     await _wait(t, 10);
     expect(find.byType(PlayerPage), findsOneWidget);
+  });
+  shot('Z4_toolback', () { _managing = true; return const Shell(); }, then: (t) async {
+    addTearDown(() => _managing = false);
+    await _wait(t, 20);
+    for (var i = 0; i < 6 && find.byTooltip('Chats').evaluate().isEmpty; i++) {
+      t.state<NavigatorState>(find.byType(Navigator).first).maybePop();
+      await _wait(t, 8);
+    }
+    double menu() => t.widget<Opacity>(find.descendant(of: find.byType(NavSink), matching: find.byType(Opacity)).first).opacity;
+    for (final how in ['back', 'tile']) {
+      await t.tap(find.text('WhatsApp').first);
+      await _wait(t, 14);
+      for (var i = 0; i < 3; i++) {
+        await t.drag(find.byKey(const ValueKey('panel')), const Offset(0, -260));
+        await _wait(t, 6);
+      }
+      expect(menu(), 0, reason: 'reading in the tool sends the menu away');
+      if (how == 'back') {
+        await t.binding.handlePopRoute();
+      } else {
+        await t.tapAt(t.getTopLeft(find.byKey(const ValueKey('panel'))) + const Offset(170, 12));
+      }
+      await _wait(t, 14);
+      expect(menu(), 1, reason: 'the menu is there again ($how)');
+    }
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z4_toolback1.png'));
   });
   shot('Z4_shell', () { _managing = true; Music.I.test(songsNow(), position: 61000); return const Shell(); }, then: (t) async {
     addTearDown(() => _managing = false);
