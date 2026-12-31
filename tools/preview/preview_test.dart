@@ -2014,7 +2014,7 @@ void main() {
   shot('sn5_games', () => const SteadyGames(), then: (t) async => expect(find.text('Free Fire'), findsOneWidget));
   shot('sn6_report', () => SteadyReport({'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]}), then: (t) async => expect(find.text('6'), findsNWidgets(2)));
   shot('sn7_log', () { _steady = {...steadyOff, 'on': true}; return const SteadyLog(); });
-  shot('m8_home_down', () { _musicDown = true; Music.I.test(songsNow(), position: 61000); Music.I.recent = songsNow(); return const MusicPageHome(); }, then: (t) async {
+  shot('m8_home_down', () { _musicDown = true; Music.I.test(songsNow(), position: 61000); Music.I.recent = songsNow(); SharedPreferences.setMockInitialValues({'accountToken': 'x', 'accountEmail': 'nimal@gmail.com', 'accountProvider': 'google', 'musicRecent': jsonEncode([for (final x in songsNow()) x.toJson()])}); return const MusicPageHome(); }, then: (t) async {
     addTearDown(() => _musicDown = false);
     await _wait(t, 12);
     expect(find.text('No internet. Try again.'), findsNothing); // his own songs stand there instead
@@ -2376,13 +2376,24 @@ void main() {
         expect(asked, [1]);
         good();
         bad('vpn');
-        await _wait(t, 5);
-        expect(asked, [1]); // the VPN is the reason: it does not run through the list, it says why and stays on this song
-        expect(m.note, contains('VPN'));
+        await _wait(t, 100);
+        expect(asked, [1, 2]); // some songs are given to a busy VPN server: the next one is tried
         good();
         bad('net'); // the line is there, so it is the song
         await _wait(t, 80);
-        expect(asked, [1, 2]);
+        expect(asked, [1, 2, 3]);
+        good();
+        for (var i = 0; i < 12; i++) {
+          bad('vpn');
+          await _wait(t, 100);
+        }
+        final n = asked.length;
+        expect(n, greaterThan(3));
+        expect(n, lessThan(10)); // none of them is given: it does not run through the whole list, it says why
+        expect(m.note, contains('VPN server. Choose'));
+        bad('vpn');
+        await _wait(t, 100);
+        expect(asked.length, n);
         t.binding.defaultBinaryMessenger.setMockMethodCallHandler(ch, null);
         m.test([]);
         await t.pumpWidget(const SizedBox());
