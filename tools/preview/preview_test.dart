@@ -100,6 +100,8 @@ Future<void> _fonts() async {
     inter.addFont(Future.value(ByteData.sublistView(File('assets/fonts/Poppins-$w.ttf').readAsBytesSync())));
   }
   await inter.load();
+  final em = File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf');
+  if (em.existsSync()) await (FontLoader('NotoEmoji')..addFont(Future.value(ByteData.sublistView(em.readAsBytesSync())))).load();
   for (final (name, file) in const [('NotoSi', 'NotoSansSinhala'), ('NotoTa', 'NotoSansTamil')]) {
     final l = FontLoader(name);
     for (final w in ['Regular', 'Bold']) {
@@ -111,7 +113,7 @@ Future<void> _fonts() async {
   HttpOverrides.global = null; // the letters come from Google Fonts, everything else from the answers below
 }
 
-ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFamilyFallback: const ['NotoSi', 'NotoTa']), appBarTheme: t.appBarTheme.copyWith(titleTextStyle: (t.appBarTheme.titleTextStyle ?? t.textTheme.titleLarge)?.copyWith(fontFamily: 'Poppins', fontFamilyFallback: const ['NotoSi', 'NotoTa'])));
+ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFamilyFallback: const ['NotoSi', 'NotoTa', 'NotoEmoji']), appBarTheme: t.appBarTheme.copyWith(titleTextStyle: (t.appBarTheme.titleTextStyle ?? t.textTheme.titleLarge)?.copyWith(fontFamily: 'Poppins', fontFamilyFallback: const ['NotoSi', 'NotoTa', 'NotoEmoji'])));
 final _net = IOClient(HttpClient());
 
 bool _savedNow = false;
@@ -2449,6 +2451,204 @@ void main() {
       await _wait(t, 3);
     }, () => srv);
   });
+  testWidgets('emoji and stickers in the place of the keyboard', (t) async {
+    final did = <String>[];
+    final box = <String, dynamic>{'fav': false, 'packs': <Map>[{'id': 'p1', 'name': 'Cats', 's': ['sv-${'a' * 32}']}]};
+    final srv = MockClient((r) async {
+      final p = r.url.path, b = r.method == 'POST' && r.body.startsWith('{') ? jsonDecode(r.body) as Map : const {};
+      if (p == '/api/chat/stickers') return _j({'ok': true, 'stickers': [if (box['fav'] == true) 'sv-${'b' * 32}', 'arr1', 'arr2', 'arr3'], 'sounds': ['arr2'], 'packs': box['packs']});
+      if (p == '/api/chat/sticker-info') return _j({'ok': true, 'name': 'Funny people', 'by': 'Nimal', 'id': 'sv-${'b' * 32}', 'fav': box['fav'], 'moving': false, 'same': ['arr1', 'arr2']});
+      if (p == '/api/chat/save-sticker') {
+        did.add(b['remove'] != null ? 'unfav' : 'fav');
+        box['fav'] = b['remove'] == null;
+        return _j({'ok': true, 'id': 'sv-${'b' * 32}'});
+      }
+      if (p == '/api/chat/sticker-pack') {
+        did.add('${b['op']} ${b['pack'] ?? b['name']} ${b['id']}');
+        if (b['op'] == 'new') (box['packs'] as List).add({'id': 'p2', 'name': b['name'], 's': [if (b['id'] != null) 'sv-${'b' * 32}']});
+        return _j({'ok': true, 'packs': box['packs']});
+      }
+      if (p == '/api/chat/send-sticker') did.add('send ${b['id']} ${b['reply']}');
+      if (p == '/api/chat/send-sticker' || p == '/api/chat') {
+        final n = DateTime.now().millisecondsSinceEpoch;
+        return _j({'ok': true, 'msgs': [{'id': '1', 'kind': 'text', 'text': 'Hello there', 'fromMe': false, 'at': n - 90000}, {'id': 'STK', 'kind': 'sticker', 'fromMe': false, 'at': n - 60000}, {'id': '2', 'kind': 'text', 'text': 'See you', 'fromMe': true, 'st': 3, 'at': n - 30000}]});
+      }
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    Future<void> pic(String n) => expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/panel_$n.png'));
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: '94770000009@s.whatsapp.net', name: 'Sahan')));
+      await _wait(t, 8);
+      final field = find.byType(TextField).first;
+      TextField f() => t.widget<TextField>(field);
+      double y() => t.getTopLeft(field).dy;
+      // a swipe answers, and the keyboard comes by itself
+      expect(f().focusNode!.hasFocus, false);
+      await t.drag(find.text('Hello there'), const Offset(120, 0));
+      await _wait(t, 3);
+      expect(f().focusNode!.hasFocus, true);
+      expect(t.testTextInput.isVisible, true);
+      addTearDown(t.view.resetViewInsets);
+      for (final k in [100.0, 220.0, 310.0]) {
+        t.view.viewInsets = FakeViewPadding(bottom: k * 2);
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      await t.pump(const Duration(milliseconds: 400));
+      final up = y();
+      // the panel takes the place of the keyboard: the message box stays where it is
+      await t.tap(find.byIcon(Icons.emoji_emotions_outlined).last);
+      await t.pump();
+      expect(f().focusNode!.hasFocus, false);
+      for (final k in [310.0, 220.0, 100.0, 0.0]) {
+        t.view.viewInsets = FakeViewPadding(bottom: k * 2);
+        await t.pump(const Duration(milliseconds: 16));
+        expect((y() - up).abs() < 1.5, true, reason: 'the message box jumps to ${y()} from $up at $k');
+      }
+      await _wait(t, 4);
+      expect((y() - up).abs() < 1.5, true);
+      await pic('emoji');
+      await t.enterText(field, 'Hi '); // the box has the keyboard again
+      await _wait(t, 5);
+      expect(find.byIcon(Icons.emoji_emotions_outlined), findsWidgets);
+      await t.tap(find.byIcon(Icons.emoji_emotions_outlined).last);
+      await _wait(t, 3);
+      await t.tap(find.text('😀').first);
+      await t.pump();
+      await t.tap(find.text('😃').first);
+      await t.pump();
+      expect(f().controller!.text, 'Hi 😀😃');
+      await t.tap(find.byIcon(Icons.backspace_outlined));
+      await t.pump();
+      expect(f().controller!.text, 'Hi 😀');
+      // the last group, and a hand that is held
+      await t.tap(find.byIcon(Icons.flag_outlined));
+      await _wait(t, 2);
+      expect(find.text('🏁'), findsWidgets);
+      await t.tap(find.byIcon(Icons.search_rounded).last);
+      await _wait(t, 2);
+      await t.enterText(find.byType(TextField).last, 'waving hand');
+      await _wait(t, 2);
+      expect(find.text('👋'), findsOneWidget);
+      await pic('search');
+      await t.longPress(find.text('👋'));
+      await _wait(t, 2);
+      await t.tap(find.text('👋🏽'));
+      await _wait(t, 2);
+      expect(f().controller!.text, 'Hi 😀👋🏽');
+      await t.tap(find.byIcon(Icons.backspace_outlined).evaluate().isEmpty ? find.byIcon(Icons.arrow_back_rounded).last : find.byIcon(Icons.backspace_outlined));
+      await _wait(t, 2);
+      // pulled up, and down again
+      final before = y();
+      await t.drag(find.text('Emoji'), const Offset(0, -260));
+      await _wait(t, 3);
+      debugPrint('TALL $before -> ${y()}');
+      expect(y() < before - 60, true);
+      await pic('tall');
+      await t.drag(find.text('Emoji'), const Offset(0, 300));
+      await _wait(t, 3);
+      expect((y() - before).abs() < 2, true);
+      // stickers
+      await t.tap(find.text('Sticker').last);
+      await _wait(t, 6);
+      expect(find.text('Create sticker'), findsOneWidget);
+      await pic('stickers');
+      await t.tap(find.byKey(const ValueKey('stk-arr2')));
+      await _wait(t, 5);
+      expect(did.last, 'send arr2 1'); // the answer to the message that was swiped
+      expect(f().controller!.text, 'Hi 😀👋🏽'); // what is being written stays
+      // held: the sheet with everything
+      await t.longPress(find.byKey(const ValueKey('stk-arr1')));
+      await _wait(t, 5);
+      expect(find.text('Funny people'), findsOneWidget);
+      await pic('sheet');
+      await t.tap(find.text('Add to Favourites'));
+      await _wait(t, 5);
+      expect(did.last, 'fav');
+      await t.longPress(find.byKey(const ValueKey('stk-arr1')));
+      await _wait(t, 5);
+      await t.tap(find.text('Add to sticker pack'));
+      await _wait(t, 4);
+      expect(find.text('Cats'), findsOneWidget);
+      await pic('packs');
+      await t.tap(find.text('New pack'));
+      await _wait(t, 4);
+      await t.enterText(find.byType(TextField).last, 'Dogs');
+      await _wait(t, 2);
+      await t.tap(find.text('Save'));
+      await _wait(t, 5);
+      expect(did.last, 'new Dogs arr1');
+      // the sheet of a sticker in the chat, and the others of its pack
+      expect(find.byIcon(Icons.keyboard_alt_outlined), findsOneWidget);
+      await t.binding.handlePopRoute(); // back closes the panel, not the chat
+      await _wait(t, 3);
+      expect(find.byIcon(Icons.keyboard_alt_outlined), findsNothing);
+      expect(find.byType(ChatPage), findsOneWidget);
+      await t.pump(const Duration(seconds: 5));
+      await t.tap(find.byType(StickerBubble).first);
+      await _wait(t, 5);
+      expect(find.text('Remove from Favourites'), findsOneWidget);
+      expect(find.text('Reply'), findsOneWidget);
+      await pic('tapped');
+      await t.tap(find.text('View sticker pack'));
+      await _wait(t, 5);
+      expect(find.byType(GridView), findsOneWidget);
+      await pic('view');
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 3);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+      debugPrint('PANEL KEEP $did');
+    }, () => srv);
+  });
+  testWidgets('photos lie in the chat like in WhatsApp', (t) async {
+    Future<List<int>> draw(double w, double h) async {
+      final rec = ui.PictureRecorder(), c = Canvas(rec);
+      c.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(w, h), const [Color(0xFFE8D9B8), Color(0xFF6E8CA8)]));
+      c.drawCircle(Offset(w / 2, h / 2), w / 4, Paint()..color = const Color(0xFFB5533C));
+      final i = await rec.endRecording().toImage(w.toInt(), h.toInt());
+      return (await i.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+    }
+
+    final tall = (await t.runAsync(() => draw(300, 540)))!, flat = (await t.runAsync(() => draw(500, 300)))!;
+    // pictures do not go through the client below: they come from a small server on this computer
+    final pics = (await t.runAsync(() => HttpServer.bind(InternetAddress.loopbackIPv4, 0)))!;
+    pics.listen((q) {
+      q.response
+        ..headers.contentType = ContentType('image', 'png')
+        ..add('${q.uri}'.contains('TALL') ? tall : flat)
+        ..close();
+    });
+    debugNetworkImageHttpClientProvider = () => HttpClient()..connectionFactory = (_, __, ___) => Socket.startConnect(InternetAddress.loopbackIPv4, pics.port);
+    final srv = MockClient((r) async {
+      final p = r.url.path, n = DateTime.now().millisecondsSinceEpoch;
+      if (p == '/api/chat') {
+        return _j({'ok': true, 'msgs': [
+          {'id': 'TALL', 'kind': 'image', 'fromMe': true, 'st': 4, 'at': n - 90000, 'w': 300, 'h': 540, 'caption': ''},
+          {'id': 'FLAT', 'kind': 'image', 'fromMe': false, 'at': n - 60000, 'w': 500, 'h': 300, 'caption': ''},
+          {'id': 'WORDS', 'kind': 'image', 'fromMe': true, 'st': 3, 'at': n - 50000, 'w': 500, 'h': 300, 'caption': 'At the beach'},
+        ]});
+      }
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: '94770000009@s.whatsapp.net', name: 'Sahan')));
+      await _wait(t, 12);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/photo_chat.png'));
+      debugNetworkImageHttpClientProvider = null;
+      expect(find.byIcon(Icons.reply_all_rounded), findsNWidgets(3));
+      await t.tap(find.byIcon(Icons.reply_all_rounded).last);
+      await _wait(t, 5);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 3);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+    }, () => srv);
+  });
   testWidgets('a sticker from the tray keeps its picture', (t) async {
     final asked = <String>[];
     var sent = false;
@@ -2469,7 +2669,9 @@ void main() {
       await _wait(t, 8);
       await t.tap(find.byIcon(Icons.emoji_emotions_outlined).first);
       await _wait(t, 8);
-      await t.tapAt(t.getTopLeft(find.byType(GridView).last) + const Offset(40, 40));
+      await t.tap(find.text('Sticker').last);
+      await _wait(t, 8);
+      await t.tap(find.byKey(const ValueKey('stk-tray1')));
       await _wait(t, 10);
       debugPrint('STICKER sent=$sent same=${StickerBubble.same} asked=$asked');
       expect(sent, true);

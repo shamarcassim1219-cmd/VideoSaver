@@ -45,6 +45,8 @@ import 'number_checker_screen.dart';
 import 'photo_editor.dart';
 import 'bot_pages.dart';
 import 'chat_cards.dart';
+import 'chat_panel.dart';
+import 'sticker_sheet.dart';
 import 'chat_video_page.dart';
 import 'voice_page.dart';
 import 'buy_screen.dart';
@@ -1719,6 +1721,8 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     _levels.dispose();
     _msgsTick.dispose();
     _rec.dispose();
+    _panel.dispose();
+    _focus.dispose();
     _text.dispose();
     _scroll.dispose();
     _showDown.dispose();
@@ -1972,14 +1976,22 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
   }
 
   /// The sticker that is on its way came back from the server with its own id: its picture stays the one from the tray.
+  /// A photo that was sent from here keeps the picture of this phone too: it is not loaded again.
+  static final Map<String, Uint8List> _pics = {};
   void _sameSticker(Map r) {
-    final way = _out.where((m) => m['kept'] != null && m['way'] == true && m['got'] != true).firstOrNull;
+    final way = _out.where((m) => (m['kept'] != null || (m['kind'] == 'image' && m['mem'] is Uint8List && m['vo'] != true)) && m['way'] == true && m['got'] != true).firstOrNull;
     if (way == null) return;
     final had = {for (final m in _msgs) m['id']};
-    final came = [for (final m in ((r['msgs'] as List?) ?? const []).cast<Map>()) if (m['fromMe'] == true && m['kind'] == 'sticker' && !had.contains(m['id']) && ((m['at'] as num?) ?? 0) > (way['at'] as num) - 120000) m];
+    final came = [for (final m in ((r['msgs'] as List?) ?? const []).cast<Map>()) if (m['fromMe'] == true && m['kind'] == way['kind'] && !had.contains(m['id']) && ((m['at'] as num?) ?? 0) > (way['at'] as num) - 120000) m];
     if (came.length != 1) return; // not sure which one it is: it is loaded like any other
     way['got'] = true;
-    StickerBubble.same[came.first['id'].toString()] = way['kept'].toString();
+    final id = came.first['id'].toString();
+    if (way['kept'] != null) {
+      StickerBubble.same[id] = way['kept'].toString();
+    } else {
+      if (_pics.length >= 12) _pics.remove(_pics.keys.first);
+      _pics[id] = way['mem'] as Uint8List;
+    }
   }
 
   void _set(Map r) {
@@ -2292,6 +2304,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
       _replyTo = m;
       _editing = null;
     });
+    _panel.type(); // the keyboard comes at once, like in WhatsApp
   }
 
   void _startEdit(Map m) {
@@ -2881,20 +2894,22 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     if (mounted) setState(() => _sending = false);
   }
 
-  /// The sticker tray: your WhatsApp stickers (kept from your chats). Tap one and it goes straight away.
-  Future<void> _openStickers() async {
+  // ---------- emoji and stickers, in the place of the keyboard ----------
+  final _focus = FocusNode();
+  late final _panel = PanelControl(_focus)..addListener(_panelTick);
+  void _panelTick() {
+    if (mounted) setState(() {});
+  }
+
+  void _sendSticker(String id) {
     if (_recording) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: VC.dark ? const Color(0xFF111B21) : Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
-      builder: (_) => _ChatStickerSheet(
-        onPick: (id) {
-          final re = _takeReply();
-          _ship({'kind': 'sticker', 'caption': '', 'kept': id, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.sendKeptSticker(widget.jid, id, reply: re?['id']?.toString()));
-        },
-      ),
-    );
+    final re = _takeReply();
+    _ship({'kind': 'sticker', 'caption': '', 'kept': id, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.sendKeptSticker(widget.jid, id, reply: re?['id']?.toString()));
+  }
+
+  Future<void> _newSticker([String? from]) async {
+    final id = await makeSticker(context, from: from);
+    if (id != null && mounted) _sendSticker(id);
   }
 
   /// The clip sheet, like WhatsApp: a grid of Gallery / Camera / Document / Location / Contact / Poll.
@@ -3373,6 +3388,37 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
         ),
       );
 
+  /// A photo in the chat in its own shape. While it loads, its place is already as big as it will be.
+  Widget _photo(Map m, Uint8List? own, double wide) {
+    final w = ((m['w'] as num?) ?? 0).toDouble(), h = ((m['h'] as num?) ?? 0).toDouble();
+    final most = wide * 1.6, least = wide * .52, px = (wide * MediaQuery.devicePixelRatioOf(context)).round();
+    Widget none(_, __, ___) => SizedBox(width: wide, child: _photoMissing('image'));
+    final pic = own != null
+        ? Image.memory(own, width: wide, cacheWidth: px, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: none)
+        : Image.network(
+            BotApi.I.mediaUrl(m['id'].toString()),
+            headers: BotApi.I.headers,
+            width: wide,
+            cacheWidth: px,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            loadingBuilder: (_, x, p) => p == null
+                ? x
+                : Container(
+                    width: wide,
+                    height: w > 0 && h > 0 ? (wide * h / w).clamp(least, most) : wide * .75,
+                    color: Colors.black.withAlpha(VC.dark ? 70 : 14),
+                    alignment: Alignment.center,
+                    child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)),
+                  ),
+            errorBuilder: none,
+          );
+    return GestureDetector(
+      onTap: m['go'] != null ? null : () => _showImage(context, m['id'].toString()),
+      child: ConstrainedBox(constraints: BoxConstraints(minHeight: least, maxHeight: most), child: pic),
+    );
+  }
+
   Widget _photoMissing(String kind) => Container(
         width: kind == 'sticker' ? 120 : 220,
         height: kind == 'sticker' ? 120 : 150,
@@ -3386,36 +3432,9 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
         ]),
       );
 
-  /// A sticker was tapped: it is shown big, and can be kept (like in WhatsApp).
-  void _stickerSheet(Map m) {
-    final id = m['id'].toString();
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: VC.dialog,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(width: 150, height: 150, child: FittedBox(child: StickerBubble(id: id, keep: !widget.locked))),
-            const SizedBox(height: 18),
-            GreenButton(tx('Save to my stickers'), onPressed: () {
-              Navigator.pop(c);
-              _keepSticker(id);
-            }),
-            const SizedBox(height: 4),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(c);
-                _startReply(m);
-              },
-              child: Text(tx('Reply'), style: TextStyle(color: VC.text, fontWeight: FontWeight.w600)),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
+  /// A sticker was tapped: it is shown big, with everything that can be done with it.
+  void _stickerSheet(Map m) => showStickerSheet(context, m['id'].toString(),
+      sound: ((m['snd'] as num?) ?? 0).toInt(), keep: !widget.locked, onReply: m['ph'] == true ? null : () => _startReply(m), onSend: _sendSticker, onMake: _newSticker);
 
   /// The small picture of an answered sticker, photo or video.
   Widget? _quotePic(Map q, {double size = 42}) {
@@ -3523,20 +3542,53 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     final ink = VC.text;
     final sub = VC.dark ? const Color(0xFFD2CEC6) : const Color(0xFF544C41);
     const r = Radius.circular(20), near = Radius.circular(7);
+    // a photo or a video without words fills its bubble to the edge, and the time lies on it (like in WhatsApp)
+    final bare = !deleted && text.isEmpty && q == null && (who.isEmpty || me || !first) && (kind == 'image' || (kind == 'video' && m['ptv'] != true)) && (m['go'] == null || m['mem'] is Uint8List) && m['vo'] != true;
+    final shape = BorderRadius.only(topLeft: !me && !first ? near : r, topRight: me && !first ? near : r, bottomLeft: r, bottomRight: r);
+    final wide = math.min(280.0, MediaQuery.sizeOf(context).width * .68);
+    final own = m['mem'] is Uint8List ? m['mem'] as Uint8List : kind == 'image' ? _pics[m['id']?.toString()] : null;
+    Widget stamp(Color c) => Row(mainAxisSize: MainAxisSize.min, children: [
+          if (m['vo'] == true) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.visibility_rounded, size: 12, color: c)),
+          if (edited)
+            GestureDetector(
+              onTap: hist.isEmpty ? null : () => _showEdits(m),
+              child: Padding(
+                padding: const EdgeInsets.only(right: 5),
+                child: Text(hist.isEmpty ? 'edited' : tx('edited · see before'), style: TextStyle(fontSize: 11, color: hist.isEmpty ? c : VC.green, fontStyle: FontStyle.italic)),
+              ),
+            ),
+          Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: TextStyle(fontSize: 11.5, color: c)),
+          if (me) ...[
+            const SizedBox(width: 3),
+            _ticks(m['st'], c),
+          ],
+        ]);
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
-      padding: kind == 'image' || kind == 'sticker' || kind == 'video' ? const EdgeInsets.fromLTRB(4, 4, 4, 5) : const EdgeInsets.fromLTRB(13, 8, 13, 6),
+      clipBehavior: bare ? Clip.antiAlias : Clip.none,
+      padding: bare ? EdgeInsets.zero : kind == 'image' || kind == 'sticker' || kind == 'video' ? const EdgeInsets.fromLTRB(4, 4, 4, 5) : const EdgeInsets.fromLTRB(13, 8, 13, 6),
       decoration: BoxDecoration(
         color: kind == 'sticker' ? Colors.transparent : bg,
-        borderRadius: BorderRadius.only(
-          topLeft: !me && !first ? near : r,
-          topRight: me && !first ? near : r,
-          bottomLeft: r,
-          bottomRight: r,
-        ),
+        borderRadius: shape,
         boxShadow: kind == 'sticker' ? null : [BoxShadow(color: Colors.black.withAlpha(20), blurRadius: 1.5, offset: const Offset(0, 1))],
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      child: bare
+          ? Stack(children: [
+              kind == 'image' ? _photo(m, own, wide) : VideoBubble(m: m, width: wide, radius: 0, onPlay: () => _playVideo(context, m['id'].toString())),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    height: 44,
+                    decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0x80000000)])),
+                  ),
+                ),
+              ),
+              Positioned(right: 10, bottom: 7, child: stamp(Colors.white)),
+            ])
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (who.isNotEmpty && !me && first)
           Padding(
             padding: const EdgeInsets.only(bottom: 2, left: 2),
@@ -3549,10 +3601,10 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
             onTap: q['id'] == null ? null : () => _goTo(q['id'].toString()),
             child: _quoteBox(q, sub, plain: kind == 'sticker' ? bg : null),
           ),
-        if (!deleted && m['mem'] is Uint8List)
+        if (!deleted && kind != 'image' && own != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
-            child: ClipRRect(borderRadius: BorderRadius.circular(kind == 'sticker' ? 0 : 8), child: Image.memory(m['mem'] as Uint8List, width: kind == 'sticker' ? StickerBubble.size : 220, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => _photoMissing(kind))),
+            child: ClipRRect(borderRadius: BorderRadius.circular(kind == 'sticker' ? 0 : 8), child: Image.memory(own, width: kind == 'sticker' ? StickerBubble.size : 220, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => _photoMissing(kind))),
           )
         else if (!deleted && kind == 'sticker' && m['id'] != null)
           Padding(
@@ -3562,10 +3614,10 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
               child: StickerBubble(key: ValueKey('stk-${m['id']}'), id: (m['kept'] ?? m['id']).toString(), sound: ((m['snd'] as num?) ?? 0).toInt(), keep: !widget.locked),
             ),
           )
-        else if (!deleted && m['go'] != null && kind != 'text')
+        else if (!deleted && m['go'] != null && kind != 'text' && (kind != 'image' || own == null))
           _mediaChip(kind, m)
         else if (!deleted && kind == 'video' && m['id'] != null)
-          Padding(padding: const EdgeInsets.only(bottom: 3), child: VideoBubble(m: m, onPlay: () => _playVideo(context, m['id'].toString())))
+          Padding(padding: const EdgeInsets.only(bottom: 3), child: VideoBubble(m: m, width: m['ptv'] == true ? 220 : wide, radius: 16, onPlay: () => _playVideo(context, m['id'].toString())))
         else if (!deleted && kind == 'document' && m['id'] != null)
           Padding(
               padding: const EdgeInsets.only(bottom: 3),
@@ -3579,28 +3631,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
         else if (!deleted && kind == 'image')
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
-            child: GestureDetector(
-              onTap: () => _showImage(context, m['id'].toString()),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.network(
-                  BotApi.I.mediaUrl(m['id'].toString()),
-                  headers: BotApi.I.headers,
-                  width: kind == 'sticker' ? 120 : 220,
-                  fit: BoxFit.cover,
-                  loadingBuilder: (_, w, p) => p == null
-                      ? w
-                      : Container(
-                          width: kind == 'sticker' ? 120 : 220,
-                          height: kind == 'sticker' ? 120 : 150,
-                          color: Colors.black.withAlpha(VC.dark ? 70 : 14),
-                          alignment: Alignment.center,
-                          child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)),
-                        ),
-                  errorBuilder: (_, __, ___) => _photoMissing(kind),
-                ),
-              ),
-            ),
+            child: ClipRRect(borderRadius: BorderRadius.circular(16), child: _photo(m, own, wide)),
           )
         else if (!deleted && kind == 'audio' && m['id'] != null)
           Padding(
@@ -3639,26 +3670,10 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
             child: Text(me ? other : text0, style: TextStyle(fontSize: 14, height: 1.35, color: sub)),
           ),
         const SizedBox(height: 1),
-        Align(
-          alignment: Alignment.centerRight,
-          widthFactor: 1,
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (m['vo'] == true) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.visibility_rounded, size: 12, color: sub)),
-            if (edited)
-              GestureDetector(
-                onTap: hist.isEmpty ? null : () => _showEdits(m),
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 5),
-                  child: Text(hist.isEmpty ? 'edited' : tx('edited · see before'), style: TextStyle(fontSize: 11, color: hist.isEmpty ? sub : VC.green, fontStyle: FontStyle.italic)),
-                ),
-              ),
-            Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: TextStyle(fontSize: 11.5, color: sub)),
-            if (me) ...[
-              const SizedBox(width: 3),
-              _ticks(m['st'], sub),
-            ],
-          ]),
-        ),
+        if (kind == 'image' || (kind == 'video' && m['ptv'] != true))
+          SizedBox(width: wide, child: Padding(padding: const EdgeInsets.only(right: 6, bottom: 1), child: Align(alignment: Alignment.centerRight, child: stamp(sub))))
+        else
+          Align(alignment: Alignment.centerRight, widthFactor: 1, child: stamp(sub)),
       ]),
     );
     final picked = _selIds.contains(m['id']?.toString());
@@ -3679,13 +3694,28 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
       ),
     );
     const tail = SizedBox(width: 8);
+    // next to a photo, a video or a sticker: send it on
+    final on = const {'image', 'video', 'sticker'}.contains(kind) && m['go'] == null && m['id'] != null && _canForward(m) && _selIds.isEmpty
+        ? Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Material(
+              color: Colors.black.withAlpha(VC.dark ? 70 : 28),
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => _forward([m]),
+                child: Padding(padding: const EdgeInsets.all(7), child: Transform.flip(flipX: true, child: Icon(Icons.reply_all_rounded, size: 19, color: VC.dark ? Colors.white : VC.text, semanticLabel: tx('Forward')))),
+              ),
+            ),
+          )
+        : null;
     return Container(
       color: picked || (_atId.isNotEmpty && m['id']?.toString() == _atId) ? VC.green.withAlpha(45) : null,
       padding: EdgeInsets.only(top: first ? 6 : 1.5, bottom: 1.5),
       child: Row(
         mainAxisAlignment: me ? MainAxisAlignment.end : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: me ? [Flexible(child: tappable), tail] : [tail, Flexible(child: tappable)],
+        crossAxisAlignment: on == null ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+        children: me ? [if (on != null) on, Flexible(child: tappable), tail] : [tail, Flexible(child: tappable), if (on != null) on],
       ),
     );
   }
@@ -3709,9 +3739,10 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     final group = widget.jid.endsWith('@g.us');
     final sel = _sels, shown = _all;
     return PopScope(
-      canPop: sel.isEmpty,
+      canPop: sel.isEmpty && !_panel.open,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _unselect();
+        if (didPop) return;
+        sel.isNotEmpty ? _unselect() : _panel.back();
       },
       child: Scaffold(
       appBar: sel.isNotEmpty ? _selBar(sel) : AppBar(
@@ -3874,6 +3905,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
           if (_tr != null && _editing == null && !_recording && _text.text.trim().isNotEmpty) _trStrip(),
           SafeArea(
             top: false,
+            bottom: !_panel.open,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -3906,13 +3938,14 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
                         height: 48,
                         child: IconButton(
                           padding: EdgeInsets.zero,
-                          onPressed: _openStickers,
-                          icon: Icon(Icons.emoji_emotions_outlined, color: VC.sub, size: 24),
+                          onPressed: _panel.toggle,
+                          icon: Icon(_panel.open ? Icons.keyboard_alt_outlined : Icons.emoji_emotions_outlined, color: VC.sub, size: 24),
                         ),
                       ),
                       Expanded(
                         child: TextField(
                           controller: _text,
+                          focusNode: _focus,
                           minLines: 1,
                           maxLines: 5,
                           textCapitalization: TextCapitalization.sentences,
@@ -3981,6 +4014,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
               ]),
             ),
           ),
+          ChatPanel(control: _panel, text: _text, onSticker: _sendSticker, onMake: _newSticker),
         ]),
       ),
       ),
@@ -4188,153 +4222,6 @@ class _PollDialogState extends State<_PollDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('cancel'))),
         FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.green), onPressed: _ok, child: Text(tr('send'))),
       ],
-    );
-  }
-}
-
-/// The chat sticker tray: your WhatsApp stickers (kept from your chats). Tap one and it is sent straight away,
-/// and the tray stays open so you can send a few, like WhatsApp.
-class _ChatStickerSheet extends StatefulWidget {
-  const _ChatStickerSheet({required this.onPick});
-  final void Function(String id) onPick;
-  @override
-  State<_ChatStickerSheet> createState() => _ChatStickerSheetState();
-}
-
-class _ChatStickerSheetState extends State<_ChatStickerSheet> {
-  // kept while the app is open so the tray opens at once next time, then refreshes in the background
-  static List<String>? _lastIds;
-  static String _lastFor = '';
-  List<String>? _ids = _lastFor == BotApi.I.number ? _lastIds : null;
-  String _err = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final acc = AccountApi.I.email, number = BotApi.I.number;
-    if (_ids == null) {
-      PageKeep.get('stickers $number').then((k) {
-        if (!mounted || _ids != null || k == null || BotApi.I.number != number) return;
-        BotApi.I.stickerSounds = {...((k['sounds'] as List?) ?? const []).map((e) => '$e')};
-        setState(() => _ids = [for (final x in (k['ids'] as List?) ?? const []) '$x']);
-      });
-    }
-    try {
-      final l = await BotApi.I.myStickers();
-      _lastIds = l;
-      _lastFor = number;
-      PageKeep.put('stickers $number', {'ids': l, 'sounds': [...BotApi.I.stickerSounds]}, acc: acc);
-      if (mounted) setState(() {
-        _ids = l;
-        _err = '';
-      });
-    } on BotError catch (e) {
-      if (mounted && _ids == null) setState(() => _err = e.message);
-    } catch (_) {
-      if (mounted && _ids == null) setState(() => _err = tx('Could not load your stickers.'));
-    }
-  }
-
-  void _send(String id) {
-    HapticFeedback.selectionClick();
-    Navigator.pop(context); // it goes straight into the chat
-    widget.onPick(id);
-  }
-
-  /// Hold a sticker: keep it for good, or take a kept one out again.
-  Future<void> _keepOrRemove(String id) async {
-    final mine = id.startsWith('sv-');
-    HapticFeedback.selectionClick();
-    if (mine) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (d) => AlertDialog(
-          title: Text(tx('Remove from my stickers?')),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('cancel'))),
-            FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(d, true), child: Text(tx('Remove'))),
-          ],
-        ),
-      );
-      if (ok != true) return;
-    }
-    try {
-      mine ? await BotApi.I.unsaveSticker(id) : await BotApi.I.saveSticker(id);
-      if (mounted && !mine) _toast(context, tx('Saved to your stickers'));
-      await _load();
-    } catch (e) {
-      if (mounted) _toast(context, _err_(e));
-    }
-  }
-
-  // local copy of the file-level error text, so this widget stays self-contained
-  String _err_(Object e) => e is BotError ? e.message : tx('Could not send this sticker. Please try again.');
-
-  @override
-  Widget build(BuildContext context) {
-    final h = MediaQuery.of(context).size.height * 0.45;
-    Widget body;
-    if (_err.isNotEmpty) {
-      body = Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_err, textAlign: TextAlign.center, style: TextStyle(color: VC.sub))));
-    } else if (_ids == null) {
-      body = Center(child: CircularProgressIndicator(color: VC.green));
-    } else if (_ids!.isEmpty) {
-      body = Center(
-          child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(tx('No stickers kept yet. Stickers that arrive in your chats while the bot is running show up here.'),
-                  textAlign: TextAlign.center, style: TextStyle(color: VC.sub))));
-    } else {
-      final ids = _ids!;
-      body = GridView.builder(
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 8, crossAxisSpacing: 8),
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-        itemCount: ids.length,
-        itemBuilder: (_, i) {
-          final id = ids[i];
-          return InkWell(
-            onTap: () => _send(id),
-            onLongPress: () => _keepOrRemove(id),
-            borderRadius: BorderRadius.circular(12),
-            child: Opacity(
-              opacity: 1,
-              child: Container(
-                decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.all(6),
-                child: Stack(fit: StackFit.expand, children: [CachedNetworkImage(
-                        imageUrl: BotApi.I.mediaUrl(id),
-                        cacheKey: 'stk-${BotApi.I.number}-$id',
-                        httpHeaders: BotApi.I.headers,
-                        memCacheWidth: 200,
-                        fit: BoxFit.contain,
-                        fadeInDuration: const Duration(milliseconds: 120),
-                        placeholder: (_, __) => const Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))),
-                        errorWidget: (_, __, ___) => const Icon(Icons.broken_image_rounded),
-                      ),
-                  if (id.startsWith('sv-')) const Align(alignment: Alignment.topLeft, child: Icon(Icons.star_rounded, size: 15, color: Color(0xFFF5B301))),
-                  if (BotApi.I.stickerSounds.contains(id)) Align(alignment: Alignment.topRight, child: Icon(Icons.volume_up_rounded, size: 15, color: VC.green)),
-                ]),
-              ),
-            ),
-          );
-        },
-      );
-    }
-    return SafeArea(
-      top: false,
-      child: SizedBox(
-        height: h,
-        child: Column(children: [
-          const SizedBox(height: 10),
-          Text(tx('My WhatsApp stickers'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Expanded(child: body),
-        ]),
-      ),
     );
   }
 }
