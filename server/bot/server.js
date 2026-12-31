@@ -14,6 +14,9 @@ import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } f
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
+import { once } from './once.js'
+import { v2rayStatus, v2rayMake, v2rayReport, v2rayLive, v2rayAdmin } from './v2ray.js'
+const V2RAY_AGENT_KEY = process.env.V2RAY_AGENT_KEY || ''
 import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
 import { communityAdmin } from './community.js'
 import { initGuide, guidePublic, guideFile, guideAdmin, howtoList, howtoFile, howtoAdmin } from './guide.js'
@@ -51,7 +54,7 @@ import { startWatchdog } from './watchdog.js'
 import { openOffline, hasOfflineData } from './chatview-offline.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks, isSpecialNumber } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { setAccountPro, numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, dropStatus, dropClaim, dropAdmin, dropsToTell, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn, endOwner } from './plans.js'
+import { setAccountPro, numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, dropStatus, dropClaim, pollStatus, pollVote, pollAdmin, dropAdmin, dropsToTell, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn, endOwner } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -180,7 +183,8 @@ const cleanNumber = (v = '') => {
 }
 
 function send(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.once_?.(code, obj); res.once_ = null
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Once': '1' })   // X-Once: a message may be sent again (once.js)
   res.end(JSON.stringify(obj))
 }
 
@@ -775,6 +779,14 @@ async function adminRoute(req, res, url, clientIp) {
       const out = dropAdmin(req.method === 'POST' ? await readBody(req) : null)
       return send(res, out.error ? 400 : 200, out)
     }
+    if (url.pathname === '/admin/poll') {
+      const out = pollAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
+    }
+    if (url.pathname === '/admin/v2ray') {
+      const out = v2rayAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
+    }
     // promo codes that new people type when they make their account, and who came through which code
     if (url.pathname === '/admin/codes' || url.pathname.startsWith('/admin/codes/')) {
       const post = req.method === 'POST', b = post ? await readBody(req) : null
@@ -1258,6 +1270,11 @@ async function handle(req, res) {
     if (!chatsOpen(n, meta, dev)) return send(res, 200, { ok: true, items: [] })
     try {
       if (part === 'read') return (await s.pushRead(dev, key, String(b.chat || '').slice(0, 100))) ? send(res, 200, { ok: true }) : gone()
+      if (part === 'reply' && /^[\w-]{8,40}$/.test(String(b.cid || ''))) {   // sent again because no answer came
+        const o = once(`${n}|${b.cid}`)
+        if (o.had) { const [code, out] = await o.had; return send(res, code, out) }
+        res.once_ = o.give
+      }
       if (part === 'reply') return (await s.pushReply(dev, key, String(b.chat || '').slice(0, 100), String(b.text || ''))) ? send(res, 200, { ok: true }) : gone()
       const r = await s.pushAsk(dev, key)
       if (!r) return gone()
@@ -1267,6 +1284,15 @@ async function handle(req, res) {
       }
       return send(res, 200, { ok: true, items: r.items })
     } catch (e) { return send(res, 503, { error: e.message === 'bad_chat' ? 'bad_chat' : 'failed' }) }
+  }
+  // the V2Ray VPS agent reports usage and asks who may stay on (its key lives in Shamar > Server > Keys)
+  if (url.pathname === '/api/v2ray/agent' || url.pathname.startsWith('/api/v2ray/agent/')) {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+    const b = await readBody(req, 200_000)
+    if (!V2RAY_AGENT_KEY || !safeEqual(String(b.key || ''), V2RAY_AGENT_KEY)) return send(res, 401, { error: 'bad_key' })
+    const part = url.pathname.slice('/api/v2ray/agent'.length).replace(/^\//, '')
+    if (part === 'report') { for (const r of (Array.isArray(b.usage) ? b.usage : [])) v2rayReport(String(r.acc || ''), r.bytes) }
+    return send(res, 200, { ok: true, live: v2rayLive() })
   }
   // Zonara Support, the helpers' app: its own login (password + email code), so it stands before the app's checks
   if (url.pathname.startsWith('/api/agent/')) {
@@ -1552,6 +1578,12 @@ async function handle(req, res) {
       const why = s?.groupStop ? await Promise.resolve(s.groupStop(String(body.jid).slice(0, 100))).catch(() => '') : ''
       if (SHUT_SAYS[why]) return send(res, 403, { error: why === 'left' ? 'left_group' : 'admins_only', message: SHUT_SAYS[why] })
     }
+    // the app did not hear the answer and sends the same message again
+    if (req.method === 'POST' && url.pathname.startsWith('/api/chat/send') && /^[\w-]{8,40}$/.test(String(body.cid || ''))) {
+      const n = auth(body, req), o = n ? once(`${n}|${body.cid}`) : null
+      if (o?.had) { const [code, out] = await o.had; return send(res, code, out) }
+      if (o) res.once_ = o.give
+    }
     switch (url.pathname) {
       // Bot info: mokakda thiyenne, kawda haduwe
       case '/api/info':
@@ -1801,6 +1833,24 @@ async function handle(req, res) {
         const out = dropClaim(body.gift, body[ACC], web ? '' : String(body.phone || ''), mail)
         if (out.ok) { const n = deviceNumber(body[ACC]); if (n) claimNumber(n, body[ACC]) }
         return send(res, out.error ? (out.error === 'need_login' ? 401 : 409) : 200, out)
+      }
+
+      // the question "what should come next": one vote for each account, phone and email
+      case '/api/poll':
+        return send(res, 200, pollStatus(body[ACC] || '', String(body.phone || ''), mail))
+      case '/api/poll/vote': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const out = pollVote(body.poll, String(body.k || ''), body.text, body[ACC] || '', web ? '' : String(body.phone || ''), mail)
+        return send(res, out.error ? (out.error === 'need_login' ? 401 : out.error === 'poll_over' ? 409 : 400) : 200, out)
+      }
+
+      // V2Ray: the VPN that runs on Shamar's own VPS (v2ray.js)
+      case '/api/v2ray':
+        return send(res, 200, v2rayStatus(body[ACC] || '', accountPro(req)))
+      case '/api/v2ray/make': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const out = v2rayMake(body[ACC] || '', body, accountPro(req))
+        return send(res, out.error ? (out.error === 'need_login' ? 401 : out.error === 'off' ? 409 : 400) : 200, out)
       }
 
       // Plans (prices) the app shows

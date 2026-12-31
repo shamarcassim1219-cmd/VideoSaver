@@ -119,9 +119,17 @@ class _BigCardsState extends State<_BigCards> with _Endlessly {
   @override
   Shelf get shelf => widget.shelf;
   final _pc = PageController(viewportFraction: .8);
+  Timer? _warm;
+
+  @override
+  void initState() {
+    super.initState();
+    Music.I.warm(shelf.songs.take(2));
+  }
 
   @override
   void dispose() {
+    _warm?.cancel();
     _pc.dispose();
     super.dispose();
   }
@@ -135,7 +143,13 @@ class _BigCardsState extends State<_BigCards> with _Endlessly {
         height: side * 1.04,
         child: PageView.builder(
           controller: _pc,
-          onPageChanged: (_) => _Fresh.touched = DateTime.now(),
+          onPageChanged: (i) {
+            _Fresh.touched = DateTime.now();
+            _warm?.cancel();
+            _warm = Timer(const Duration(milliseconds: 700), () {
+              if (mounted && i < shelf.songs.length) Music.I.warm([shelf.songs[i]]);
+            });
+          },
           clipBehavior: Clip.none,
           itemCount: l.length + (tail ? 1 : 0),
           itemBuilder: (context, i) => AnimatedBuilder(

@@ -14,6 +14,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
 import 'package:videosaver/core/look.dart';
+import 'package:videosaver/core/wake.dart';
+import 'package:videosaver/screens/steady_page.dart';
 import 'package:videosaver/screens/chat_cards.dart' show StickerBubble;
 import 'package:videosaver/core/nav.dart';
 import 'package:videosaver/screens/chats_tab.dart';
@@ -25,6 +27,8 @@ import 'package:videosaver/core/packages.dart';
 import 'package:videosaver/screens/splash_screen.dart';
 import 'package:videosaver/core/plan_badge.dart';
 import 'package:videosaver/screens/drop_gift.dart';
+import 'package:videosaver/screens/poll_sheet.dart';
+import 'package:videosaver/screens/v2ray_page.dart';
 import 'package:videosaver/screens/tg_connect.dart';
 import 'package:videosaver/screens/tg_chat.dart';
 import 'package:videosaver/screens/tg_tools.dart';
@@ -388,6 +392,10 @@ final _mock = MockClient((r) async {
       _ => {'list': []},
     }});
   }
+  if (p == '/api/poll') return _j({'ok': true, 'poll': _poll});
+  if (p == '/api/v2ray') return _j(_v2ray);
+  if (p == '/api/v2ray/make') { _v2rayMade.add(jsonDecode(r.body) as Map); return _j(_v2rayAfterMake ?? _v2ray); }
+  if (p == '/api/poll/vote') { _votes.add(jsonDecode(r.body) as Map); return _j({'ok': true}); }
   if (p == '/api/drop/status') return _j({'ok': true, 'now': now, 'drop': null, 'next': 0});
   if (p == '/api/drop/claim') return _j({'ok': true, 'days': 3, 'what': 'all', 'plan': {'type': 'paid', 'until': now + 3 * 86400000, 'now': now}});
   if (p == '/api/tgu/chats') {
@@ -532,6 +540,18 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   for (final n in ['zane/music', 'zane/music/events', 'zane/media', 'ms/update', 'zane/running', 'plugins.flutter.io/google_sign_in']) {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
+  m.setMockMethodCallHandler(const MethodChannel('zane/steady'), (c) async {
+    if (c.method == 'set') {
+      for (final e in (c.arguments as Map).entries) {
+        _steadySet['${e.key}'] = e.value;
+      }
+      return true;
+    }
+    if (c.method == 'games') return <Map>[{'id': 'a.b', 'name': 'Free Fire'}, {'id': 'c.d', 'name': 'PUBG MOBILE'}];
+    if (c.method != 'view') { _steadyDid.add(c.method); return true; }
+    return {..._steady, 'pings': [for (var i = 0; i < 34; i++) i == 21 ? -1 : 38 + (i * 37) % 60], 'log': [for (var i = 0; i < 20; i++) {'at': 1767180000000 - i * 5000, 't': i == 4 ? 'stuck' : '${40 + i} ms'}],
+      'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]};
+  });
   m.setMockMethodCallHandler(const MethodChannel('zane/media'), (c) async => switch (c.method) {
         'thumb' => '${(c.arguments as Map)['uri']}'.endsWith('gone') ? null : File('tools/preview/pics/box_wa.png').readAsBytesSync(),
         'galleryAsk' => true,
@@ -549,6 +569,17 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
 
 Widget _app(Widget w) => MaterialApp(debugShowCheckedModeBanner: false, theme: _roboto(appTheme()), builder: (c, child) => Smaller(child: SnowLayer(child: child!)), home: Backdrop(child: w));
 
+Map? _poll;
+final _votes = <Map>[];
+final _v2rayMade = <Map>[];
+Map? _v2rayAfterMake;
+final _now2 = DateTime.now().millisecondsSinceEpoch;
+Map<String, Object?> _v2ray = {'ok': true, 'on': false};
+const _v2rayConnected = {'ok': true, 'on': true, 'config': 'vless://11111111-2222-3333-4444-555555555555@vpn.example.com:443?encryption=none&security=tls&type=ws&host=vpn.example.com&path=%2F&sni=vpn.example.com#Nimal', 'protocol': 'vless', 'name': 'Nimal', 'package': 'zoom', 'sim': 'mobitel', 'usedBytes': 7730941132, 'cap': 21474836480, 'off': false, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}};
+const _v2rayUsedUp = {'ok': true, 'on': true, 'config': null, 'off': true, 'offWhy': 'data', 'name': 'Nimal', 'package': 'normal', 'usedBytes': 21474836480, 'cap': 21474836480, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}};
+const _pollNow = {'id': 'p1', 'q': 'What should come next?', 'other': true, 'options': [{'k': 'o0', 'icon': 'vpn', 'text': 'V2Ray', 'sub': 'Your own fast VPN'}, {'k': 'o1', 'icon': 'theme', 'text': 'New themes', 'sub': ''}, {'k': 'o2', 'icon': 'chat', 'text': 'More for chats', 'sub': ''}]};
+Map<String, Object?> _steady = {'on': false, 'state': 'off', 'ping': -1, 'speed': 5, 'auto': false, 'screen': false, 'address': '', 'touch': false, 'tile': false, 'sdk': 34};
+final _steadySet = <String, Object?>{}, _steadyDid = <String>[];
 List<Song> songsNow() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
 Map _ran = const {};
 
@@ -1100,6 +1131,94 @@ void main() {
     addTearDown(() => VC.apply(false));
     await t.tap(find.text('Next'));
     await _wait(t, 14);
+  });
+  Widget pollPage() => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: PollSheet(Map.of(_pollNow))));
+  shot('pl1_ask', () { _votes.clear(); return pollPage(); }, then: (t) async {
+    await t.tap(find.text('Vote'));
+    await _wait(t, 2);
+    expect(_votes, isEmpty); // nothing is chosen by itself
+    await t.tap(find.text('V2Ray'));
+    await _wait(t, 3);
+  });
+  shot('pl2_thanks', () { _votes.clear(); return pollPage(); }, then: (t) async {
+    await t.tap(find.text('V2Ray'));
+    await _wait(t, 2);
+    await t.tap(find.text('Vote'));
+    await t.tap(find.text('Vote'), warnIfMissed: false); // twice, quickly
+    await _wait(t, 6);
+    expect(_votes, hasLength(1));
+    expect(_votes.first, containsPair('k', 'o0'));
+    expect(find.text('Thank you'), findsOneWidget);
+    expect(find.textContaining('%'), findsNothing);
+  });
+  shot('pl3_dark', () { VC.apply(true); _votes.clear(); return pollPage(); }, then: (t) async {
+    addTearDown(() => VC.apply(false));
+    await t.ensureVisible(find.text('Something else'));
+    await t.tap(find.text('Something else'));
+    await _wait(t, 3);
+    await t.ensureVisible(find.text('Vote'));
+    await t.tap(find.text('Vote'));
+    await _wait(t, 2);
+    expect(_votes, isEmpty);
+    await t.enterText(find.byType(TextField), 'Bigger text in chats');
+    await _wait(t, 2);
+    expect(find.text('Write your idea').hitTestable(), findsNothing); // the red line is gone
+  });
+  testWidgets('the poll comes up once, and once more after three days', (t) => http.runWithClient(() async {
+    await _start(t);
+    addTearDown(() => _poll = null);
+    late BuildContext c;
+    await t.pumpWidget(_app(Scaffold(body: Builder(builder: (x) { c = x; return const SizedBox.expand(); }))));
+    Future<bool> look() async {
+      final f = PollAsk.check(() => c, () => true);
+      await _wait(t, 6);
+      final up = find.byType(PollSheet).evaluate().isNotEmpty;
+      if (up) {
+        await t.tap(find.byIcon(Icons.close_rounded));
+        await _wait(t, 4);
+        await f;
+      }
+      return up;
+    }
+    _poll = null;
+    expect(await look(), false);
+    _poll = _pollNow;
+    PollAsk.later = true;
+    expect(await look(), false);
+    PollAsk.later = false;
+    expect(await look(), true);
+    expect(await look(), false);
+    final p = await SharedPreferences.getInstance();
+    await p.setString('poll_p1', '1 ${DateTime.now().millisecondsSinceEpoch - 4 * 86400000}');
+    expect(await look(), true);
+    await p.setString('poll_p1', '2 0');
+    expect(await look(), false); // never a third time
+    _poll = null;
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 32));
+  }, () => _mock));
+  shot('v2ray_pick', () { _v2rayMade.clear(); _v2rayAfterMake = null; _v2ray = {'ok': true, 'on': true, 'config': null, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}, 'now': _now2}; return const V2RayPage(); }, then: (t) async {
+    expect(find.text('Your package'), findsOneWidget);
+    await t.tap(find.text('Zoom'));
+    _v2rayAfterMake = {..._v2rayConnected, 'now': _now2, 'endsAt': _now2 + 9 * 86400000};
+    await t.enterText(find.byType(TextField), 'Nimal');
+    await t.tap(find.text('Start'));
+    await _wait(t, 5);
+    expect(_v2rayMade.single, containsPair('package', 'zoom'));
+    expect(_v2rayMade.single, containsPair('name', 'Nimal'));
+  });
+  shot('v2ray_connected', () { _v2ray = {..._v2rayConnected, 'now': _now2, 'endsAt': _now2 + 9 * 86400000}; return const V2RayPage(); }, then: (t) async {
+    expect(find.text('Copy for NetMod'), findsOneWidget);
+    expect(find.text('VLESS'), findsOneWidget);
+    expect(find.textContaining('9'), findsWidgets);
+  });
+  shot('v2ray_usedup', () { VC.apply(true); _v2ray = {..._v2rayUsedUp, 'now': _now2, 'endsAt': _now2 - 1000}; return const V2RayPage(); }, then: (t) async {
+    addTearDown(() => VC.apply(false));
+    expect(find.text('Data is used up'), findsOneWidget);
+    expect(find.text('Get Pro'), findsOneWidget);
+  });
+  shot('v2ray_notready', () { _v2ray = {'ok': true, 'on': false}; return const V2RayPage(); }, then: (t) async {
+    expect(find.text('Coming soon'), findsOneWidget);
   });
   shot('c5_welcome', () => const WelcomePage());
   shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
@@ -1809,6 +1928,34 @@ void main() {
     expect(l.first.title, 'Kandulu sad');
     expect(l.any((x) => x.title == 'DJ Remix'), false); // no party song after a sad one
   });
+  test('a message goes again when the net was gone, never twice', () async {
+    var knows = false, dead = 0;
+    final cids = <String>[];
+    final c = MockClient((r) async {
+      final b = jsonDecode(r.body) as Map;
+      if (r.url.path == '/api/chat/send') cids.add('${b['cid']}');
+      if (dead > 0) {
+        dead--;
+        throw const SocketException('gone');
+      }
+      return http.Response('{"ok":true}', 200, headers: {'content-type': 'application/json', if (knows) 'x-once': '1'});
+    });
+    await http.runWithClient(() async {
+      dead = 1;
+      await expectLater(BotApi.I.runOnce('m0', () => BotApi.I.chatSend('a@s', 'x'), () => true), throwsA(isA<BotError>())); // an older server: not again
+      expect(cids, ['m0']);
+      knows = true;
+      await BotApi.I.runOnce('m1', () => BotApi.I.chatSend('a@s', 'x'), () => true);
+      cids.clear();
+      dead = 2;
+      expect((await BotApi.I.runOnce('m2', () => BotApi.I.chatSend('a@s', 'x'), () => true))['ok'], true);
+      expect(cids, ['m2', 'm2', 'm2']);
+      cids.clear();
+      dead = 9;
+      await expectLater(BotApi.I.runOnce('m3', () => BotApi.I.chatSend('a@s', 'x'), () => cids.length < 2), throwsA(isA<BotError>())); // deleted meanwhile
+      expect(cids.length, 2);
+    }, () => c);
+  });
   test('the own vibe', () async {
     Song s(String t, String a) => Song(id: t.padRight(11, '_'), title: t, artist: a, ms: 200000);
     SharedPreferences.setMockInitialValues({});
@@ -1847,6 +1994,33 @@ void main() {
     expect(b.songs.where(hot.contains).length, 3);
     expect(b.songs.first, hot.first);
   }, () => _mock));
+  final steadyOff = Map.of(_steady);
+  shot('sn1_off', () { _steady = Map.of(steadyOff); return const SteadyPage(); }, then: (t) async {
+    await t.tap(find.text('10s'));
+    await _wait(t, 3);
+    expect(_steadySet['speed'], 10);
+    _steadyDid.clear();
+    await t.tap(find.byIcon(Icons.power_settings_new_rounded));
+    await _wait(t, 8);
+    expect(_steadyDid, isEmpty); // the first time it says that it costs battery
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/sn1_popup.png'));
+    await t.tap(find.text('Turn on'));
+    await _wait(t, 8);
+    expect(_steadyDid, ['start']);
+  });
+  shot('sn2_on', () { _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46, 'down': 2430000, 'up': 86000}; return const SteadyPage(); }, then: (t) async => expect(find.text('46'), findsOneWidget));
+  shot('sn3_stuck', () { VC.apply(true); _steady = {...steadyOff, 'on': true, 'state': 'stuck'}; return const SteadyPage(); }, then: (t) async { expect(find.text('The net is stuck'), findsOneWidget); });
+  shot('sn4_allow', () { _steady = Map.of(steadyOff); return const SteadyTouchPage(); }, then: (t) async { _steadyDid.clear(); await t.tap(find.text('Open settings')); expect(_steadyDid, ['touch']); });
+  shot('sn5_games', () => const SteadyGames(), then: (t) async => expect(find.text('Free Fire'), findsOneWidget));
+  shot('sn6_report', () => SteadyReport({'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]}), then: (t) async => expect(find.text('6'), findsNWidgets(2)));
+  shot('sn7_log', () { _steady = {...steadyOff, 'on': true}; return const SteadyLog(); });
+  shot('m8_home_down', () { _musicDown = true; Music.I.test(songsNow(), position: 61000); Music.I.recent = songsNow(); return const MusicPageHome(); }, then: (t) async {
+    addTearDown(() => _musicDown = false);
+    await _wait(t, 12);
+    expect(find.text('No internet. Try again.'), findsNothing); // his own songs stand there instead
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m8_home_down1.png'));
+    _musicDown = false;
+  });
   shot('m7_down', () { _musicDown = true; Music.I.test([]); return const SongList('Hindi', _none); }, then: (t) async { expect(find.text('Try again'), findsOneWidget); _musicDown = false; });
   shot('9_voice', () => const VoicePage());
   shot('8_line', () { _help = 'line'; return const ThreadScreen(threadId: 'x', helpMode: true); }, then: (t) async {
@@ -1866,6 +2040,8 @@ void main() {
   });
   // every page on a small phone, an iPhone 8 Plus and a phone with big letters, in both languages: nothing may run out of its place
   final pages = <String, Widget Function()>{
+    'steady': () => const SteadyPage(),
+    'steadyAllow': () => const SteadyTouchPage(),
     'auth': () => AuthScreen(onDone: () {}),
     'wait': () => LoginWaitScreen(wait: w1, onDone: () {}),
     'email': () => LoginWaitScreen(wait: w2, onDone: () {}),
@@ -1898,6 +2074,8 @@ void main() {
     'welcome': () => const WelcomePage(),
     'search': () => const ChatSearchPage(),
     'whatsnew': () => const WhatsNewPage(),
+    'poll': () => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: PollSheet(Map.of(_pollNow)))),
+    'v2ray': () { _v2ray = {..._v2rayConnected, 'now': _now2, 'endsAt': _now2 + 9 * 86400000}; return const V2RayPage(); },
     'mhome': () => const MusicPageHome(),
     'mexplore': () => const MusicPageHome(tab: 1),
     'mlibrary': () => const MusicPageHome(tab: 2),
@@ -2310,11 +2488,11 @@ void main() {
           return switch (c.method) {
             'dlStatus' => {'state': 'none'},
             'versionCode' => 1,
-            'versionName' => '1.5.2',
+            'versionName' => '1.5.3',
             _ => null,
           };
         });
-        appUpdater.available.value = {'code': 999, 'name': '1.5.2', 'notes': '', 'url': 'https://worker.test/apk', 'small': true, 'bytes': 1320823};
+        appUpdater.available.value = {'code': 999, 'name': '1.5.3', 'notes': '', 'url': 'https://worker.test/apk', 'small': true, 'bytes': 1320823};
         await t.pumpWidget(_app(const Scaffold(body: SettingsScreen())));
         await _wait(t, 10);
         expect(find.text('1.3 MB'), findsOneWidget);
@@ -2639,6 +2817,37 @@ void main() {
       await t.pump(const Duration(seconds: 300));
       await _wait(t, 3);
       debugPrint('PANEL KEEP $did');
+    }, () => srv);
+  });
+  testWidgets('an open chat asks again at once when the app comes back', (t) async {
+    final n = DateTime.now().millisecondsSinceEpoch;
+    var replied = false;
+    final srv = MockClient((r) async {
+      if (r.url.path == '/api/chat') {
+        final old = r.url.queryParameters['rev'] == (replied ? 'r2' : 'r1');
+        if (r.url.queryParameters['wait'] != null && old) return Completer<http.Response>().future; // the line under it died: never an answer
+        return _j({'ok': true, 'rev': replied ? 'r2' : 'r1', 'msgs': [
+          {'id': '1', 'kind': 'text', 'text': 'Where are you', 'fromMe': false, 'at': n - 60000},
+          if (replied) {'id': '2', 'kind': 'text', 'text': 'On my way', 'fromMe': true, 'st': 2, 'at': n},
+        ]});
+      }
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: '94770000077@s.whatsapp.net', name: 'Kasun')));
+      await _wait(t, 12);
+      expect(find.textContaining('Where are you'), findsWidgets);
+      replied = true; // answered from the notification
+      await _wait(t, 6);
+      expect(find.textContaining('On my way'), findsNothing);
+      Wake.now();
+      await _wait(t, 6);
+      expect(find.textContaining('On my way'), findsWidgets, reason: 'the reply is not on the screen');
+      expect(find.textContaining('Where are you'), findsWidgets);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 40));
     }, () => srv);
   });
   testWidgets('a chat that was read has no count when one goes back', (t) async {

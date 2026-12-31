@@ -1,3 +1,5 @@
+import '../core/steady.dart';
+import '../core/wake.dart';
 import '../core/christmas.dart';
 
 import 'package:flutter/material.dart';
@@ -23,6 +25,7 @@ import '../core/wa_push.dart';
 import '../music/social.dart';
 import 'blocked_screen.dart';
 import 'drop_gift.dart';
+import 'poll_sheet.dart';
 import 'gift_claim.dart';
 import 'login_ask.dart';
 import 'notify_page.dart';
@@ -31,6 +34,9 @@ import 'promo_code_screen.dart';
 import 'chats_tab.dart';
 import 'home_screen.dart';
 import 'settings_screen.dart';
+import 'steady_page.dart';
+import '../core/v2ray_state.dart';
+import 'v2ray_page.dart';
 import 'support_screen.dart';
 import 'tg_account.dart';
 import 'tools_pages.dart';
@@ -78,6 +84,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     activeTab.value = _tabKey();
     Ads.I.sync();
     WaPush.I.sync();
+    Steady.tellPro();
+    Steady.listen();
+    V2RayState.refresh();
+    BotApi.I.plan_.addListener(Steady.tellPro);
     // Update checks no longer run just from opening/resuming the app (that was popping the
     // sheet up too often). They now only show when this launch came from tapping the
     // "update ready" notification (see MainActivity.kt / PushService.kt) or from the
@@ -92,13 +102,15 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       await _handleRoute();
       await _handleShare();
       _joinInvite();
-      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) await showWhatsNew(context, updated: updated);
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) PollAsk.later = await showWhatsNew(context, updated: updated) || !updated;
       // December Season Offer card (December only, nothing is given before the tap)
       await Future.delayed(const Duration(milliseconds: 1200));
       if (mounted) await showGiftIfAvailable(context);
       if (mounted) await DropGift.I.check(() => context, () => mounted); // free days on a special day
       if (mounted) await showPresentIfAvailable(context); // a new phone's promo code
       if (mounted) await askAwake(context);
+      if (mounted) await PollAsk.check(() => context, () => mounted); // what should come next?
+      PollAsk.later = false;
     });
   }
 
@@ -142,6 +154,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       }
     } else if (r == 'tg') {
       chatsApp.value = 'tg';
+    } else if (r == 'steady') {
+      if (Steady.here) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SteadyPage()));
+    } else if (r == 'v2ray') {
+      if (!isIos && V2RayState.on.value) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const V2RayPage()));
     } else if (r == 'music') {
       if (Music.here && !Remote.I.isOff('music')) _music();
     } else if (r == 'support') {
@@ -230,12 +246,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed) {
+      Wake.now();
+      V2RayState.refresh();
       Remote.I.refresh();
       Remote.I.startPolling();
       LoginAsks.I.start(Navigator.of(context));
       appUpdater.probe();
       WaPush.I.sync();
-      _handleRoute().then((_) => _handleShare()).then((_) => mounted ? DropGift.I.check(() => context, () => mounted) : null);
+      _handleRoute().then((_) => _handleShare()).then((_) => mounted ? DropGift.I.check(() => context, () => mounted) : null).then((_) => mounted ? PollAsk.check(() => context, () => mounted) : null);
     } else if (s == AppLifecycleState.paused) {
       LoginAsks.I.stop();
       Remote.I.stopPolling();
@@ -246,6 +264,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     Remote.I.removeListener(_onRemote);
+    BotApi.I.plan_.removeListener(Steady.tellPro);
     tabRequest.removeListener(_onTab);
     chatsApp.removeListener(_onChats);
     musicAsk.removeListener(_music);

@@ -452,6 +452,7 @@ class _Fresh {
   static List<Shelf> rows = const [];
   static int _day = 0;
   static Future<void>? _going;
+  static bool get stale => _day == 0; // the real list did not come yet
 
   /// Trending begins at another place every five minutes, in the languages that are heard here.
   static Shelf _trend() {
@@ -513,9 +514,23 @@ class _Fresh {
 
   static Future<void> _load() async {
     if (_day != Shown.today()) Shelf.fresh();
-    final slot = Shown.slot(), t = await _filled();
-    if (t.songs.isEmpty) throw Exception('empty');
-    _day = Shown.today();
+    final slot = Shown.slot();
+    var t = Shelf('Trending', const []);
+    try {
+      t = await _filled();
+    } catch (_) {}
+    final real = t.songs.isNotEmpty;
+    if (!real) {
+      // All filtered away, or this one search did not answer (some VPN servers): the page still shows songs
+      var l = <Song>[];
+      try {
+        l = await MusicApi.shelf('sinhala songs', loved: false);
+      } catch (_) {}
+      if (l.isEmpty) l = {...Music.I.recent, ...Music.I.liked}.where((s) => !s.isLocal).toList();
+      if (l.isEmpty) throw Exception('empty');
+      t = Shelf('Trending', const [])..songs.addAll(l.take(20));
+    }
+    _day = real ? Shown.today() : 0; // 0: asked for again in a moment
     _slot = slot;
     trending = t;
     final l = _rows();
@@ -577,7 +592,7 @@ class _HomeTabState extends State<_HomeTab> {
     });
     _load();
     _clock = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (mounted && (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed) unawaited(_Fresh.turn());
+      if (mounted && (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed) unawaited(_Fresh.stale ? _load() : _Fresh.turn());
     });
   }
 

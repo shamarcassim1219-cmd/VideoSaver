@@ -81,6 +81,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         ZenNotify.appFront = true
+        SteadyBridge.home(this)
     }
 
     override fun onPause() {
@@ -277,6 +278,7 @@ class MainActivity : FlutterActivity() {
                     "deviceId" -> result.success(deviceId(this))
                     "deviceName" -> result.success(deviceName())
                     "osVersion" -> result.success("${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                    "sim" -> result.success(simName())
                     "versionCode" -> result.success(versionCode())
                     "glyphs" -> {
                         // the emoji of the list that this phone's font can draw
@@ -338,6 +340,12 @@ class MainActivity : FlutterActivity() {
                 result.success(false)
             }
         }
+        // SteadyNet
+        val steady = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/steady")
+        steady.setMethodCallHandler { call, result ->
+            try { SteadyBridge.call(this, call, result) } catch (e: Exception) { result.error("steady", e.message, null) }
+        }
+        SteadyBridge.lines(this, steady)
         // Voice Call Recorder tool
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/callrec").setMethodCallHandler { call, result ->
             try {
@@ -447,6 +455,12 @@ class MainActivity : FlutterActivity() {
         if (android.os.Debug.isDebuggerConnected()) flags.add("debugger")
         return flags.joinToString(",")
     }
+
+    /** The SIM card's carrier name (Dialog, Mobitel, ...), for picking the right V2Ray setup. Empty when there is no SIM. */
+    private fun simName(): String = try {
+        val tm = getSystemService(Context.TELEPHONY_SERVICE) as android.telephony.TelephonyManager
+        tm.simOperatorName.ifBlank { tm.networkOperatorName ?: "" }
+    } catch (e: Exception) { "" }
 
     private fun isDeviceRooted(): Boolean {
         val paths = arrayOf(

@@ -38,6 +38,7 @@ import '../core/packages.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import '../core/wa_push.dart';
+import '../core/wake.dart';
 import '../widgets/chat_translate.dart';
 import '../widgets/status_strip.dart';
 import '../widgets/swipe_reply.dart';
@@ -552,9 +553,19 @@ class _ListPageState extends State<_ListPage> {
   bool _needPro = false;
   Timer? _t;
 
+  int _run = 0;
+  void _wake() {
+    if (widget.follow != null) {
+      _loop(true);
+    } else {
+      _reload(quiet: true);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    Wake.tick.addListener(_wake);
     _items = widget.cached?.call();
     _reload();
     if (widget.follow != null) {
@@ -567,14 +578,17 @@ class _ListPageState extends State<_ListPage> {
     }
   }
 
-  Future<void> _loop() async {
+  Future<void> _loop([bool now = false]) async {
+    final run = ++_run; // a newer one takes the place of the one that still waits
     while (mounted) {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      if (!mounted) return;
+      if (!now) await Future<void>.delayed(const Duration(milliseconds: 500));
+      now = false;
+      if (!mounted || run != _run) return;
       final st = WidgetsBinding.instance.lifecycleState;
       if (st != null && st != AppLifecycleState.resumed) continue;
       final took = Stopwatch()..start();
-      await _reload(quiet: true, follow: _items != null);
+      await _reload(quiet: true, follow: _items != null, run: run);
+      if (run != _run) return;
       // not held (off screen, an older server, or a failure): do not ask again and again
       if (took.elapsedMilliseconds < 1500 && mounted) await Future<void>.delayed(const Duration(seconds: 2));
     }
@@ -582,14 +596,16 @@ class _ListPageState extends State<_ListPage> {
 
   @override
   void dispose() {
+    Wake.tick.removeListener(_wake);
     _t?.cancel();
     super.dispose();
   }
 
-  Future<void> _reload({bool quiet = false, bool follow = false}) async {
+  Future<void> _reload({bool quiet = false, bool follow = false, int? run}) async {
     if (!quiet && (_error != null || _needPro)) setState(() { _error = null; _needPro = false; });
     try {
       final l = await (follow ? widget.follow! : widget.load)();
+      if (run != null && run != _run) return; // an old answer
       if (mounted && (!identical(l, _items) || _error != null)) {
         setState(() {
           _items = l;
@@ -1725,8 +1741,9 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
         _start();
       });
     }
+    Wake.tick.addListener(_wake);
     _loadSeen();
-    WaPush.here(widget.jid);
+    WaPush.here(widget.jid, this);
     _text.addListener(_onTyped);
     _text.addListener(_onTr);
     ChatLang.tick.addListener(_trCame);
@@ -1742,7 +1759,8 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
   void dispose() {
     // gone back a moment after a message came: that one was seen too
     if (!_told && BotApi.I.number == _acc) BotApi.I.api('/api/chat', query: {'jid': widget.jid, 'read': '1', 'limit': '1'}).ignore();
-    WaPush.here('');
+    WaPush.gone(this);
+    Wake.tick.removeListener(_wake);
     ChatLang.tick.removeListener(_trCame);
     _trT?.cancel();
     _typingStop?.cancel();
@@ -1925,6 +1943,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
       ..['fromMe'] = true
       ..['st'] = 0
       ..['at'] = math.max(DateTime.now().millisecondsSinceEpoch, _all.isEmpty ? 0 : ((_all.last['at'] as num?) ?? 0).toInt() + 1)
+      ..['cid'] = '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-${math.Random().nextInt(1 << 31).toRadixString(36)}'
       ..['go'] = go;
     setState(() => _out.add(m));
     WidgetsBinding.instance.addPostFrameCallback((_) => _toBottom());
@@ -1934,10 +1953,11 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
   void _push(Map m) {
     // one after the other, so that they arrive in the order they were written
     _queue = _queue.then((_) async {
-      if (!mounted || !_out.contains(m)) return;
+      // the chat may be closed meanwhile: what was written still goes
+      if (!_out.contains(m) || BotApi.I.number != _acc) return;
       m['way'] = true;
       try {
-        final r = await (m['go'] as Future<Map<String, dynamic>> Function())();
+        final r = await BotApi.I.runOnce('${m['cid']}', m['go'] as Future<Map<String, dynamic>> Function(), () => _out.contains(m));
         if (!mounted) return;
         setState(() {
           _sameSticker(r);
@@ -2108,8 +2128,19 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
   String _rev = ''; // the version of the chat on the screen
 
   /// Keeps one request open: the server answers it the moment a tick, a message or anything else in this chat changes.
+  int _liveRun = 0;
+  void _wake() {
+    if (_liveRun > 0) {
+      _live();
+    } else {
+      _load(first: true); // the first question may hang on the old line
+    }
+    _loadSeen();
+  }
+
   Future<void> _live() async {
-    while (mounted) {
+    final run = ++_liveRun; // the one before stops: it waits on a line that may be dead
+    while (mounted && run == _liveRun) {
       final st = WidgetsBinding.instance.lifecycleState;
       var pause = 1000;
       if (st == null || st == AppLifecycleState.resumed) {
@@ -2117,7 +2148,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
         try {
           _told = true; // this request says it
           final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, 'read': '1', 'limit': _limit, 'rev': _rev, 'wait': '20'});
-          if (!mounted) return;
+          if (!mounted || run != _liveRun) return;
           final same = r['same'] == true;
           if (!same) {
             _told = false;
@@ -2131,7 +2162,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
           pause = r['rev'] == null ? 2500 : (same && took.elapsedMilliseconds < 2000 ? 3000 : 400); // no version: a server that is not updated yet
           _rev = (r['rev'] ?? '').toString();
         } catch (_) {
-          pause = 4000;
+          pause = 1500;
         }
       }
       if (!mounted) return;

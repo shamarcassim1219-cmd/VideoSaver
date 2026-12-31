@@ -128,6 +128,7 @@ class Music extends ChangeNotifier {
     if (isIos) IosSound.start();
     unawaited(_sendSound());
     unawaited(Social.I.look());
+    warm(recent.take(1));
     _sub ??= _ev.receiveBroadcastStream().listen((e) => _event(e as Map), onError: (_) {});
     try {
       // Zanebot was closed while the music went on: the list is still in the player
@@ -137,6 +138,12 @@ class Music extends ChangeNotifier {
         _event(s);
       }
     } catch (_) {}
+  }
+
+  /// These songs are looked at now: their addresses are asked for before the tap, so that they begin at once.
+  void warm(Iterable<Song> l) {
+    if (isIos) return;
+    unawaited(_ch.invokeMethod<void>('warm', {'ids': [for (final s in l.take(3)) if (!s.isLocal) s.id]}).catchError((_) {}));
   }
 
   @visibleForTesting

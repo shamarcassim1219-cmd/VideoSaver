@@ -398,6 +398,11 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
         val app = ctx.applicationContext
         when (call.method) {
             "sound" -> { sound(call); return result.success(true) }
+            "warm" -> {
+                val metered = try { (app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered } catch (_: Exception) { false }
+                MusicStreams.warm(app, call.argument<List<String>>("ids") ?: emptyList(), MusicStreams.low(metered))
+                return result.success(true)
+            }
             "local", "cacheSize", "cacheClear" -> {
                 Thread {
                     val r: Any? = try {
