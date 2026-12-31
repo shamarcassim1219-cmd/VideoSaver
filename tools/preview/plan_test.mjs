@@ -2,9 +2,11 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-')); process.env.SESSIONS_DIR = path.join(dir, 's'); process.env.PLANS_FILE = path.join(dir, 'plans.json')
 let bad = 0, n = 0, plus = 0
+const START = 10 * 3600_000   // the test's clock starts at 10 in the morning in Sri Lanka
 const ok = (v, w) => { n++; if (!v) { bad++; console.log('FAIL', w) } }, real = Date.now.bind(Date)
 Date.now = () => real() + plus
-const { createPlanWatch, endedText } = await import('./planwatch.js'), P = await import('./plans.js')
+{ const at = (real() + 5.5 * 3600_000) % 86400_000; plus = (START - at + 86400_000) % 86400_000 }
+const { createPlanWatch, endedText, dailyText } = await import('./planwatch.js'), P = await import('./plans.js')
 const A = '94711111111', B = '94722222222', meta = { [A]: { token: 't' }, [B]: { token: 't' } }, told = []
 let down = false, quiet = false
 const make = () => createPlanWatch({ planOf: P.planOf, readMeta: (x) => meta[x] && { ...meta[x] }, writeMeta: (x, m) => { meta[x] = m }, wasPaid: P.wasPaid, offers: () => '• *DAILY* – 1 day – Rs. 50', quiet: () => quiet,
@@ -27,7 +29,20 @@ w = make(); await go(3); ok(told.length === 2, 'thanks once')
 P.expireNow(A); await w.tick(ses); P.addDays(A, 2); await go(3); ok(told.length === 2, 'changed within a moment: nothing is said')
 P.expireNow(A); await go(3); ok(told.length === 3, 'the next end is told again')
 P.addDays(B, 1); await go(2); ok(told.length === 3, 'a first plan is no "again"')
-for (const l of ['en', 'si', 'singlish', 'ta', 'tanglish', 'xx']) ok(endedText(l).length > 60 && !endedText(l).includes('undefined'), l)
+// ---- once a day until it is bought ----
+const day = 24 * 3600_000, t0 = told.length; ses.delete(B)
+await go(60); ok(told.length === t0, 'nothing more in the first hour')
+plus += day; await go(3); ok(told.length === t0 + 1 && told.at(-1)[0] === A && told.at(-1)[1].includes('expire') && told.at(-1)[1].includes('Buy package'), 'a day later: one reminder ' + JSON.stringify(told.at(-1)))
+w = make(); await go(30); ok(told.length === t0 + 1, 'started again: still one')
+plus += day; await go(3); ok(told.length === t0 + 2, 'the next day again')
+plus += day + 13 * 3600_000; await go(3); ok(told.length === t0 + 2, 'not at night')
+plus += 11 * 3600_000; await go(3); ok(told.length === t0 + 3, 'in the morning')
+P.addDays(A, 1); await go(3); ok(told.length === t0 + 4 && told.at(-1)[1].includes('💚'), 'bought: thanks')
+const C = '94733333333', D = '94744444444'
+meta[C] = { token: 't' }; meta[D] = { token: 't' }; ses.set(C, { id: C, status: 'connected', settings: {} }); ses.set(D, { id: D, status: 'connected', settings: {} })
+P.addDays(C, 1); P.expireNow(C)   // was over before this was built: no mark
+await go(5); ok(told.filter((x) => x[0] === C).length === 1 && !told.some((x) => x[0] === D), 'over since long: reminded; never had one: not ' + JSON.stringify(told.slice(-2)))
+for (const l of ['en', 'si', 'singlish', 'ta', 'tanglish', 'xx']) ok(endedText(l).length > 60 && !endedText(l).includes('undefined') && dailyText(l).length > 40 && !dailyText(l).includes('undefined'), l)
 // Pro that ended for the account ends the bot too
 let acc = true
 P.setAccountPro((x) => x === B && acc); P.expireNow(B); ok(!P.planOf(B).locked, 'the account has Pro'); acc = false; ok(P.planOf(B).locked === true, 'and when it is over the bot is locked')
