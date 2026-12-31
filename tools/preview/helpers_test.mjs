@@ -13,7 +13,7 @@ initExtra({ dataDir: dir, send, readBody: async (req) => req.body || {}, cleanNu
   accountEmail: (a) => String(a).replace(/^acc-/, '') + '@x.lk', tellAdmins: (t) => told.push(t), sendFcmTopic: async (topic, d) => { pings.push([topic, d]); return true }, fcmReady: () => true,
   accountOwnPlan: (e) => (e === 'pro@x.lk' ? { type: 'paid', until: Date.now() + 9 * 86400_000 } : null),
   findAccounts: (q) => [{ email: 'pro@x.lk', id: 'acc-pro' }, { email: 'free@x.lk', id: 'acc-free' }].filter((x) => String(q).length > 2 && x.email.includes(q)),
-  helperCode: async (email, code) => { codes[email] = code; return true }, botOfDevice: () => ({ linked: false }) })
+  getOffers: () => [], howto: () => [{ id: 'v1', title: 'Link a bot', cover: 'https://x/c.jpg', secs: 60, files: [] }], translate: async (q, to) => ({ text: to + ':' + q }), helperCode: async (email, code) => { codes[email] = code; return true }, botOfDevice: () => ({ linked: false }) })
 let ips = 0
 const agent = async (p, body = {}, token = '', method = 'POST', ip = '9.9.9.' + (ips++ % 200)) => { const r = res(); await deskRoute({ method, headers: { 'x-agent': token }, body, resume() {} }, r, new URL('http://x/api/agent/' + p + (method === 'GET' ? '?' + new URLSearchParams(body) : '')), ip, send); return r }
 const admin = async (p, body, q = '') => { const r = res(); await adminExtra({ method: body ? 'POST' : 'GET', body }, r, new URL('http://x/admin/' + p + q)); return r }
@@ -93,6 +93,44 @@ t = await threadOf(kc, d); ok(t.askRate === true && t.status === 'closed', 'the 
 ok((await user('rate', { id: kc, stars: 9 }, d)).code === 400, '9 stars')
 ok((await user('rate', { id: kc, stars: 5 }, d)).code === 200 && (await user('rate', { id: kc, stars: 1 }, d)).code === 400, 'once')
 ok((await admin('support/helpers')).out.helpers.find((h) => h.name === 'Kamal').rating.stars === 5, 'Shamar sees the stars')
+
+// ---- voice, videos, notes, labels, translate, waiting, break, to another helper ----
+{
+  const now0 = Date.now, skip = (ms) => { const f = Date.now; Date.now = () => f() + ms }
+  const c = (await mine(N))[0], dv = await devOf(c), get = async (tk = N) => (await agent('thread', { id: c }, tk, 'GET'))
+  const m4a = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypM4A '), Buffer.alloc(900, 3)]).toString('base64')
+  r = await agent('send', { id: c, audio: m4a, secs: 12 }, N); let m = r.out.thread.messages.at(-1); ok(r.code === 200 && /^voice-.*\.m4a$/.test(m.snd) && m.secs === 12, 'voice ' + JSON.stringify(r.out).slice(0, 200))
+  let um = (await threadOf(c, dv)).messages.at(-1); ok(um.snd === m.snd && um.text.includes('0:12'), 'the customer gets it, an old app gets words')
+  ok((await agent('send', { id: c, audio: Buffer.alloc(900).toString('base64'), secs: 3 }, N)).code === 400, 'not a sound')
+  const v1 = await user('voice', { id: c, name: m.snd }, dv); ok(v1.code === 200, 'he can hear it'); ok((await user('voice', { id: c, name: m.snd }, 'phone-xxxxxxxx')).code === 404 && (await user('voice', { id: c, name: '../support.json' }, dv)).code === 404, 'nobody else, no other file')
+  ok((await agent('voice', { id: c, name: m.snd }, K, 'GET')).code === 404, 'nor another helper')
+  r = await agent('videos', {}, N, 'GET'); ok(r.out.videos.length === 1 && !r.out.videos[0].files, 'videos')
+  r = await agent('send', { id: c, video: 'v1' }, N); um = (await threadOf(c, dv)).messages.at(-1); ok(r.code === 200 && um.vid.id === 'v1' && um.text.includes('Link a bot'), 'video'); ok((await agent('send', { id: c, video: 'zz' }, N)).code === 400, 'no such video')
+  r = await agent('note', { id: c, text: 'slip eke prashnayak' }, N); ok(r.out.thread.notes.length === 1 && r.out.thread.notes[0].mine, 'note'); ok(!JSON.stringify(await threadOf(c, dv)).includes('slip eke'), 'the customer never sees a note')
+  ok((await agent('note', { id: c, text: '  ' }, N)).code === 400, 'empty note'); r = await agent('note', { id: c, remove: r.out.thread.notes[0].id }, N); ok(r.out.thread.notes.length === 0, 'removed')
+  await agent('note', { id: c, text: 'balanna' }, N)
+  ok((await agent('label', { id: c, label: 'Payment' }, N)).out.thread.label === 'Payment' && (await agent('label', { id: c, label: 'Nope' }, N)).code === 400 && !JSON.stringify(await threadOf(c, dv)).includes('Payment'), 'label')
+  await user('send', { id: c, text: 'vanakkam' }, dv); const at = (await get()).out.thread.messages.at(-1).at
+  r = await agent('translate', { id: c, at }, N); ok(r.out.text === 'si:vanakkam' && (await agent('translate', { id: c, at: 5 }, N)).code === 502, 'translate ' + JSON.stringify(r.out))
+  ok((await agent('suggest', { id: c }, N)).code === 409, 'no AI key: it says so')
+  {   // the draft of the AI: written for the helper, nothing goes to the customer by itself
+    const f0 = globalThis.fetch; let asked = ''; process.env.CF_AI_TOKEN = 'x'; globalThis.fetch = async (u, o) => { asked = o.body; return { ok: true, json: async () => ({ result: { response: '{"reply":"Slip eke photo ekak ewanna puluwanda?","forward":true,"done":true}' } }) } }
+    const n0 = (await get()).out.thread.messages.length; r = await agent('suggest', { id: c }, N); ok(r.code === 200 && r.out.text.startsWith('Slip eke') && asked.includes('THIS TIME you write a draft for Nimal') && (await get()).out.thread.messages.length === n0, 'draft ' + JSON.stringify(r.out))
+    globalThis.fetch = f0; process.env.CF_AI_TOKEN = ''
+  }
+  skip(4 * 60_000); let row = (await agent('home', {}, N, 'GET')).out.chats.find((x) => x.id === c); ok(row.waits > 3.9 * 60_000 && row.label === 'Payment', 'how long he waits ' + row.waits)
+  const p0 = pings.length; skip(2 * 60_000); await agent('home', {}, N, 'GET'); await agent('home', {}, N, 'GET'); ok(pings.slice(p0).filter((x) => /waiting/.test(x[1].body)).length === 1, 'one more ring after five minutes, once')
+  await agent('send', { id: c, text: 'hari' }, N); row = (await agent('home', {}, N, 'GET')).out.chats.find((x) => x.id === c); ok(row.waits === 0, 'answered')
+  let h = (await admin('support/helpers')).out.helpers.find((x) => x.name === 'Nimal'); ok(h.today.reply > 60 && h.today.reply < 400, 'answer time ' + h.today.reply)
+  // a break keeps the own chats
+  r = await agent('online', { on: true, rest: true }, K); ok(r.out.me.on && r.out.me.rest, 'break'); const kn = (await mine(K)).length; await agent('close', { id: (await mine(K))[0] }, K); await newChat('phone-hhhhhhhh', 'mata udaw ona'); ok((await mine(K)).length === kn - 1, 'no new chat on a break')
+  ok((await agent('helpers', {}, N, 'GET')).out.helpers.length === 0 && (await agent('transfer', { id: c, reason: 'mata bari', to: h.id }, N)).code === 409, 'nobody to pass it to')
+  await agent('online', { on: true, rest: false }, K); for (const x of await mine(K)) await agent('close', { id: x }, K)
+  const others = (await agent('helpers', {}, N, 'GET')).out.helpers; ok(others.length === 1 && others[0].name === 'Kamal' && !JSON.stringify(others).includes('@'), 'the other helper')
+  if (!others[0].full) { r = await agent('transfer', { id: c, reason: 'mata bari', to: others[0].id }, N); ok(r.code === 200 && (await get()).code === 404 && (await get(K)).out.thread.notes.some((x) => x.text.includes('mata bari')), 'passed to Kamal, with the reason'); await agent('close', { id: c }, K) } else ok(false, 'no room for the test')
+  const top = (await admin('support/helpers')).out; ok(top.labels[0]?.name === 'Payment' && top.helpers.find((x) => x.name === 'Kamal').week.chats >= 2, 'what Shamar sees ' + JSON.stringify(top.labels))
+  Date.now = now0
+}
 
 // ---- looking a customer up, ready answers, own password ----
 r = await agent('find', { q: 'x.lk' }, N); ok(r.code === 200 && r.out.users.length === 2 && Object.keys(r.out.users[0]).join() === 'email', 'find ' + JSON.stringify(r.out))

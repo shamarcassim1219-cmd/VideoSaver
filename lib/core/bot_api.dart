@@ -695,6 +695,9 @@ class BotApi {
   /// A photo sent in a help chat (load it with [headers]).
   String supportImgUrl(String id, String name) =>
       '${Config.botServer}/api/support/img?id=${Uri.encodeQueryComponent(id)}&name=${Uri.encodeQueryComponent(name)}&device=${Uri.encodeQueryComponent(_device)}';
+  /// A voice message of a helper in the Help chat.
+  String supportVoiceUrl(String id, String name) =>
+      '${Config.botServer}/api/support/voice?id=${Uri.encodeQueryComponent(id)}&name=${Uri.encodeQueryComponent(name)}&device=${Uri.encodeQueryComponent(_device)}';
 }
 
 /// A file as the body of a request, read bit by bit so that the page can show how much has gone.

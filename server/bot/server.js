@@ -2956,7 +2956,7 @@ initExtra({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
   /** A reported problem also goes to the email set in Shamar. */
   mailReport: (r) => { const to = reportTo(); return to ? reportMail(to, r) : 'none' },
-  accountEmail, accountOwnPlan, findAccounts,
+  accountEmail, accountOwnPlan, findAccounts, howto: () => howtoList(GUIDE_BASE).videos || [],
   send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, clearDeviceResets, deviceResetsLeft, devicesOf, devicesForNumber, getOffers, planOf, addDays, freeDevice: (d) => freeDevice(holderOf(d)), ownerOf, holderOf, accountEmail, accId,
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },

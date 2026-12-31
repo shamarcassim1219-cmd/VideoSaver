@@ -499,6 +499,7 @@ final _mock = MockClient((r) async {
   if (p == '/api/support/thread' && _help == 'live') {
     return _j({'thread': {'id': 'x', 'type': 'help', 'subject': 'Help', 'status': 'open', 'ai': false, 'live': true, 'typing': true, 'messages': [
       {'from': 'admin', 'ai': true, 'joined': true, 'at': now - 90000, 'text': 'x'}, {'from': 'admin', 'at': now - 80000, 'text': 'ආයුබෝවන්! මොකක්ද වුණේ?'}, {'from': 'user', 'at': now - 70000, 'text': 'වැරදි package එකක් ගත්තා'},
+      {'from': 'admin', 'at': now - 60000, 'text': '🎤 Voice message (0:12). Update Zonara to hear it.', 'snd': 'voice-1.m4a', 'secs': 12, 'agent': {'id': 'h1', 'name': 'Nimali'}}, {'from': 'admin', 'at': now - 50000, 'text': '▶ How to link a bot', 'vid': {'id': 'v1', 'title': 'How to link a bot', 'cover': 'https://x.invalid/c.jpg'}, 'agent': {'id': 'h1', 'name': 'Nimali'}},
     ]}});
   }
   if (p == '/api/support/thread') {

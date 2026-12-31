@@ -296,7 +296,7 @@ const ANEW = {
   ta: ['மன்னிக்கவும், நீங்கள் கேட்பது எனக்குச் சரியாகப் புரியவில்லை. வேறு விதமாகச் சொல்லுங்கள், அதற்கே பதில் சொல்கிறேன்.'],
   tanglish: ['Sorry, neenga kekkurathu enakku sariya puriyala. Vera maathiri sollunga, athukke pathil solren.']
 }
-export async function supportAnswer({ who, messages, offers, methods, mine, notes, learned = [], lang, readImg, team = { state: 'away', n: 1, waiting: false }, asked = 0, must = false, close = '', reported = [] }) {
+export async function supportAnswer({ who, messages, offers, methods, mine, notes, learned = [], lang, readImg, team = { state: 'away', n: 1, waiting: false }, asked = 0, must = false, close = '', reported = [], helper = '' }) {
   if (!aiReady()) throw new Error('off')
   if (!count(who)) throw new Error('limit')
   const last = messages.slice(-16)
@@ -326,6 +326,8 @@ export async function supportAnswer({ who, messages, offers, methods, mine, note
   const other = (said.match(/\+?\d[\d\s-]{7,16}\d/g) || []).map((x) => x.replace(/\D/g, '')).filter((x) => x.length >= 9 && x.length <= 15 && !(end && x.endsWith(end)))
   const care = other.length ? `\n\nThe message names the number ${other[0]}. It is NOT the number of this customer's bot. You know nothing about that number: when they ask about its plan, balance, bot or chats, say that you cannot see or tell anything about other people's accounts. Do not give THIS CUSTOMER's details for it.` : ''
   const now0 = `\n\nASKED FOR A PERSON BEFORE: ${asked > 0 ? 'yes' : 'no'}\nTEAM NOW: ${(TEAM[team.state] || TEAM.away)(team.n)}${team.waiting ? '. This chat is ALREADY in line: do not pass it on again, tell the number only when they ask about the waiting or for a person' : ''}${must ? '\nThey ask for a person again: "forward" is true now.' : ''}\nALREADY REPORTED: ${reported.length ? reported.join(' | ') : 'nothing'}\nCLOSE QUESTION: ${team.waiting ? 'not now, the chat waits for a person' : close || 'not asked'}`
+  // written for a person of the team, who reads it, changes it and sends it
+  const own = helper ? `\n\nTHIS TIME you write a draft for ${helper}, a person of the support team who is in this chat now and sends it in their own name. Do not say that you are an AI, do not say that somebody will come or that they are in line, do not ask if the chat can be closed. "forward", "person", "check" and "done" are false. When the facts do not have the answer, write one short question that helps to find it.` : ''
   const facts = knowledge(offers, methods, mine, notes, learned), known = facts + '\n' + messages.filter((m) => m.from === 'user' || !m.ai).map((m) => m.text).join('\n')
   let o = null, wrong = ''
   const before = messages.filter((m) => m.from !== 'user' && m.ai && m.text).slice(-5).map((m) => m.text)
@@ -334,7 +336,7 @@ export async function supportAnswer({ who, messages, offers, methods, mine, note
     const again = !wrong ? '' : wrong === 'untrue' ? '\n\nYour last answer said that the team does not or cannot see chats. That is NOT true. Say honestly that the team has access to the chats of a linked number, and answer the point of the last message.'
       : wrong === 'again' ? `\n\nYou wrote nearly this already in this chat: "${o.reply.slice(0, 300)}". The customer did not get what they asked for. Read their last message again and answer that point with other words and something new. Do not use those sentences.`
       : `\n\nYour last answer had a${wrong === 'number' ? ' phone number' : wrong === 'email' ? 'n email' : 'n amount of money'} that is not in the facts. Answer without it.`
-    const j = await askAi({ system_instruction: { parts: [{ text: facts + now0 + care + speak + again }] }, contents, store: false,
+    const j = await askAi({ system_instruction: { parts: [{ text: facts + now0 + own + care + speak + again }] }, contents, store: false,
       generationConfig: { maxOutputTokens: 4096, responseMimeType: 'application/json' } })
     o = readAnswer(j)
     wrong = fault(o.reply)
@@ -344,8 +346,8 @@ export async function supportAnswer({ who, messages, offers, methods, mine, note
   }
   // still not right after three tries: a sentence of our own, true and not the same as before
   if (wrong === 'untrue' || wrong === 'again') {
-    const l = talkOf(messages, lang), own = [...(wrong === 'untrue' ? [HONEST[l]] : []), ...ANEW[l]]
-    o = { ...o, reply: own.find((t) => !before.some((b) => samey(t, b))) || own.at(-1), done: false, check: false }
+    const l = talkOf(messages, lang), ours = [...(wrong === 'untrue' ? [HONEST[l]] : []), ...ANEW[l]]
+    o = { ...o, reply: ours.find((t) => !before.some((b) => samey(t, b))) || ours.at(-1), done: false, check: false }
     wrong = ''
   }
   if (wrong) throw new Error('stopped ' + wrong)

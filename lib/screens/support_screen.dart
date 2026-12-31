@@ -1,22 +1,27 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:video_player/video_player.dart';
 
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/chat_keep.dart';
 import '../core/christmas.dart';
 import '../core/config.dart';
+import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/native.dart';
 import '../core/theme.dart';
+import 'howto_page.dart' show HowToVideo;
 import 'settings_screen.dart' show SupportUnread;
 import 'tick.dart';
 
@@ -642,6 +647,51 @@ class _ThreadScreenState extends State<ThreadScreen> {
         errorWidget: (_, __, ___) => SizedBox(width: width, height: 80, child: Icon(Icons.broken_image_outlined, color: VC.sub)),
       );
 
+  /// A video of "How to use" that a helper sent.
+  bool _opening = false;
+  Future<void> _watch(Map v) async {
+    if (_opening) return;
+    setState(() => _opening = true);
+    try {
+      final all = await BotApi.I.howTo(), one = all.where((x) => '${x['id']}' == '${v['id']}').firstOrNull;
+      if (!mounted) return;
+      if (one == null) {
+        _toast(context, tx('This video is not here any more.'));
+      } else {
+        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HowToVideo(video: one)));
+      }
+    } catch (_) {
+      if (mounted) _toast(context, tx('Something went wrong. Try again.'));
+    }
+    if (mounted) setState(() => _opening = false);
+  }
+
+  Widget _videoCard(Map v) => GestureDetector(
+        onTap: () => _watch(v),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 230,
+              height: 130,
+              child: Stack(fit: StackFit.expand, children: [
+                ColoredBox(color: VC.soft),
+                CachedNetworkImage(imageUrl: '${v['cover']}', fit: BoxFit.cover, errorWidget: (_, __, ___) => const SizedBox()),
+                Center(
+                  child: Container(
+                    width: 50,
+                    height: 50,
+                    decoration: const BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
+                    child: _opening ? const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 32),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+          Padding(padding: const EdgeInsets.only(top: 8, bottom: 2), child: SizedBox(width: 230, child: Text('${v['title']}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: VC.text)))),
+        ]),
+      );
+
   void _open(String name) => Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => Scaffold(
           backgroundColor: Colors.black,
@@ -679,7 +729,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
               child: ClipRRect(borderRadius: BorderRadius.circular(12), child: _img(m['img'].toString(), 200)),
             ),
           ),
-        if (text.isNotEmpty)
+        if ('${m['snd'] ?? ''}'.isNotEmpty && _id != null)
+          _HelpVoice(key: ValueKey('v$key'), url: BotApi.I.supportVoiceUrl(_id!, '${m['snd']}'), secs: ((m['secs'] as num?) ?? 0).toInt())
+        else if (m['vid'] is Map)
+          _videoCard(m['vid'] as Map)
+        else if (text.isNotEmpty)
           // an answer that comes in while the page is open is written out letter by letter
           if (!me && _old != null && !_old!.contains(key) && !_shown.contains(key))
             _WriteOut(text, key: ValueKey(key), onDone: () => setState(() => _shown.add(key)))
@@ -711,6 +765,89 @@ class _ThreadScreenState extends State<ThreadScreen> {
               ),
       ),
     ]);
+  }
+}
+
+/// A voice message of a helper: a tap plays it, another one stops it.
+class _HelpVoice extends StatefulWidget {
+  final String url;
+  final int secs;
+  const _HelpVoice({super.key, required this.url, required this.secs});
+  @override
+  State<_HelpVoice> createState() => _HelpVoiceState();
+}
+
+class _HelpVoiceState extends State<_HelpVoice> {
+  static _HelpVoiceState? _now; // one at a time
+  VideoPlayerController? _vc;
+  File? _file;
+  bool _loading = false, _gone = false;
+
+  @override
+  void dispose() {
+    _gone = true;
+    if (_now == this) _now = null;
+    _vc?.dispose();
+    _file?.delete().catchError((_) => File(''));
+    super.dispose();
+  }
+
+  Future<void> _tap() async {
+    if (_loading) return;
+    var vc = _vc;
+    if (vc != null && vc.value.isPlaying) {
+      await vc.pause();
+      return;
+    }
+    if (_now != this) await _now?._vc?.pause();
+    _now = this;
+    try {
+      if (vc == null) {
+        setState(() => _loading = true);
+        final r = await http.get(Uri.parse(widget.url), headers: BotApi.I.headers).timeout(const Duration(seconds: 60));
+        if (r.statusCode != 200 || r.bodyBytes.isEmpty) throw Exception('${r.statusCode}');
+        final f = _file = File('${await Downloads.getTempDir()}/help-${DateTime.now().microsecondsSinceEpoch}.${(r.headers['content-type'] ?? '').contains('ogg') ? 'ogg' : 'm4a'}');
+        await f.writeAsBytes(r.bodyBytes);
+        vc = VideoPlayerController.file(f);
+        await vc.initialize();
+        if (_gone) {
+          await vc.dispose();
+          await f.delete();
+          return;
+        }
+        vc.addListener(() {
+          if (mounted) setState(() {});
+        });
+        _vc = vc;
+      }
+      if (vc.value.position >= vc.value.duration) await vc.seekTo(Duration.zero);
+      await Native.speaker();
+      if (_now == this) await vc.play();
+    } catch (_) {
+      if (mounted) _toast(context, tx('Something went wrong. Try again.'));
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = _vc?.value, all = v != null && v.duration > Duration.zero ? v.duration : Duration(seconds: widget.secs), at = v?.position ?? Duration.zero, on = v?.isPlaying ?? false;
+    final left = on || at > Duration.zero && at < all ? at.inSeconds : all.inSeconds;
+    return SizedBox(
+      width: 220,
+      child: Row(children: [
+        IconButton.filled(
+          tooltip: tx(on ? 'Pause' : 'Play'),
+          style: IconButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on),
+          onPressed: _tap,
+          icon: _loading ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.on)) : Icon(on ? Icons.pause_rounded : Icons.play_arrow_rounded),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(value: all.inMilliseconds == 0 ? 0 : (at.inMilliseconds / all.inMilliseconds).clamp(0.0, 1.0), minHeight: 5, color: VC.green, backgroundColor: VC.line))),
+        const SizedBox(width: 10),
+        Text('${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}', style: TextStyle(fontSize: 12, color: VC.sub)),
+      ]),
+    );
   }
 }
 
