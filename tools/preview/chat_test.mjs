@@ -5,7 +5,7 @@ fs.mkdirSync(path.join(dir, 'sessions'))
 Object.assign(process.env, { SESSIONS_DIR: path.join(dir, 'sessions'), PLANS_FILE: path.join(dir, 'plans.json'), FREE_NUMBERS: ME, DATA_KEY: 'x'.repeat(40) })
 let bad = 0, n = 0
 const ok = (v, w) => { n++; if (!v) { bad++; console.log('FAIL', w) } }, wait = (ms) => new Promise((r) => setTimeout(r, ms))
-const { createBot, testMedia, copyOf } = await import('./bot.js')
+const { createBot, testMedia, copyOf, mentionOf } = await import('./bot.js')
 testMedia(async () => Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.alloc(900, 5)]))
 const bot = createBot(ME, { test: true })
 let out = [], subs = [], seq = 0, fail = '', privacy = { last: 'all' }
@@ -37,6 +37,25 @@ bot.testSeen(A, {}); s = await bot.seen(A); ok(s.presence === 'available', 'onli
 const p = bot.seen(B); await wait(200); bot.testSeen(B, { type: 'unavailable', last: 'deny' }); s = await p; ok(s.hidden === true && !s.mine && !s.wait, 'hidden ' + JSON.stringify(s))
 bot.testSeen(B, { type: 'unavailable', last: t }); s = await bot.seen(B); ok(s.lastSeen === t * 1000 && !s.hidden, 'shown again')
 subs = []; const q = bot.seen(C); await wait(300); ok(subs.includes(LID), 'the hidden id was not asked for ' + subs); bot.testSeen(LID, { type: 'unavailable', last: t }); s = await q; ok(s.lastSeen === t * 1000, 'an answer under the hidden id is lost ' + JSON.stringify(s))
+// ---- hearts on statuses, and "mentioned you in a status" ----
+{
+  const stat = (id, message, o = {}) => bot.testRun(sock, { key: { remoteJid: 'status@broadcast', id, fromMe: o.me ?? false, participant: o.me ? ME + '@s.whatsapp.net' : A }, pushName: 'Nimal', messageTimestamp: at(), message })
+  const heart = (sid, text, o = {}) => stat('H' + ++seq, { reactionMessage: { key: { remoteJid: 'status@broadcast', id: sid, participant: A, fromMe: false }, text } }, { me: true, ...o })
+  const st = async (id) => (await bot.statuses()).find((x) => x.id === id)
+  await stat('ST1', { extendedTextMessage: { text: 'hello all' } }); let e = await st('ST1'); ok(e && e.like === undefined && e.unl === undefined, 'a new status ' + JSON.stringify(e))
+  await heart('ST1', '💚'); ok((await st('ST1')).like === 1, 'a heart from the phone is not seen')
+  await heart('ST1', ''); e = await st('ST1'); ok(e.like === undefined && e.unl === 1, 'taken back on the phone ' + JSON.stringify(e))
+  await bot.likeStatus(A, 'ST1', true); ok((await st('ST1')).like === 1, 'from the app'); await bot.likeStatus(A, 'ST1', false); ok((await st('ST1')).unl === 1, 'taken back in the app')
+  await heart('ST2', '💚'); await stat('ST2', pic('my trip')); ok((await st('ST2'))?.like === 1, 'the heart came before the status')
+  const chat = async (j = A) => (await bot.chatMsgs(j)).msgs, notice = (sid, k = 'statusMentionMessage') => ({ [k]: { message: { protocolMessage: { key: { remoteJid: 'status@broadcast', id: sid, fromMe: false }, type: 25 } } } })
+  put('MN1', notice('ST2')); let x = (await chat()).at(-1); ok(x.id === 'MN1' && x.ms === 'ST2' && x.kind === 'image' && x.msj === A && /Mentioned you in a status/.test(x.caption), 'a mention ' + JSON.stringify(x))
+  ok((await bot.media('MN1'))?.buf?.length > 100, 'its picture does not open')
+  put('MN2', notice('ST3')); x = (await chat()).at(-1); ok(x.id === 'MN2' && x.kind === 'text' && /Mentioned you/.test(x.text) && !x.msj, 'the notice before the status ' + JSON.stringify(x))
+  await stat('ST3', { extendedTextMessage: { text: 'party tonight' } }); x = (await chat()).at(-1); ok(x.msj === A && x.msk === 'text' && x.text.includes('party tonight'), 'the status came after it ' + JSON.stringify(x))
+  put('MN3', { deviceSentMessage: { message: notice('ST1') } }, { me: true }); x = (await chat()).at(-1); ok(x.ms === 'ST1' && x.fromMe && /You mentioned them/.test(x.text), 'my own ' + JSON.stringify(x))
+  put('MN4', notice('ST1', 'groupStatusMentionMessage'), { jid: '123456@g.us' }); x = (await chat('123456@g.us')).at(-1); ok(x?.ms === 'ST1' && /this group/.test(x.text), 'a group ' + JSON.stringify(x))
+  ok(mentionOf(null) === null && mentionOf({ conversation: 'x' }) === null && mentionOf({ statusMentionMessage: {} }) === null, 'odd notices')
+}
 // ---- several messages to several chats ----
 for (const [i, w] of ['one', 'two', 'three'].entries()) put('F' + i, { conversation: w })
 out = []; let r = await bot.forwardMsg(A, ['F2', 'F0', 'GONE', 'F1'], [B, C], 'look'); ok(r.sent === 2 && out.map((x) => x[1]).join() === 'one,one,two,two,three,three,look,look', 'order ' + JSON.stringify(out))

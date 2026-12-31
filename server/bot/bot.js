@@ -173,6 +173,16 @@ function otherText(inner = {}) {
 }
 
 
+/** "Mentioned you in a status": WhatsApp sends a notice that only holds the id of the status. { sid, group } or null. */
+export function mentionOf(message) {
+  for (let x = message, i = 0; x && typeof x === 'object' && i < 6; i++) {
+    const g = x.groupStatusMentionMessage, p = (g || x.statusMentionMessage)?.message?.protocolMessage
+    if (p?.key?.id) return { sid: String(p.key.id).slice(0, 80), group: !!g }
+    x = x.ephemeralMessage?.message || x.deviceSentMessage?.message
+  }
+  return null
+}
+
 // a view-once photo / video / voice (wrapped, or flagged inside the media itself)
 function isViewOnce(message = {}, inner = {}) {
   if (message.viewOnceMessage || message.viewOnceMessageV2 || message.viewOnceMessageV2Extension) return true
@@ -878,11 +888,17 @@ const spamTrack = new Map()
   }
   const pruneStatuses = () => { const now = Date.now(); statusLog = statusLog.filter((x) => x.del ? now - x.del < STATUS_DEL_KEEP : now - x.at < STATUS_KEEP) }
   // a heart on a status: mine on somebody's, or somebody's on mine. True = it was one.
+  // like: 1 = there is a heart, 0 = it was taken back (here or in WhatsApp), nothing = there never was one
+  const likeSoon = new Map()   // my heart came before the status itself was read
   const statusLike = (m, r) => {
     const e = r?.key?.id && statusLog.find((x) => x.id === r.key.id)
-    if (!e) return r?.key?.remoteJid === 'status@broadcast'
-    const text = String(r.text || '').slice(0, 16), k = m.key || {}
-    if (k.fromMe) { if (!e.me) { if (text) e.like = 1; else delete e.like } } else if (e.me) {
+    const text = String(r?.text || '').slice(0, 16), k = m.key || {}
+    if (!e) {
+      if (r?.key?.remoteJid !== 'status@broadcast') return false
+      if (k.fromMe && r.key.id) { likeSoon.set(r.key.id, text ? 1 : 0); if (likeSoon.size > 200) likeSoon.delete(likeSoon.keys().next().value) }
+      return true
+    }
+    if (k.fromMe) { if (!e.me) e.like = text ? 1 : 0 } else if (e.me) {
       const raw = k.participant || (k.remoteJid === 'status@broadcast' ? '' : k.remoteJid), who = raw && normJid(raw, k.participantAlt || k.remoteJidAlt)
       if (!who) return true
       const l = (e.likes || []).filter((x) => x.j !== who)
@@ -947,7 +963,9 @@ const spamTrack = new Map()
       if (!ct.notify) { ct.notify = String(m.pushName).slice(0, 80); contactStore.set(jid, ct) }
     }
     const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
-    statusLog.unshift({ id, jid, at, kind, text, ...look, ...(me ? { me } : posterRaw && posterRaw !== jid ? { p: posterRaw } : {}) })
+    const heart = me ? undefined : likeSoon.get(id)
+    likeSoon.delete(id)
+    statusLog.unshift({ id, jid, at, kind, text, ...look, ...(heart !== undefined ? { like: heart } : {}), ...(me ? { me } : posterRaw && posterRaw !== jid ? { p: posterRaw } : {}) })
     pruneStatuses()
     if (statusLog.length > 300) statusLog.length = 300
     saveLogs(); saveChats()
@@ -1197,6 +1215,18 @@ const spamTrack = new Map()
     : inner.locationMessage || inner.liveLocationMessage ? 'location'
     : inner.contactMessage || inner.contactsArrayMessage ? 'contact'
     : inner.pollCreationMessage || inner.pollCreationMessageV2 || inner.pollCreationMessageV3 ? 'poll' : 'text'))
+  // The status somebody was mentioned in, looked up each time: it can come after the notice, and it is over after a day.
+  // An app that does not know "ms" shows it as a photo / video with the words under it; a newer one opens the status itself.
+  const mentioned = new Map()   // message id -> status id, so that the picture opens under the id of the message
+  const withStatus = (x) => {
+    if (!x.ms) return x
+    mentioned.set(x.id, x.ms)
+    if (mentioned.size > 500) mentioned.delete(mentioned.keys().next().value)
+    const st = statusLog.find((y) => y.id === x.ms && !y.del && Date.now() - y.at < STATUS_KEEP)
+    if (!st) return x
+    return { ...x, msj: st.jid, msk: st.kind, ...(st.text ? { mst: st.text.slice(0, 300) } : {}), ...(st.me ? { msm: true } : {}),
+      ...(['image', 'video'].includes(st.kind) ? { kind: st.kind, caption: x.text } : { text: x.text + (st.text ? '\n\n' + st.text.slice(0, 700) : '') }) }
+  }
   /** history = true for old messages from the phone (no unread count). */
   let emptyLogs = 0
   // Raises the delivery state of one of our own messages (never lowers it). 2 sent, 3 delivered, 4 read (5 played = read).
@@ -1306,11 +1336,12 @@ const spamTrack = new Map()
       if (inner.reactionMessage) return statusLike(m, inner.reactionMessage) ? undefined : recordReaction(m, inner.reactionMessage)
       if (inner.protocolMessage) return
       if (jid.endsWith('@lid')) findNumber(jid)
-      const fromMe = !!m.key.fromMe
+      const fromMe = !!m.key.fromMe, men = mentionOf(m.message)
       const kind = kindOf(inner)
       const vo = kind !== 'text' && isViewOnce(m.message, inner)
       let text = getText(m)
       if (!text && kind !== 'text') text = ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File', location: '📍 Location', contact: '👤 Contact', poll: '📊 Poll' })[kind] || ''
+      if (men) text = '🟢 ' + (fromMe ? 'You mentioned ' + (jid.endsWith('@g.us') ? 'this group' : 'them') : 'Mentioned ' + (jid.endsWith('@g.us') ? 'this group' : 'you')) + ' in a status'
       if (!text) text = otherText(inner)
       if (!text) {
         // diagnostics: a message that arrives but shows nothing (for example a view-once photo WhatsApp did not send to this linked device)
@@ -1342,7 +1373,7 @@ const spamTrack = new Map()
       }
       // also one that came late, or while the bot was off: WhatsApp keeps the file only for some days
       if (vo && (!history || late || Date.now() - at < 7 * 86400_000)) saveViewOnce(m, inner)
-      const msg = { id: m.key.id, text: String(text).slice(0, 5000), at, fromMe, kind, who, rj: raw, ...(m.waiting ? { ph: true } : {}), ...(vo ? { vo: true } : {}), ...(m.key.participant ? { part: m.key.participant } : {}) }
+      const msg = { id: m.key.id, text: String(text).slice(0, 5000), at, fromMe, kind, who, rj: raw, ...(men ? { ms: men.sid } : {}), ...(m.waiting ? { ph: true } : {}), ...(vo ? { vo: true } : {}), ...(m.key.participant ? { part: m.key.participant } : {}) }
       // delivery state of our own messages: 2 sent, 3 delivered, 4 read (later raised by messages.update / receipts)
       if (fromMe) {
         let st0 = Number(m.status) > 0 ? Number(m.status) : (history ? 0 : 2)
@@ -1775,6 +1806,7 @@ const spamTrack = new Map()
     archivedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.archived && !contactStore.get(j)?.locked).length,
     // download one kept photo / voice / video / sticker for the app
     media: async (mid) => {
+      mid = mentioned.get(String(mid)) || mid
       try {
         const f = voPath(mid)
         if (fs.existsSync(f)) return { buf: fs.readFileSync(f), mime: fs.readFileSync(f + '.mime', 'utf8') }
@@ -1785,7 +1817,7 @@ const spamTrack = new Map()
     },
     // the small picture of a video / document / place, or null
     thumb: async (mid) => {
-      mid = String(mid)
+      mid = mentioned.get(String(mid)) || String(mid)
       try { return { buf: fs.readFileSync(thPath(mid)), mime: 'image/jpeg' } } catch {}
       const x = mediaStore.get(mid)
       if (x && !x.message.videoMessage) return null
@@ -2082,7 +2114,7 @@ const spamTrack = new Map()
       for (const raw of Object.keys(v)) v[raw] = photoVer(v[raw])
       return { v, wait }
     },
-    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, ...(e.like ? { like: 1 } : {}), ...(e.likes?.length ? { likes: e.likes.map((x) => ({ jid: x.j, name: chatName(x.j), t: x.t })) } : {}), ...(e.bg ? { bg: e.bg } : {}), ...(e.fg ? { fg: e.fg } : {}), ...(e.font ? { font: e.font } : {}), pic: picOf(e.jid), ...(e.me ? { me: true } : {}), ...(e.del ? { del: e.del } : {}) })) },
+    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, ...(e.like ? { like: 1 } : e.like === 0 ? { unl: 1 } : {}), ...(e.likes?.length ? { likes: e.likes.map((x) => ({ jid: x.j, name: chatName(x.j), t: x.t })) } : {}), ...(e.bg ? { bg: e.bg } : {}), ...(e.fg ? { fg: e.fg } : {}), ...(e.font ? { font: e.font } : {}), pic: picOf(e.jid), ...(e.me ? { me: true } : {}), ...(e.del ? { del: e.del } : {}) })) },
     report: (period) => buildReport(period, { chatStore, callLog, statusLog: statusLog.filter((e) => !e.me), chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
     // blocked contacts of the owner's own WhatsApp
@@ -2191,7 +2223,7 @@ const spamTrack = new Map()
       const c = chatStore.get(jid)
       const lim = Math.max(20, Math.min(MSG_MAX, Math.floor(+limit) || 200))
       const r = { jid, name: chatName(jid), number: numberOf(jid), group: jid.endsWith('@g.us'), pic: contactStore.get(jid)?.pic || '',
-        msgs: c ? c.msgs.slice(-lim) : [], total: c ? c.msgs.length : 0, oldest: c?.msgs?.[0]?.at || 0,
+        msgs: c ? c.msgs.slice(-lim).map(withStatus) : [], total: c ? c.msgs.length : 0, oldest: c?.msgs?.[0]?.at || 0,
         watch: chatWatched(jid), act: (() => { const a = actNow.get(jid); return a && Date.now() - a.at < 25_000 ? { k: a.k, at: a.at } : null })(),
         ghosts: Array.isArray(c?.ghosts) ? c.ghosts : [],
         seen: liveSeen.get(jid)?.raw || '', storyAt: freshStatusFrom().get(jid) || 0, saved: savedContact(jid) }
@@ -2462,7 +2494,7 @@ const spamTrack = new Map()
       if (!st || st.del) throw new Error('gone')
       const p = st.p || st.jid
       await sock.sendMessage('status@broadcast', { react: { text: on ? '💚' : '', key: { remoteJid: 'status@broadcast', id: st.id, participant: p, fromMe: false } } }, { statusJidList: [...new Set([p, st.jid, myIds()[0]].filter(Boolean))] })
-      if (on) st.like = 1; else delete st.like
+      st.like = on ? 1 : 0
       saveLogs()
       return true
     },
@@ -3080,6 +3112,10 @@ async function startBot() {
   sock.ev.on('groups.upsert', (gs) => (gs || []).forEach((g) => addContact({ id: g.id, subject: g.subject })))
   sock.ev.on('groups.update', (gs) => (gs || []).forEach((g) => g.subject && addContact({ id: g.id, subject: g.subject })))
   // old chats + saved names that the phone sends after linking (and sometimes after a reconnect)
+  // a heart that WhatsApp sends locked comes open only here (the open ones too: the second time changes nothing)
+  sock.ev.on('messages.reaction', (l) => {
+    for (const x of l || []) { try { if (x?.key?.id && x.reaction?.key && (x.key.remoteJid === 'status@broadcast' || statusLog.some((y) => y.id === x.key.id))) statusLike({ key: x.reaction.key }, { key: { ...x.key, remoteJid: 'status@broadcast' }, text: x.reaction.text }) } catch {} }
+  })
   sock.ev.on('messaging-history.set', ({ chats = [], contacts = [], messages = [] }) => {
     contacts.forEach(addContact)
     for (const ch of chats) {
@@ -3454,6 +3490,7 @@ async function handle(sock, m) {
       // like a person: 5 to 7 seconds after looking, one after the other, and never holding back other messages
       likeLater(async () => {
         if (!settings.statusreact || botOff()) return   // switched off meanwhile
+        if (statusLog.find((x) => x.id === m.key.id)?.like !== undefined) return   // the owner did it already, or took it back
         await sock.sendMessage(from, { react: { text: '💚', key: { remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false } } }, { statusJidList: list })
           .then(() => { const e = statusLog.find((x) => x.id === m.key.id); if (e && !e.like) { e.like = 1; saveLogs() } })
           .catch((e) => console.log(`[${id}] status react failed: ${e?.name || 'Error'}`))
