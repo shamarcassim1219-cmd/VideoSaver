@@ -11,7 +11,7 @@ import { hereNow } from './here.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { givePart, partsOf, raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY, hasProDevice, packageOfDevice } from './plans.js'
+import { givePart, partsOf, raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, lowerOwner, claimNumber, leftOver, walletOf, WALLET_CURRENCY, hasProDevice, packageOfDevice } from './plans.js'
 import { zenForget } from './zenchat.js'
 import { musicForget } from './music.js'
 import { mailForget } from './mailer.js'
@@ -118,6 +118,42 @@ export function cutAccountPlan(acc, ms) {
   a.tierUntil = ms ? (a.tierUntil || 0) + ms : 0
   if (a.tierUntil <= Date.now()) { a.tier = null; a.tierUntil = 0 }
   save()
+}
+/** Time on top of everything this account has now, wherever it is written (the account, its plan record, a number that is still on a phone). */
+function giveTime(a, ms, tier) {
+  const e = effective(a), acc = accId(a.email)
+  const best = [proNow(a) ? a.tier : null, tier || e.tier || 'pro'].sort((x, y) => (TIER_RANK[y || ''] || 0) - (TIER_RANK[x || ''] || 0))[0]
+  a.tierUntil = Math.max(Date.now(), e.tier ? e.until : 0) + ms
+  a.tier = best
+  raiseOwner(acc, a.tierUntil, best, ms)
+}
+/** The account that holds number n: the one its bot was linked with, else the one its plan is on ('' = none). */
+const holderAcc = (n, acc) => [acc, numberOwner(n)].find((x) => isAcc(x) && accountEmail(x)) || ''
+/** Shamar gives (ms > 0) or takes (ms < 0) time of a number: it goes to the plan of the account that holds it, so the days that are shown
+ *  move by exactly that much. false = no account, or only a package: the number's own record is changed instead. */
+export function moveNumberTime(n, acc, ms, tier) {
+  const h = holderAcc(n, acc), a = h && db.byEmail[accountEmail(h)]
+  if (!a) return false
+  claimNumber(n, h)
+  const e = effective(a)
+  if (ms > 0) {
+    if (!tier && !e.tier && Object.keys(packageOfDevice(h)).length) return false
+    delete a.proRemoved
+    setProOwner(h, true); setPro(n, true)
+    giveTime(a, ms, tier)
+  } else {
+    if (!e.tier) return false
+    const until = e.until + ms
+    if (until > Date.now()) { a.tier ||= e.tier; a.tierUntil = until } else { a.tier = null; a.tierUntil = 0 }
+    lowerOwner(h, until)
+  }
+  save()
+  return true
+}
+/** The plan of a number as its owner sees it: the account's end when that is later. */
+export function shownPlan(n, acc) {
+  const p = planOf(n), h = holderAcc(n, acc), e = h ? effective(db.byEmail[accountEmail(h)]) : null
+  return e?.tier && e.until > Math.max(Date.now(), p.until || 0) ? { type: 'paid', active: true, tier: e.tier, until: e.until } : p
 }
 export function accountDevices(email) { return [...(db.byEmail[cleanEmail(email)]?.devs || [])] }
 /** Call with a request that carries the account token and the phone id, so the phone is known for notices. */
@@ -470,6 +506,8 @@ function effective(a) {
   }
   return { tier, until }
 }
+/** Only WhatsApp / only Telegram, and until when. */
+const partsNow = (a) => { const p = packageOfDevice(accId(a.email)), parts = partsOf(accId(a.email)); return { parts, partsUntil: Object.fromEntries(parts.map((k) => [k, p[k]])) } }
 const pubAccount = (a) => {
   const e = effective(a)
   return { email: a.email, provider: a.provider, tier: e.tier, tierUntil: e.until, resetsLeft: Math.max(0, MAX_RESETS - (a.resetsUsed || 0)), created: a.created }
@@ -890,7 +928,7 @@ export async function accountsAdmin(req, res, url, body) {
       .filter((a) => (!q || a.email.includes(q)) && (url.searchParams.get('now') !== '1' || hereNow(accId(a.email))))
       .sort((x, y) => y.created - x.created)
       .slice(0, 200)
-      .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), parts: partsOf(accId(a.email)), otpPending: otpLive(a.otp), locked: logins.closed(a), balance: walletOf(accId(a.email)).balance }))
+      .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), ...partsNow(a), otpPending: otpLive(a.otp), locked: logins.closed(a), balance: walletOf(accId(a.email)).balance }))
     return send(res, 200, { ok: true, currency: WALLET_CURRENCY, accounts: list }), true
   }
 
@@ -928,8 +966,9 @@ export async function accountsAdmin(req, res, url, body) {
     if (!a) return send(res, 404, { error: 'not_found' }), true
     const part = ['wa', 'tg'].includes(body.what) ? body.what : ''
     if (part) {   // only WhatsApp or only Telegram
-      givePart(accId(email), part, body.days)
-      return send(res, 200, { ok: true, account: { ...pubAccount(a), parts: partsOf(accId(email)) } }), true
+      const e = effective(a)
+      givePart(accId(email), part, body.days, e.tier ? e.until : 0)
+      return send(res, 200, { ok: true, account: { ...pubAccount(a), ...partsNow(a) } }), true
     }
     const tier = body.tier === 'premium' ? 'premium' : body.tier === 'pro' ? 'pro' : null
     if (!tier) {
@@ -944,11 +983,7 @@ export async function accountsAdmin(req, res, url, body) {
       setProOwner(accId(email), true)
       for (const n of a.numbers || []) if (!isAcc(numberOwner(n)) || numberOwner(n) === accId(email)) setPro(n, true)
       const days = Math.max(1, Math.min(3650, Math.floor(+body.days || 30)))
-      a.tier = tier
-      // on top of whatever the account has left, also when it was bought: "30 days" always adds 30
-      const has = planOfDevice(accId(email))
-      a.tierUntil = Math.max(Date.now(), a.tierUntil || 0, has.type === 'paid' && has.tier ? has.until : 0) + days * 24 * 3600_000
-      raiseOwner(accId(email), a.tierUntil, tier)
+      giveTime(a, days * 24 * 3600_000, tier)   // on top of whatever is left, also when it was bought: "30 days" always adds 30
     }
     const note = { tier, days: Math.max(1, Math.min(3650, Math.floor(+body.days || 30))), at: Date.now() }, to = accountPhones(accId(email))
     delete a.waiting
