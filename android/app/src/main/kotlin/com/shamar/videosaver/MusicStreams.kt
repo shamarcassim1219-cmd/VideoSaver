@@ -217,12 +217,47 @@ object MusicStreams {
         return JSONObject(text)
     }
 
-    private fun ask(id: String, low: Boolean): Found {
+    // ---- before anybody taps: the first song of a day waited for three questions one after the other, two or three seconds long ----
+    private var prefs: android.content.SharedPreferences? = null
+    private val warmer = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val asked = java.util.ArrayDeque<Long>()
+
+    /** The music page is open: YouTube's hello is said, the lines are open, and the addresses of the songs somebody looks at are known. */
+    fun warm(ctx: android.content.Context, ids: List<String>, low: Boolean) {
+        val app = ctx.applicationContext
+        warmer.execute {
+            try {
+                if (prefs == null) {
+                    prefs = app.getSharedPreferences("zane_music", 0)
+                    if (visitor.isEmpty()) { visitor = prefs?.getString("visitor", "") ?: ""; visitorAt = prefs?.getLong("visitorAt", 0L) ?: 0L }
+                }
+                hello()
+                for (id in ids.take(3)) {
+                    if (!Regex("[\\w-]{11}").matches(id) || id.startsWith("L_") || narrow) continue
+                    if ((kept[if (low) "$id-low" else id]?.until ?: 0L) > System.currentTimeMillis()) continue
+                    // never many questions: at most twenty in ten minutes
+                    val t = System.currentTimeMillis()
+                    while (asked.isNotEmpty() && t - asked.first() > 600_000L) asked.removeFirst()
+                    if (asked.size >= 20) break
+                    asked.addLast(t)
+                    find(id, low)
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private val helloLock = Any()
+    private fun hello() = synchronized(helloLock) {
         if (visitor.isEmpty() || System.currentTimeMillis() - visitorAt > 4 * 3600_000L) {
             visitor = ""
             visitor = post("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", emptyMap()).optJSONObject("responseContext")?.optString("visitorData") ?: ""
             visitorAt = System.currentTimeMillis()
+            prefs?.edit()?.putString("visitor", visitor)?.putLong("visitorAt", visitorAt)?.apply()
         }
+    }
+
+    private fun ask(id: String, low: Boolean): Found {
+        hello()
         val j = post("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false&t=${word(12)}&id=$id",
             mapOf("videoId" to id, "cpn" to word(16), "contentCheckOk" to true, "racyCheckOk" to true))
         val st = j.optJSONObject("playabilityStatus")

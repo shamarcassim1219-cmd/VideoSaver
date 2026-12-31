@@ -79,6 +79,7 @@ class _MusicSearchState extends State<MusicSearch> {
         final l = await MusicApi.songs(q);
         if (!mounted || n != _n) return;
         _songs = l;
+        Music.I.warm(l.take(2));
       } else {
         final l = await MusicApi.pages(q, _what);
         if (!mounted || n != _n) return;

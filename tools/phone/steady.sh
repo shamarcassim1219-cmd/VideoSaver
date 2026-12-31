@@ -1,0 +1,30 @@
+#!/bin/bash
+# On the emulator, with mobile data only: SteadyNet asks, Airplane mode goes on and off (asked, and by itself when the line is dead).
+D=/tmp/phone; P=com.shamar.videosaver
+adb logcat -c
+timeout 120 adb install -r build/app/outputs/flutter-apk/app-release.apk > $D/install.txt 2>&1
+adb shell pm grant $P android.permission.POST_NOTIFICATIONS || true
+adb shell svc wifi disable; sleep 3
+adb shell settings put secure enabled_accessibility_services $P/$P.SteadyTouch; adb shell settings put secure accessibility_enabled 1
+adb shell am start -W -n $P/.MainActivity > $D/am.txt 2>&1
+(while true; do echo "$(date +%T) $(adb shell settings get global airplane_mode_on) $(adb shell dumpsys activity activities | grep -m1 -oE 'ResumedActivity.*' | cut -c1-90)"; sleep .5; done) > $D/air.txt &
+W=$!
+tick() { for i in $(seq 1 120); do adb logcat -d | grep -qE "STEADYTEST $1 " && return; sleep 1; done; }
+tick 14; adb exec-out screencap -p > $D/1_on.png
+adb shell cmd statusbar expand-notifications; sleep 2; adb exec-out screencap -p > $D/2_notice.png; adb shell cmd statusbar collapse
+tick 47; for i in 1 2 3 4 5 6; do adb exec-out screencap -p > $D/3_refresh$i.png; sleep 1; done
+tick 80; adb exec-out screencap -p > $D/4_after.png
+adb shell dumpsys activity services $P | grep -E "ServiceRecord|isForeground|types=" > $D/service.txt
+tick 100
+# the line is dead although the bars are there: nothing answers any more
+adb root >/dev/null 2>&1; sleep 3; adb shell 'iptables -I OUTPUT -p udp --dport 53 -j DROP; iptables -I OUTPUT -p tcp --dport 443 -j DROP'; echo "dead $(date +%T)" >> $D/steps.log
+sleep 30; adb exec-out screencap -p > $D/5_auto.png
+adb shell 'iptables -D OUTPUT -p udp --dport 53 -j DROP; iptables -D OUTPUT -p tcp --dport 443 -j DROP'; echo "alive $(date +%T)" >> $D/steps.log
+sleep 30; adb exec-out screencap -p > $D/6_back.png
+adb shell cmd statusbar add-tile $P/$P.SteadyTile; sleep 1; adb shell cmd statusbar expand-settings; sleep 3; adb exec-out screencap -p > $D/7_tile.png
+adb shell cmd statusbar click-tile $P/$P.SteadyTile; sleep 3; adb shell cmd statusbar collapse
+adb shell input keyevent 26; sleep 4; adb shell input keyevent 26; sleep 2
+adb shell dumpsys accessibility | grep -i steady | head -5 > $D/touch.txt
+kill $W
+adb logcat -d | grep -E "STEADYTEST|SteadyNet|AndroidRuntime|FATAL" | tail -400 > $D/log.txt
+exit 0

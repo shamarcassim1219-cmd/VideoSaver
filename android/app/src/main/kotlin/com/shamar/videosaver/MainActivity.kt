@@ -81,6 +81,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         ZenNotify.appFront = true
+        SteadyBridge.home(this)
     }
 
     override fun onPause() {
@@ -337,6 +338,10 @@ class MainActivity : FlutterActivity() {
             } catch (e: Exception) {
                 result.success(false)
             }
+        }
+        // SteadyNet
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/steady").setMethodCallHandler { call, result ->
+            try { SteadyBridge.call(this, call, result) } catch (e: Exception) { result.error("steady", e.message, null) }
         }
         // Voice Call Recorder tool
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/callrec").setMethodCallHandler { call, result ->

@@ -1,3 +1,4 @@
+import '../core/steady.dart';
 import '../core/christmas.dart';
 
 import 'package:flutter/material.dart';
@@ -31,6 +32,7 @@ import 'promo_code_screen.dart';
 import 'chats_tab.dart';
 import 'home_screen.dart';
 import 'settings_screen.dart';
+import 'steady_page.dart';
 import 'support_screen.dart';
 import 'tg_account.dart';
 import 'tools_pages.dart';
@@ -78,6 +80,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     activeTab.value = _tabKey();
     Ads.I.sync();
     WaPush.I.sync();
+    Steady.tellPro();
+    BotApi.I.plan_.addListener(Steady.tellPro);
     // Update checks no longer run just from opening/resuming the app (that was popping the
     // sheet up too often). They now only show when this launch came from tapping the
     // "update ready" notification (see MainActivity.kt / PushService.kt) or from the
@@ -142,6 +146,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       }
     } else if (r == 'tg') {
       chatsApp.value = 'tg';
+    } else if (r == 'steady') {
+      if (Steady.here) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SteadyPage()));
     } else if (r == 'music') {
       if (Music.here && !Remote.I.isOff('music')) _music();
     } else if (r == 'support') {
@@ -246,6 +252,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     Remote.I.removeListener(_onRemote);
+    BotApi.I.plan_.removeListener(Steady.tellPro);
     tabRequest.removeListener(_onTab);
     chatsApp.removeListener(_onChats);
     musicAsk.removeListener(_music);

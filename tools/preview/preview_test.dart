@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
 import 'package:videosaver/core/look.dart';
+import 'package:videosaver/screens/steady_page.dart';
 import 'package:videosaver/screens/chat_cards.dart' show StickerBubble;
 import 'package:videosaver/core/nav.dart';
 import 'package:videosaver/screens/chats_tab.dart';
@@ -532,6 +533,18 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   for (final n in ['zane/music', 'zane/music/events', 'zane/media', 'ms/update', 'zane/running', 'plugins.flutter.io/google_sign_in']) {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
+  m.setMockMethodCallHandler(const MethodChannel('zane/steady'), (c) async {
+    if (c.method == 'set') {
+      for (final e in (c.arguments as Map).entries) {
+        _steadySet['${e.key}'] = e.value;
+      }
+      return true;
+    }
+    if (c.method == 'games') return <Map>[{'id': 'a.b', 'name': 'Free Fire'}, {'id': 'c.d', 'name': 'PUBG MOBILE'}];
+    if (c.method != 'view') { _steadyDid.add(c.method); return true; }
+    return {..._steady, 'pings': [for (var i = 0; i < 34; i++) i == 21 ? -1 : 38 + (i * 37) % 60], 'log': [for (var i = 0; i < 20; i++) {'at': 1767180000000 - i * 5000, 't': i == 4 ? 'stuck' : '${40 + i} ms'}],
+      'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]};
+  });
   m.setMockMethodCallHandler(const MethodChannel('zane/media'), (c) async => switch (c.method) {
         'thumb' => '${(c.arguments as Map)['uri']}'.endsWith('gone') ? null : File('tools/preview/pics/box_wa.png').readAsBytesSync(),
         'galleryAsk' => true,
@@ -549,6 +562,8 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
 
 Widget _app(Widget w) => MaterialApp(debugShowCheckedModeBanner: false, theme: _roboto(appTheme()), builder: (c, child) => Smaller(child: SnowLayer(child: child!)), home: Backdrop(child: w));
 
+Map<String, Object?> _steady = {'on': false, 'state': 'off', 'ping': -1, 'speed': 5, 'auto': false, 'screen': false, 'address': '', 'touch': false, 'tile': false, 'sdk': 34};
+final _steadySet = <String, Object?>{}, _steadyDid = <String>[];
 List<Song> songsNow() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
 Map _ran = const {};
 
@@ -1847,6 +1862,22 @@ void main() {
     expect(b.songs.where(hot.contains).length, 3);
     expect(b.songs.first, hot.first);
   }, () => _mock));
+  final steadyOff = Map.of(_steady);
+  shot('sn1_off', () { _steady = Map.of(steadyOff); return const SteadyPage(); }, then: (t) async {
+    await t.tap(find.text('10s'));
+    await _wait(t, 3);
+    expect(_steadySet['speed'], 10);
+    _steadyDid.clear();
+    await t.tap(find.byIcon(Icons.power_settings_new_rounded));
+    await _wait(t, 3);
+    expect(_steadyDid, ['start']);
+  });
+  shot('sn2_on', () { _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46}; return const SteadyPage(); }, then: (t) async => expect(find.text('46'), findsOneWidget));
+  shot('sn3_stuck', () { VC.apply(true); _steady = {...steadyOff, 'on': true, 'state': 'stuck'}; return const SteadyPage(); }, then: (t) async { expect(find.text('The net is stuck'), findsOneWidget); });
+  shot('sn4_allow', () { _steady = Map.of(steadyOff); return const SteadyTouchPage(); }, then: (t) async { _steadyDid.clear(); await t.tap(find.text('Accessibility')); expect(_steadyDid, ['touch']); });
+  shot('sn5_games', () => const SteadyGames(), then: (t) async => expect(find.text('Free Fire'), findsOneWidget));
+  shot('sn6_report', () => SteadyReport({'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]}), then: (t) async => expect(find.text('6'), findsNWidgets(2)));
+  shot('sn7_log', () { _steady = {...steadyOff, 'on': true}; return const SteadyLog(); });
   shot('m7_down', () { _musicDown = true; Music.I.test([]); return const SongList('Hindi', _none); }, then: (t) async { expect(find.text('Try again'), findsOneWidget); _musicDown = false; });
   shot('9_voice', () => const VoicePage());
   shot('8_line', () { _help = 'line'; return const ThreadScreen(threadId: 'x', helpMode: true); }, then: (t) async {
@@ -1866,6 +1897,8 @@ void main() {
   });
   // every page on a small phone, an iPhone 8 Plus and a phone with big letters, in both languages: nothing may run out of its place
   final pages = <String, Widget Function()>{
+    'steady': () => const SteadyPage(),
+    'steadyAllow': () => const SteadyTouchPage(),
     'auth': () => AuthScreen(onDone: () {}),
     'wait': () => LoginWaitScreen(wait: w1, onDone: () {}),
     'email': () => LoginWaitScreen(wait: w2, onDone: () {}),
