@@ -7,15 +7,17 @@ adb logcat -c
 command timeout 180 adb install -r build/app/outputs/flutter-apk/app-release.apk > $D/install.txt 2>&1
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS || true
 adb shell svc wifi disable; adb shell svc data enable; sleep 6
+# first the app alone: does the pretend phone itself live with it?
+alive() { echo "$1 $(date +%T) devices: $(command timeout 20 adb devices | sed -n 2p) air: $(adb shell settings get global airplane_mode_on 2>&1) qemu: $(pgrep -fc qemu-system)" >> $D/alive.txt; }
+alive before
+adb shell am start -W -n $P/.MainActivity > $D/am.txt 2>&1; sleep 6; alive app
+adb exec-out screencap -p > $D/0_app.png; alive picture
 adb shell cmd role add-role-holder android.app.role.ASSISTANT $P > $D/role.txt 2>&1 || { adb shell settings put secure assistant $P/$P.SteadyAssist; adb shell settings put secure voice_interaction_service $P/$P.SteadyAssist; adb shell settings put secure voice_recognition_service $P/$P.SteadySpeech; }
 adb shell settings get secure voice_interaction_service >> $D/role.txt
-sleep 4
-{ adb shell getprop init.svc.bootanim; adb shell pidof system_server; adb shell settings get global airplane_mode_on; adb shell dumpsys voiceinteraction | head -40; } > $D/alive.txt 2>&1
-adb logcat -d -b all | grep -vE "chatty|GMS|gms" | tail -1500 > $D/sys.txt
-adb shell am start -W -n $P/.MainActivity > $D/am.txt 2>&1
-sleep 5; { adb shell getprop init.svc.bootanim; adb shell pidof system_server; adb shell settings get global airplane_mode_on; } >> $D/alive.txt 2>&1
-adb logcat -d -b all | grep -vE "chatty|GMS|gms" | tail -2500 > $D/sys2.txt
-[ -n "$(adb shell settings get global airplane_mode_on)" ] || { echo "the phone does not answer" >> $D/role.txt; exit 0; }
+sleep 4; alive role
+adb shell am force-stop $P; adb logcat -c; adb shell am start -W -n $P/.MainActivity >> $D/am.txt 2>&1; sleep 4; alive again
+(sudo dmesg | tail -40; free -m; ls -la ~/.android/avd /tmp/android-* 2>/dev/null) > $D/host.txt 2>&1
+[ "$(pgrep -fc qemu-system)" != 0 ] || { echo "the emulator itself died" >> $D/role.txt; exit 0; }
 (while true; do echo "$(date +%T) $(adb shell settings get global airplane_mode_on) $(adb shell dumpsys activity activities | grep -m1 -oE 'ResumedActivity.*' | cut -c1-90)"; sleep .5; done) > $D/air.txt &
 W=$!
 tick() { for i in $(seq 1 75); do adb logcat -d | grep -qE "STEADYTEST $1 " && return; sleep 1; done; }
