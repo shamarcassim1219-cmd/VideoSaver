@@ -52,6 +52,7 @@ export function initMusic(dataDir, ctx, people) {
 
 function tidy() {
   roll()
+  coolDown()
   for (const [k, v] of ears) if (now() - v > NOW_MS) ears.delete(k)
   for (const [k, v] of nowOn) if (now() - v.at > NOW_MS) nowOn.delete(k)
   for (const j of jams.values()) if (now() - j.seen > JAM.idle || !j.members.size) endJam(j, 'idle')
@@ -101,6 +102,38 @@ function catsOf(s, t, jam) {
   return out
 }
 
+// ---------------- what is trending in Zonara ----------------
+// Every minute somebody listens warms a song up, and it cools down by half in eight hours: so the list moves by itself, all day.
+// One person alone never puts a song there (it would tell what that person hears), and a song on repeat counts only a little more.
+const HEAT = { half: 8 * HOUR, one: 15 * MIN, songs: 1500, people: 2, out: 40 }
+let hot = null
+const cool = (v, t) => v[0] * 0.5 ** ((t - v[1]) / HEAT.half)
+function warm(acc, s, ms, t) {
+  const h = (db.heat ||= {})[s.id] ||= { song: s, by: {} }
+  h.song = s
+  h.by[acc] = [Math.min(HEAT.one, (h.by[acc] ? cool(h.by[acc], t) : 0) + ms), t]
+}
+function coolDown() {
+  const t = now(), l = Object.entries(db.heat || {})
+  for (const [id, h] of l) {
+    for (const [a, v] of Object.entries(h.by)) if (cool(v, t) < 5000) delete h.by[a]
+    if (!Object.keys(h.by).length) delete db.heat[id]
+  }
+  const rest = Object.entries(db.heat || {})
+  if (rest.length > HEAT.songs) for (const [id] of rest.map(([id, h]) => [id, Math.max(...Object.values(h.by).map((v) => v[1]))]).sort((a, b) => a[1] - b[1]).slice(0, rest.length - HEAT.songs)) delete db.heat[id]
+}
+/** The songs most people listen to right now, the hottest first. Only songs, never who. */
+function trend() {
+  const t = now()
+  if (hot && t - hot.at < MIN) return hot.songs
+  const l = Object.values(db.heat || {}).map((h) => {
+    const v = Object.entries(h.by).filter(([a]) => !db.users[a]?.off).map(([, x]) => cool(x, t)).filter((x) => x >= 5000)
+    return { song: h.song, n: v.length, heat: v.reduce((a, x) => a + Math.sqrt(x / MIN), 0) }
+  }).filter((x) => x.n >= HEAT.people).sort((a, b) => b.heat - a.heat)
+  hot = { at: t, songs: l.slice(0, HEAT.out).map((x) => x.song) }
+  return hot.songs
+}
+
 /** What the phone played since it told us last. The time is checked against this server's own clock: more than the time that
  *  really went by is never counted, whatever the phone says. */
 function heard(acc, me, items) {
@@ -119,6 +152,7 @@ function heard(acc, me, items) {
     left -= ms; took += ms
     u.day.ms += ms
     u.day.songs[s.id] = (u.day.songs[s.id] || 0) + ms
+    warm(acc, s, ms, t)
     for (const c of catsOf(s, t, inJam && x.jam === true)) u.w[c] = (u.w[c] || 0) + ms
   }
   u.at = t
@@ -324,6 +358,7 @@ export async function musicApp(req, res, url, body, { acc, sendFile }) {
     return send(res, 200, { ok: true, took })
   }
   if (p === 'board') return send(res, 200, board(acc, me, CATS.includes(body.cat) ? body.cat : 'all'))
+  if (p === 'trend') return send(res, 200, { ok: true, songs: trend() })
   if (p === 'see') {
     if (post) { for (const k of ['board', 'now']) if (typeof body[k] === 'boolean') (u.see ||= {})[k] = body[k]; if (u.see?.now === false && me) nowOn.delete(me.id); save() }
     return send(res, 200, { ok: true, see: { board: u.see?.board !== false, now: u.see?.now !== false } })
@@ -347,6 +382,8 @@ export function musicForget(acc) {
   const me = P.of?.(acc)
   if (me) { communityForget(me.id); nowOn.delete(me.id); const j = jamOf(me.id); if (j) leave(j, me) }
   ears.delete(acc)
+  for (const h of Object.values(db.heat || {})) delete h.by[acc]
+  hot = null
   if (db.users[acc]) { delete db.users[acc]; saveNow() }
 }
 

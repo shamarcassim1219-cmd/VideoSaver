@@ -88,6 +88,7 @@ mixin _Endlessly<T extends StatefulWidget> on State<T> {
   Song here(int i, {int ahead = 6}) {
     final s = shelf.songs[i];
     Shown.I.saw(s);
+    if (shelf.quick) Shown.I.sawTrend(s);
     if (i >= shelf.songs.length - ahead && !shelf.busy && !shelf.dry) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) shelf.more().catchError((_) {});
@@ -134,6 +135,7 @@ class _BigCardsState extends State<_BigCards> with _Endlessly {
         height: side * 1.04,
         child: PageView.builder(
           controller: _pc,
+          onPageChanged: (_) => _Fresh.touched = DateTime.now(),
           clipBehavior: Clip.none,
           itemCount: l.length + (tail ? 1 : 0),
           itemBuilder: (context, i) => AnimatedBuilder(
@@ -146,7 +148,7 @@ class _BigCardsState extends State<_BigCards> with _Endlessly {
                 child: Opacity(opacity: 1 - .28 * d.abs(), child: child),
               );
             },
-            child: i >= l.length ? const _TailWait(80) : Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: _BigCard(here(i, ahead: 4), i, () => Music.I.now == l[i] ? Music.I.toggle() : Music.I.play(l, i))),
+            child: i >= l.length ? const _TailWait(80) : Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: _BigCard(here(i, ahead: 4), i, () => Music.I.now == l[i] ? Music.I.toggle() : Music.I.play([l[i]]))),
           ),
         ),
       ),
@@ -229,7 +231,7 @@ class _CoverRowState extends State<_CoverRow> with _Endlessly {
             itemBuilder: (_, i) => i >= l.length
                 ? const _TailWait(70)
                 : GestureDetector(
-                    onTap: () => Music.I.play(l, i),
+                    onTap: () => Music.I.play([l[i]]),
                     onLongPress: () => songMenu(context, l[i]),
                     child: SizedBox(
                       width: z,
@@ -288,7 +290,7 @@ class _TripleRowState extends State<_TripleRow> with _Endlessly {
                       radius: 28,
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                       child: Column(children: [
-                        for (var k = 0; k < 3; k++) Expanded(child: Center(child: SongRow(here(p * 3 + k, ahead: 7), onTap: () => Music.I.play(l, p * 3 + k)))),
+                        for (var k = 0; k < 3; k++) Expanded(child: Center(child: SongRow(here(p * 3 + k, ahead: 7), onTap: () => Music.I.play([l[p * 3 + k]])))),
                       ]),
                     ),
                   ),
