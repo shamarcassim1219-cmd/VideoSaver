@@ -1,0 +1,3 @@
+Error: see logcat for details.
+java.util.concurrent.TimeoutException
+com.shamar.videosaver/com.shamar.videosaver.SteadyAssist
