@@ -346,7 +346,7 @@ class _SteadyTouchPageState extends State<SteadyTouchPage> {
         body: ListView(padding: const EdgeInsets.fromLTRB(20, 6, 20, 28), children: [
           Text(tx('Zonara switches Airplane mode on and off for you. It opens only that page and reads no other app.'), style: TextStyle(fontSize: 16, height: 1.4, color: VC.sub)),
           _step(1, tx('Open Accessibility and turn on Zonara SteadyNet'), tx('Accessibility'), Steady.touch),
-          if (_sdk >= 33) _step(2, tx('It is grey? Open App info, tap ⋮ and Allow restricted settings'), tx('App info'), Steady.info),
+          if (_sdk >= 33) _step(2, tx('It is grey? Open App info, tap the 3 dots and Allow restricted settings'), tx('App info'), Steady.info),
         ]),
       );
 }

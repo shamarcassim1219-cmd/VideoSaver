@@ -1370,7 +1370,7 @@ const Map<String, List<String>> kUi = {
   'Allow Airplane mode': ['Airplane mode එකට ඉඩ දෙන්න', 'Airplane mode-ஐ அனுமதி'],
   'Zonara switches Airplane mode on and off for you. It opens only that page and reads no other app.': ['Zonara Airplane mode එක ඔයා වෙනුවෙන් on/off කරනවා. ඒ page එක විතරයි open කරන්නේ, වෙන app කියවන්නේ නෑ.', 'Zonara உங்களுக்காக Airplane mode-ஐ on/off செய்யும். அந்தப் பக்கத்தை மட்டுமே திறக்கும், வேறு app-ஐ படிக்காது.'],
   'Open Accessibility and turn on Zonara SteadyNet': ['Accessibility open කරලා Zonara SteadyNet on කරන්න', 'Accessibility-ஐ திறந்து Zonara SteadyNet-ஐ on செய்யவும்'],
-  'It is grey? Open App info, tap ⋮ and Allow restricted settings': ['අළු පාටද? App info open කරලා, ⋮ ඔබලා, Allow restricted settings දෙන්න', 'சாம்பல் நிறமா? App info-ஐ திறந்து, ⋮ தட்டி, Allow restricted settings கொடுக்கவும்'],
+  'It is grey? Open App info, tap the 3 dots and Allow restricted settings': ['අළු පාටද? App info open කරලා, තිත් 3 ඔබලා, Allow restricted settings දෙන්න', 'சாம்பல் நிறமா? App info-ஐ திறந்து, 3 புள்ளிகளை தட்டி, Allow restricted settings கொடுக்கவும்'],
   'App info': ['App info', 'App info'],
   'Accessibility': ['Accessibility', 'Accessibility'],
   'Ready': ['හරි', 'தயார்'],
