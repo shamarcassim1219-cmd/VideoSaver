@@ -15,7 +15,7 @@ adb shell cmd statusbar expand-notifications; sleep 2; adb exec-out screencap -p
 tick 47; for i in 1 2 3 4 5 6; do adb exec-out screencap -p > $D/3_refresh$i.png; sleep 1; done
 tick 80; adb exec-out screencap -p > $D/4_after.png
 adb shell dumpsys activity services $P | grep -E "ServiceRecord|isForeground|types=" > $D/service.txt
-tick 100
+tick 125
 # the line is dead although the bars are there: nothing answers any more
 adb root >/dev/null 2>&1; sleep 3; adb shell 'iptables -I OUTPUT -p udp --dport 53 -j DROP; iptables -I OUTPUT -p tcp --dport 443 -j DROP'; echo "dead $(date +%T)" >> $D/steps.log
 sleep 45; adb exec-out screencap -p > $D/5_auto.png

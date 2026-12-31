@@ -361,7 +361,7 @@ class SteadyService : Service() {
                     var ms = -1
                     while (ms < 0 && SystemClock.elapsedRealtime() - began < 45_000) { Thread.sleep(1000); if (net != null && (mobile || wifi)) ms = ask() }
                     waitFix = if (ms >= 0) 180_000L else minOf(waitFix * 2, 1_800_000L)
-                    nextFix = SystemClock.elapsedRealtime() + waitFix
+                    nextFix = SystemClock.elapsedRealtime() + (if (ms >= 0) 60_000L else waitFix)
                     if (ms >= 0) { Steady.count(this, "fixed"); Steady.add(ms); Steady.note("refreshed") ; bad = 0; stuckAt = 0L } else Steady.note("refresh failed")
                     say(if (ms >= 0) "live" else "stuck")
                     again(500)
