@@ -147,15 +147,15 @@ class _StickerBubbleState extends State<StickerBubble> {
 
 /// A video with its first picture, a play button and its length.
 class VideoBubble extends StatelessWidget {
-  const VideoBubble({super.key, required this.m, required this.onPlay});
+  const VideoBubble({super.key, required this.m, required this.onPlay, this.width = 220, this.radius = 9});
+  final double width, radius;
   final Map m;
   final VoidCallback onPlay;
 
   @override
   Widget build(BuildContext context) {
     final w = _n(m['w']), h = _n(m['h']), secs = _n(m['secs']), round = m['ptv'] == true;
-    const width = 220.0;
-    final height = round ? width : (w > 0 && h > 0 ? (width * h / w).clamp(124.0, 290.0) : 150.0);
+    final height = round ? width : (w > 0 && h > 0 ? (width * h / w).clamp(width * .56, width * 1.5) : width * .68);
     final box = SizedBox(
       width: width,
       height: height,
@@ -189,7 +189,7 @@ class VideoBubble extends StatelessWidget {
           ),
       ]),
     );
-    return GestureDetector(onTap: onPlay, child: round ? ClipOval(child: box) : ClipRRect(borderRadius: BorderRadius.circular(9), child: box));
+    return GestureDetector(onTap: onPlay, child: round ? ClipOval(child: box) : ClipRRect(borderRadius: BorderRadius.circular(radius), child: box));
   }
 }
 

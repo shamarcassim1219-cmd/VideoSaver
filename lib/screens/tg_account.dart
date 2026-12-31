@@ -380,7 +380,10 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
                 onLongPress: () => _hold(c),
                 onTap: () async {
                   await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TguChatPage(id: c['id'].toString(), title: title, type: type)));
-                  if (mounted) _load();
+                  if (!mounted) return;
+                  setState(() => c['unread'] = 0); // it was read: the count does not wait for the server
+                  TgAccountPage._tell(_chats);
+                  _load();
                 },
               );
             },

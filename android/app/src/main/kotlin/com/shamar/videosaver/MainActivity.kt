@@ -278,6 +278,12 @@ class MainActivity : FlutterActivity() {
                     "deviceName" -> result.success(deviceName())
                     "osVersion" -> result.success("${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                     "versionCode" -> result.success(versionCode())
+                    "glyphs" -> {
+                        // the emoji of the list that this phone's font can draw
+                        val all = call.argument<List<String>>("all") ?: emptyList()
+                        val p = android.graphics.Paint()
+                        result.success(if (Build.VERSION.SDK_INT < 23) all else all.filter { p.hasGlyph(it) || p.hasGlyph(it.replace("\uFE0F", "")) })
+                    }
                     "sigHash" -> result.success(sigHash())
                     "integrityFlags" -> result.success(integrityFlags())
                     "isOnline" -> result.success(isOnline())

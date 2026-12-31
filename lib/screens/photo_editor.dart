@@ -20,15 +20,16 @@ class EditedPhoto {
 /// The page between picking a photo and sending it: draw on it, write on it, crop, turn and mirror it, add a caption, send.
 /// Everything is kept in the picture's own pixels, so what is sent is as sharp as the photo.
 class PhotoEditor extends StatefulWidget {
-  const PhotoEditor({super.key, required this.bytes, this.caption = '', this.once = false, this.allowOnce = true});
+  const PhotoEditor({super.key, required this.bytes, this.caption = '', this.once = false, this.allowOnce = true, this.sticker = false});
   final Uint8List bytes;
   final String caption;
   final bool once;
+  final bool sticker; // for a sticker: no caption, and it comes back as a 512 x 512 picture that is see-through where nothing is
   final bool allowOnce; // false hides the "view once" button (Zen Chat has no view-once)
 
   /// Null = closed without sending.
-  static Future<EditedPhoto?> open(BuildContext context, Uint8List bytes, {String caption = '', bool once = false, bool allowOnce = true}) => Navigator.of(context)
-      .push<EditedPhoto>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => PhotoEditor(bytes: bytes, caption: caption, once: once, allowOnce: allowOnce)));
+  static Future<EditedPhoto?> open(BuildContext context, Uint8List bytes, {String caption = '', bool once = false, bool allowOnce = true, bool sticker = false}) => Navigator.of(context)
+      .push<EditedPhoto>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => PhotoEditor(bytes: bytes, caption: caption, once: once, allowOnce: allowOnce, sticker: sticker)));
 
   /// The crop frame after its [side] was pulled by [by]. side: -1 / 0 / 1 for left / none / right and top / none / bottom;
   /// (0, 0) moves the whole frame. ratio = width / height, 0 = free.
@@ -201,6 +202,14 @@ class _Look {
     return _Look(i, [for (final x in items) x.moved((p) => Offset(s.width - p.dx, p.dy), mirror: true)]);
   }
 
+  /// In the middle of a see-through square.
+  Future<ui.Image> square(double side) => _draw(Size.square(side), (c) {
+        final k = side / size.longestSide;
+        c.translate((side - size.width * k) / 2, (side - size.height * k) / 2);
+        c.scale(k);
+        c.clipRect(Offset.zero & size);
+        paint(c);
+      });
   Future<ui.Image> flat() => _draw(size, (c) {
         c.drawRect(Offset.zero & size, Paint()..color = Colors.white);
         c.clipRect(Offset.zero & size);
@@ -366,7 +375,11 @@ class _PhotoEditorState extends State<PhotoEditor> {
     setState(() => _busy = true);
     var out = widget.bytes;
     try {
-      if (_undo.isNotEmpty) {
+      if (widget.sticker && _look != null) {
+        final i = await _look!.square(512);
+        out = (await i.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+        i.dispose();
+      } else if (_undo.isNotEmpty) {
         final i = await _look!.flat();
         final raw = await i.toByteData(format: ui.ImageByteFormat.rawRgba);
         final jpg = raw == null ? null : await Native.jpeg(raw.buffer.asUint8List(), i.width, i.height);
@@ -566,7 +579,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
   Widget _bottom() => Padding(
         padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
         child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Expanded(
+          if (widget.sticker) const Spacer() else Expanded(
             child: TextField(
               controller: _cap,
               minLines: 1,

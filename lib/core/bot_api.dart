@@ -619,10 +619,21 @@ class BotApi {
   /// Keeps a sticker of a chat in your stickers for good (with its sound).
   Future<void> saveSticker(String id) => api('/api/chat/save-sticker', body: {'id': id});
   Future<void> unsaveSticker(String id) => api('/api/chat/save-sticker', body: {'remove': id});
+  /// Keeps a picture that was made in the app as a sticker. -> its id
+  Future<String> newSticker(List<int> png) async => (await api('/api/chat/save-sticker', body: {'data': base64Encode(png)}))['id'].toString();
+  /// {name, by, id, fav, moving, same: [ids of the same pack]}
+  Future<Map<String, dynamic>> stickerInfo(String id) => api('/api/chat/sticker-info', body: {'id': id});
+  /// The own packs: op = new | name | drop | add | take. -> all packs as they are now
+  Future<List<Map>> stickerPack(String op, {String? pack, String? name, String? id}) async {
+    final r = await api('/api/chat/sticker-pack', body: {'op': op, if (pack != null) 'pack': pack, if (name != null) 'name': name, if (id != null) 'id': id});
+    return stickerPacks = [for (final p in (r['packs'] as List?) ?? const []) p as Map];
+  }
+  List<Map>? stickerPacks; // {id, name, s: [ids]}; null = the bot server has none yet
   Set<String> stickerSounds = {}; // which of [myStickers] have a sound
   Future<List<String>> myStickers() async {
     final r = await api('/api/chat/stickers');
     stickerSounds = {...((r['sounds'] as List?) ?? const []).map((e) => e.toString())};
+    stickerPacks = (r['packs'] as List?)?.map((e) => e as Map).toList();
     return <String>{...((r['stickers'] as List?) ?? const []).map((e) => e.toString())}.toList();
   }
   /// Removes one chat from the chat list (the bot keeps working; a new message starts the chat again).
