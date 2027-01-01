@@ -259,7 +259,8 @@ class _HomeLight extends StatelessWidget {
   const _HomeLight(this.lit, this.sc);
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.viewPaddingOf(context).top, h = (top + MediaQuery.sizeOf(context).width * 1.25).clamp(300.0, 620.0).floorToDouble();
+    // asked from above the safe area: inside it the page is told that there is no bar
+    final top = MediaQuery.viewPaddingOf(Scaffold.of(context).context).top, h = (top + MediaQuery.sizeOf(context).width * 1.25).clamp(300.0, 620.0).floorToDouble();
     return Positioned(
       left: 0,
       right: 0,

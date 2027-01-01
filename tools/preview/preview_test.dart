@@ -1894,6 +1894,14 @@ void main() {
     expect(find.text('Daily mix 1'), findsNothing); // the next one is in the middle now
     expect(find.text('Play'), findsOneWidget);
   });
+  shot('m1_notch', () { Music.I.test(songs(), position: 61000); return const MusicPageHome(); }, then: (t) async {
+    final r = t.view.devicePixelRatio;
+    t.view.padding = t.view.viewPadding = FakeViewPadding(top: 47 * r, bottom: 34 * r);
+    addTearDown(() { t.view.resetPadding(); t.view.resetViewPadding(); });
+    await _wait(t, 10);
+    final glow = find.descendant(of: find.byType(MusicPageHome), matching: find.byType(SongGlow)).first;
+    expect(t.getTopLeft(glow).dy, lessThanOrEqualTo(0.5)); // the colours go up behind the clock, without an edge
+  });
   shot('m3_next', () { Music.I..test(songs(), position: 84000)..setLook(PlayerLook.vinyl); return const PlayerPage(); }, then: (t) async {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m3_pile.png'));
     Music.I.test(songs(), i: 1);
