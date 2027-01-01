@@ -53,24 +53,123 @@ List<_Pick> _picks() {
   return out;
 }
 
-class _TopPicks extends StatelessWidget {
+/// The mixes: one in the middle, the next ones look in from both sides. [lit]: the song whose colours lie behind the page.
+class _MixDeck extends StatefulWidget {
   final List<_Pick> l;
-  const _TopPicks(this.l);
+  final ValueNotifier<Song?> lit;
+  const _MixDeck(this.l, this.lit);
+  @override
+  State<_MixDeck> createState() => _MixDeckState();
+}
+
+class _MixDeckState extends State<_MixDeck> {
+  final _pc = PageController(viewportFraction: .73);
+  int _i = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _light();
+  }
+
+  @override
+  void didUpdateWidget(_MixDeck old) {
+    super.didUpdateWidget(old);
+    if (_i >= widget.l.length) _i = math.max(0, widget.l.length - 1);
+    _light();
+  }
+
+  @override
+  void dispose() {
+    _pc.dispose();
+    super.dispose();
+  }
+
+  /// The cover of every mix, each one another picture when there is one.
+  List<Song?> get _faces {
+    final used = <String>{};
+    return [
+      for (final p in widget.l)
+        () {
+          final s = p.art.where((x) => !used.contains(x.thumb)).firstOrNull ?? p.art.firstOrNull;
+          if (s != null) used.add(s.thumb);
+          return s;
+        }(),
+    ];
+  }
+
+  void _light() {
+    final s = widget.l.isEmpty ? null : _faces[_i];
+    if (s == widget.lit.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.lit.value = s;
+    });
+  }
+
+  double get _at => _pc.hasClients && _pc.position.haveDimensions ? _pc.page ?? 0 : _i.toDouble();
+
   @override
   Widget build(BuildContext context) {
-    final w = math.min(MediaQuery.sizeOf(context).width * .655, 300.0);
+    final l = widget.l;
+    if (l.isEmpty) return const SizedBox.shrink();
+    final faces = _faces, p = l[_i], z = math.min(MediaQuery.sizeOf(context).width * .71, 320.0);
+    void open(_Pick x) => _open(context, SongList(x.name, x.load, mix: x));
     return _calm(
       context,
-      SizedBox(
-        height: w + 70,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          itemCount: l.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 13),
-          itemBuilder: (_, i) => SizedBox(width: w, child: _PickCard(l[i])),
+      Column(children: [
+        SizedBox(
+          height: z + 34,
+          child: PageView.builder(
+            controller: _pc,
+            clipBehavior: Clip.none,
+            itemCount: l.length,
+            onPageChanged: (i) {
+              HapticFeedback.selectionClick();
+              setState(() => _i = i);
+              _light();
+            },
+            itemBuilder: (_, i) => AnimatedBuilder(
+              animation: _pc,
+              builder: (_, c) {
+                final d = (_at - i).abs().clamp(0.0, 1.0);
+                return Opacity(opacity: 1 - .45 * d, child: Transform.scale(scale: 1 - .18 * d, child: c));
+              },
+              child: Center(
+                child: Semantics(
+                  button: true,
+                  label: l[i].name,
+                  child: GestureDetector(
+                    onTap: () => i == _i ? open(l[i]) : _pc.animateToPage(i, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(36), boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 30, offset: Offset(0, 14))]),
+                      child: Cover(faces[i] ?? Song(id: l[i].name, title: ''), size: z, radius: 36, px: 544),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => open(p),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            child: Padding(
+              key: ValueKey(p.name),
+              padding: const EdgeInsets.symmetric(horizontal: 30),
+              child: Column(children: [
+                Text(p.name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 29, height: 1.2, letterSpacing: -.9, fontWeight: FontWeight.w800, color: VC.text)),
+                const SizedBox(height: 2),
+                Text(p.sub, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, height: 1.3, color: VC.sub)),
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        _MixPlay(p, key: ValueKey('play ${p.name}')),
+        const SizedBox(height: 6),
+      ]),
     );
   }
 }
@@ -100,10 +199,10 @@ class _Fan extends StatelessWidget {
   }
 }
 
-/// Plays a mix right from its card: its songs are looked for first.
+/// Plays a mix without opening it: its songs are looked for first.
 class _MixPlay extends StatefulWidget {
   final _Pick p;
-  const _MixPlay(this.p);
+  const _MixPlay(this.p, {super.key});
   @override
   State<_MixPlay> createState() => _MixPlayState();
 }
@@ -111,13 +210,18 @@ class _MixPlay extends StatefulWidget {
 class _MixPlayState extends State<_MixPlay> {
   bool _busy = false;
 
-  Future<void> _go() async {
+  Future<void> _go(bool mixed) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
       final l = await widget.p.load();
-      if (!mounted) return;
-      l.isEmpty ? _say(context, tx('Nothing here yet')) : Music.I.play(l);
+      if (!mounted) return; // another mix was chosen meanwhile
+      if (l.isEmpty) {
+        _say(context, tx('Nothing here yet'));
+      } else {
+        if (mixed && !Music.I.shuffle) Music.I.setShuffle();
+        Music.I.play(l, mixed ? math.Random().nextInt(l.length) : 0);
+      }
     } catch (_) {
       if (mounted) _say(context, tx('No internet. Try again.'));
     }
@@ -125,55 +229,61 @@ class _MixPlayState extends State<_MixPlay> {
   }
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-        message: tx('Play'),
-        child: Material(
-          color: Look.pearl,
-          shape: const CircleBorder(),
+  Widget build(BuildContext context) => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Material(
+          color: VC.green,
+          shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: _go,
-            child: SizedBox(width: 50, height: 50, child: _busy ? const Padding(padding: EdgeInsets.all(15), child: CircularProgressIndicator(strokeWidth: 2.6, color: Look.ink)) : const Icon(Icons.play_arrow_rounded, color: Look.ink, size: 30)),
+            onTap: () => _go(false),
+            child: Container(
+              height: 52,
+              padding: const EdgeInsets.fromLTRB(24, 0, 32, 0),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(width: 28, height: 28, child: _busy ? Padding(padding: const EdgeInsets.all(4), child: CircularProgressIndicator(strokeWidth: 2.6, color: VC.on)) : Icon(Icons.play_arrow_rounded, color: VC.on, size: 28)),
+                const SizedBox(width: 7),
+                Text(tx('Play'), style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: VC.on)),
+              ]),
+            ),
           ),
         ),
-      );
+        const SizedBox(width: 11),
+        _Round(Icons.shuffle_rounded, tx('Shuffle'), () => _go(true), size: 22, box: 52),
+      ]);
 }
 
-class _PickCard extends StatelessWidget {
-  final _Pick p;
-  const _PickCard(this.p);
+/// The colours of the mix in the middle, behind the top of the first page. It goes up with the page.
+class _HomeLight extends StatelessWidget {
+  final ValueNotifier<Song?> lit;
+  final ScrollController sc;
+  const _HomeLight(this.lit, this.sc);
   @override
   Widget build(BuildContext context) {
-    final art = p.art;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(34),
-      child: LayoutBuilder(builder: (context, b) {
-        final w = b.maxWidth;
-        return Stack(children: [
-          Positioned.fill(child: SongGlow(art.firstOrNull ?? Song(id: p.name, title: ''))),
-          Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(34), border: Border.all(color: _white.withAlpha(30))))),
-          Positioned(left: 0, right: 0, top: 26, child: Center(child: _Fan(art, p.name, w * .98))),
-          Positioned.fill(child: Material(type: MaterialType.transparency, child: InkWell(onTap: () => _open(context, SongList(p.name, p.load, mix: p))))),
-          Positioned(
-            left: 20,
-            right: 16,
-            bottom: 18,
-            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Expanded(
-                child: IgnorePointer(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 25, height: 1.12, letterSpacing: -.6, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 5),
-                    Text(p.sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xC7FFFFFF), fontSize: 14, height: 1.28)),
-                  ]),
-                ),
-              ),
-              const SizedBox(width: 10),
-              _MixPlay(p),
-            ]),
+    final top = MediaQuery.viewPaddingOf(context).top, h = (top + MediaQuery.sizeOf(context).width * 1.25).clamp(300.0, 620.0).floorToDouble();
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: -top,
+      height: h,
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: sc,
+          builder: (_, c) {
+            final y = sc.hasClients ? math.max(0.0, sc.position.pixels) : 0.0;
+            return y > h ? const SizedBox.shrink() : Transform.translate(offset: Offset(0, -y), child: c);
+          },
+          child: ValueListenableBuilder<Song?>(
+            valueListenable: lit,
+            builder: (_, s, __) => s == null || !Music.I.sound.tint
+                ? const SizedBox.shrink()
+                : ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (r) => LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0, .5, .97], colors: VC.dark ? const [Color(0xF0FFFFFF), Color(0xA6FFFFFF), Color(0x00FFFFFF)] : const [Color(0x4DFFFFFF), Color(0x33FFFFFF), Color(0x00FFFFFF)]).createShader(r),
+                    child: SongGlow(s),
+                  ),
           ),
-        ]);
-      }),
+        ),
+      ),
     );
   }
 }
@@ -258,23 +368,18 @@ class _Hello extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = greetingKey();
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(74, 8, 16, 0), // the way back lies in front of it (see MusicPageHome)
-        child: SizedBox(
-          height: 46,
-          child: Row(children: [
-            Expanded(child: Text('Zonara ${tx('Music')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -.2, color: VC.sub))),
-            GlassRound(Icons.graphic_eq_rounded, tx('Sound'), () => _open(context, const SoundPage())),
-            const SizedBox(width: 8),
-            GlassRound(Icons.settings_rounded, tx('Settings'), () => _open(context, const MusicSettings())),
-          ]),
-        ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(76, 8, 16, 0), // the way back lies in front of it (see MusicPageHome)
+      child: SizedBox(
+        height: 46,
+        child: Row(children: [
+          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(tr(k == 'gNight' ? 'gEvening' : k), maxLines: 1, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -.7, color: VC.text)))),
+          const SizedBox(width: 8),
+          GlassRound(Icons.graphic_eq_rounded, tx('Sound'), () => _open(context, const SoundPage())),
+          const SizedBox(width: 8),
+          GlassRound(Icons.settings_rounded, tx('Settings'), () => _open(context, const MusicSettings())),
+        ]),
       ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-        child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(tr(k == 'gNight' ? 'gEvening' : k), maxLines: 1, style: TextStyle(fontSize: 38, height: 1.15, fontWeight: FontWeight.w800, letterSpacing: -1.2, color: VC.text))),
-      ),
-    ]);
+    );
   }
 }

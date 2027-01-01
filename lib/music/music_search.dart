@@ -151,6 +151,7 @@ class _MusicSearchState extends State<MusicSearch> {
                     child: TextField(
                       controller: _c,
                       focusNode: _f,
+                      autofocus: true, // the keyboard comes up together with the page
                       textInputAction: TextInputAction.search,
                       onChanged: _typed,
                       onSubmitted: (_) {
