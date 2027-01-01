@@ -241,7 +241,8 @@ class _Shell extends StatelessWidget {
   final bool mini; // the little player
   final Widget? over; // stays in its place while the page moves
   final ValueNotifier<bool>? low; // the tabs are away (down the page)
-  const _Shell(this.page, {this.nav, this.mini = true, this.over, this.low});
+  final bool top; // the page goes up behind the clock
+  const _Shell(this.page, {this.nav, this.mini = true, this.over, this.low, this.top = true});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Music.I,
@@ -261,7 +262,7 @@ class _Shell extends StatelessWidget {
               resizeToAvoidBottomInset: false,
               body: Stack(children: [
                 const _Behind(),
-                Positioned.fill(child: SafeArea(bottom: false, child: page(context))),
+                Positioned.fill(child: SafeArea(bottom: false, top: top, child: page(context))),
                 if (over != null) over!,
                 Positioned(
                   left: 14,

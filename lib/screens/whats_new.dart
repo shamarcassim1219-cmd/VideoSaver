@@ -7,11 +7,10 @@ import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/pill_nav.dart';
-import '../core/steady.dart';
 import '../core/theme.dart';
 
 /// Change this with every update that has something to show: the pages then come up once more, once on each phone.
-const kNewsId = '2026-12-zonara-153';
+const kNewsId = '2027-01-zonara-153-chats';
 const _kSeen = 'whatsNewSeen';
 
 /// The pages after an update, once on each phone (whoever is logged in). A new install has nothing "new": [updated] is
@@ -60,10 +59,9 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
 
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
-        if (Steady.here)
-          (_Round(_t, const Icon(Icons.network_check_rounded, color: Look.ink, size: 74), _shell, const [Icons.signal_cellular_alt_rounded, Icons.bolt_rounded, Icons.sports_esports_rounded, Icons.wifi_rounded, Icons.flight_rounded, Icons.speed_rounded]), _b, _a, tx('SteadyNet'), tx('Keeps the net awake, so it gets stuck less. It is on Home.')),
-        (_Round(_t, const Icon(Icons.bolt_rounded, color: Look.ink, size: 78), _shell, const [Icons.chat_bubble_rounded, Icons.lock_rounded, Icons.phone_android_rounded, Icons.done_all_rounded, Icons.chat_bubble_rounded, Icons.speed_rounded]), _a, _b, tx('Messages go by themselves'), tx('When the net is gone for a moment, they are sent again.')),
-        (_Round(_t, const Icon(Icons.music_note_rounded, color: Look.ink, size: 76), _shell, const [Icons.favorite_rounded, Icons.trending_up_rounded, Icons.headphones_rounded, Icons.play_arrow_rounded, Icons.album_rounded, Icons.bolt_rounded]), _b, _a, tx('Songs for your mood'), tx('The next song fits what you like, and Trending is new all the time.')),
+        (_Round(_t, const Icon(Icons.chat_bubble_rounded, color: Look.ink, size: 70), _shell, const [Icons.link_rounded, Icons.groups_rounded, Icons.call_rounded, Icons.person_add_alt_1_rounded, Icons.image_rounded, Icons.search_rounded]), _a, _b, tx('Chats can do more'), tx('Links show a picture. Tap a number to message, call or save it.')),
+        (_Round(_t, const Icon(Icons.groups_rounded, color: Look.ink, size: 76), _shell, const [Icons.link_rounded, Icons.chat_bubble_rounded, Icons.person_rounded, Icons.done_all_rounded, Icons.person_rounded, Icons.lock_open_rounded]), _a, _b, tx('Group links open here'), tx('See the group first, then join. All inside Zonara.')),
+        (_Round(_t, const Icon(Icons.album_rounded, color: Look.ink, size: 78), _shell, const [Icons.favorite_rounded, Icons.shuffle_rounded, Icons.headphones_rounded, Icons.play_arrow_rounded, Icons.music_note_rounded, Icons.auto_awesome_rounded]), _a, _b, tx('New look for your mixes'), tx('Daily mix has new cards and its own page. Play it with one tap.')),
         (_More(_t), _a, _b, tx('And more'), tx('The app is faster and many bugs are gone.')),
       ];
 
@@ -231,9 +229,9 @@ class _More extends StatelessWidget {
   Widget build(BuildContext context) => Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final (i, (icon, k)) in const [
-            (Icons.reply_rounded, 'Replies from a notification show at once'),
-            (Icons.play_arrow_rounded, 'Songs start sooner'),
-            (Icons.speed_rounded, 'Messages load faster'),
+            (Icons.search_rounded, 'Search finds every contact and number'),
+            (Icons.switch_account_rounded, 'Search works after you change the number'),
+            (Icons.vpn_lock_rounded, 'Songs play better with a VPN on'),
           ].indexed)
             _In(
               i,

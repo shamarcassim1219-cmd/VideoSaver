@@ -191,7 +191,7 @@ class MixPage extends StatelessWidget {
           _titleRow(tx('Made for you')),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: _pairs([for (final (i, (t, icon, art, load)) in _mixes().indexed) _ArtTile(t, icon, _tones[i].$1, _tones[i].$2, art, () => _open(context, SongList(t, load)), height: 104)]),
+            child: _pairs([for (final (i, (t, icon, art, load)) in _mixes().indexed) _ArtTile(t, icon, _tones[i].$1, _tones[i].$2, art, () => _open(context, SongList(t, load, mix: _Pick(t, art, load))), height: 104)]),
           ),
         ]);
       });

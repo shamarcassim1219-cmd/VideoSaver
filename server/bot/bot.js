@@ -7,6 +7,7 @@ import makeWASocket, {
   Browsers,
   jidNormalizedUser,
   downloadMediaMessage as waDownload,
+  prepareWAMessageMedia,
   BufferJSON
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
@@ -16,6 +17,7 @@ import crypto from 'node:crypto'
 import os from 'os'
 import { spawn } from 'node:child_process'
 import config from './config.js'
+import { firstLink, inviteCode, linkInfo } from './linkcard.js'
 import { readSecure, writeSecure } from './vault.js'
 import { wipeKeepingArchive, hasArchive, archiveJson, archiveRaw, restoreFiles, dropArchive } from './archive.js'
 // Encrypted drop-in for Baileys' own useMultiFileAuthState - keeps creds.json and every
@@ -1057,6 +1059,37 @@ const spamTrack = new Map()
       return true
     } catch { return false }
   }
+  // the sharp picture of a link lies on WhatsApp's server; the small one is shown until it is here. lp.p: 1 = small, 2 = sharp
+  let linksBusy = 0
+  const bigLink = (jid, m, lt) => {
+    if (!lt.thumbnailDirectPath || !lt.mediaKey?.length || linksBusy >= 6) return
+    linksBusy++
+    downloadMediaMessage({ key: m.key, message: { extendedTextMessage: { thumbnailDirectPath: lt.thumbnailDirectPath, mediaKey: lt.mediaKey } } }, 'buffer', {}, { logger, reuploadRequest: session.sock?.updateMediaMessage })
+      .then(async (b) => {
+        if (b.length > 290_000 && sharp) b = await sharp(b).resize({ width: 700, withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer()
+        const x = chatStore.get(jid)?.msgs?.find((y) => y.id === m.key.id)
+        if (x?.lp && thSave(m.key.id, b)) { x.lp.p = 2; saveChats() }
+      }).catch(() => {}).finally(() => { linksBusy-- })
+  }
+  // the card of a link the owner sends. A slow page never holds the message back for long.
+  const linkOf = async (sock, text) => {
+    const link = firstLink(text)
+    if (!link) return null
+    let t
+    const i = await Promise.race([linkInfo(link), new Promise((ok) => { t = setTimeout(() => ok(null), 4500); t.unref?.() })])
+    clearTimeout(t)
+    if (!i) return null
+    const out = { 'canonical-url': i.url, 'matched-text': link, title: i.title, description: i.description || undefined }
+    let big = null
+    if (i.pic && sharp) {
+      try {
+        big = await sharp(i.pic).resize({ width: 700, withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer()
+        out.jpegThumbnail = await sharp(big).resize({ width: 192 }).jpeg({ quality: 70 }).toBuffer()
+        if (sock.waUploadToServer) out.highQualityThumbnail = (await Promise.race([prepareWAMessageMedia({ image: big, jpegThumbnail: out.jpegThumbnail }, { upload: sock.waUploadToServer, mediaTypeOverride: 'thumbnail-link', logger }), new Promise((_, no) => setTimeout(() => no(new Error('late')), 5000).unref?.())])).imageMessage
+      } catch {}
+    }
+    return { out, big }
+  }
   let postersBusy = 0
   const posters = new Map()
   const makePoster = (mid) => new Promise((resolve) => {
@@ -1403,6 +1436,13 @@ const spamTrack = new Map()
           const qt = String(getText({ message: ci.quotedMessage }) || ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File', location: '📍 Location', contact: '👤 Contact', poll: '📊 Poll' })[qk] || '').slice(0, 1500)
           if (qt) msg.q = { id: ci.stanzaId, text: qt, ...(qk && qk !== 'text' ? { k: qk } : {}), mine: ci.participant ? myIds().includes(jidNormalizedUser(ci.participant)) : false }
         }
+      }
+      // a link with its picture and title, as the sender's WhatsApp made it
+      const lt = kind === 'text' && !vo ? inner.extendedTextMessage : null
+      if (lt?.title && (lt.matchedText || firstLink(text))) {
+        msg.lp = { u: String(lt.matchedText || firstLink(text)).slice(0, 2000), t: String(lt.title).slice(0, 200), ...(lt.description ? { d: String(lt.description).slice(0, 300) } : {}) }
+        if (thSave(m.key.id, lt.jpegThumbnail)) msg.lp.p = 1
+        if (!history || Date.now() - at < 3 * 86400_000) bigLink(jid, m, lt)
       }
       if (kind !== 'text') {
         keepMedia(jid, m, inner)
@@ -2185,13 +2225,22 @@ const spamTrack = new Map()
       const row = (j) => ({ jid: j, name: chatName(j), number: numberOf(j) || '', group: j.endsWith('@g.us') })
       const all = [...chatStore.values()].filter((c) => c?.jid && open(c.jid)).sort((a, b) => b.at - a.at)
       out.chats = all.filter((c) => hit(c.jid)).slice(0, 30).map((c) => ({ ...row(c.jid), last: c.last, at: c.at }))
-      const seen = new Set(all.map((c) => c.jid))
-      for (const [j, ct] of contactStore) {
-        if (out.contacts.length >= 60) break
-        if (!ct?.name || seen.has(j) || !j.endsWith('@s.whatsapp.net') || myIds().includes(j) || !open(j) || !hit(j)) continue
-        out.contacts.push(row(j))
+      // One person can be kept under the number and under WhatsApp's hidden id (@lid), with the name on either of them: shown once.
+      // Saved people first, then the ones who only have their own WhatsApp name.
+      const seen = new Set(all.flatMap((c) => [c.jid, lidToPn.get(c.jid) || '', contactStore.get(c.jid)?.lid || '']))
+      const saved = [], others = []
+      for (const k of contactStore.keys()) {
+        if (!/@(s\.whatsapp\.net|lid)$/.test(k)) continue
+        const j = k.endsWith('@lid') ? lidToPn.get(k) || k : k
+        if (seen.has(j) || seen.has(k) || myIds().includes(j) || myIds().includes(k) || !open(j) || !open(k)) continue
+        const a = contactStore.get(j), b = contactStore.get(a?.lid || k), name = a?.name || b?.name
+        if (!name && !a?.notify && !b?.notify && !digits) continue
+        if (!hit(j) && !String(name || '').toLowerCase().includes(s)) continue
+        seen.add(j)
+        ;(name ? saved : others).push({ ...row(j), ...(name ? { name } : {}) })
       }
-      out.contacts.sort((a, b) => a.name.localeCompare(b.name))
+      const abc = (x, y) => x.name.localeCompare(y.name)
+      out.contacts = [...saved.sort(abc).slice(0, 60), ...others.sort(abc).slice(0, 20)]
       if (s.length > 1) {
         find: for (const c of all) {
           let here = 0
@@ -2318,15 +2367,20 @@ const spamTrack = new Map()
       }
     },
     noteReply: (jid, mid, q) => { if (!q || !mid) return; const mm = chatStore.get(normJid(jid))?.msgs?.find((y) => y.id === mid); if (mm) { mm.q = q; saveChats() } },
-    sendText: async (jid, text, replyId) => {
+    sendText: async (jid, text, replyId, card = true) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       const body = String(text).slice(0, 4000)
       const { opts, q } = session.replyTo(jid, replyId)
-      const sent = await sock.sendMessage(jid, { text: body }, opts)
+      const lk = card ? await linkOf(sock, body).catch(() => null) : null
+      const sent = await sock.sendMessage(jid, { text: body, linkPreview: lk?.out || null }, opts)
       const mid = sent?.key?.id || ('app' + Date.now())
       // use the id WhatsApp gave the message: the copy WhatsApp echoes back is then recognised and not shown twice
-      recordMsg({ key: { remoteJid: jid, id: mid, fromMe: true }, message: { conversation: body }, messageTimestamp: Math.floor(Date.now() / 1000) })
+      if (lk) {
+        recordMsg({ key: { remoteJid: jid, id: mid, fromMe: true }, message: { extendedTextMessage: { text: body, matchedText: lk.out['matched-text'], title: lk.out.title, description: lk.out.description, jpegThumbnail: lk.out.jpegThumbnail } }, messageTimestamp: Math.floor(Date.now() / 1000) })
+        const x = chatStore.get(normJid(jid))?.msgs?.find((y) => y.id === mid)
+        if (lk.big && x && thSave(mid, lk.big)) { x.lp = { u: lk.out['matched-text'], t: lk.out.title, ...(lk.out.description ? { d: lk.out.description } : {}), p: 2 }; saveChats() }
+      } else recordMsg({ key: { remoteJid: jid, id: mid, fromMe: true }, message: { conversation: body }, messageTimestamp: Math.floor(Date.now() / 1000) })
       session.noteReply(jid, mid, q)
       return mid
     },
@@ -2342,6 +2396,64 @@ const spamTrack = new Map()
         settings.joinedLinks ||= []
         await autoJoinGroups(sock0, settings.joinedLinks, save, () => session.sock !== sock0)
       } catch {} finally { session._joining = false }
+    },
+    // Who is behind an invite link, before anything is joined: name, people, photo, and the chat when this number is in it already.
+    inviteInfo: async (link) => {
+      const sock = session.sock, code = inviteCode(link)
+      if (!code) throw new Error('bad_link')
+      if (!sock || session.status !== 'connected') throw new Error('not_connected')
+      const now = Date.now()
+      session._looks = (session._looks || []).filter((x) => now - x < 10 * 60_000)   // many of these look like a robot to WhatsApp
+      if (session._looks.length >= 20) throw new Error('slow_down')
+      session._looks.push(now)
+      let g
+      try { g = await sock.groupGetInviteInfo(code) } catch { throw new Error('gone') }
+      if (!g?.id) throw new Error('gone')
+      const all = Array.isArray(g.participants) ? g.participants : [], mine = myIds()
+      let inside = all.some((x) => mine.includes(normJid(String(x?.id || ''))) || mine.includes(normJid(String(x?.phoneNumber || ''))))
+      if (!inside && contactStore.has(g.id)) {   // the invite does not name everybody: ask for the group itself
+        try { const f = await sock.groupMetadata(g.id); inside = (f?.participants || []).some((x) => mine.includes(normJid(String(x?.id || ''))) || mine.includes(normJid(String(x?.phoneNumber || '')))) } catch {}
+      }
+      let pic = ''
+      try {
+        const q = await sock.query({ tag: 'iq', attrs: { target: g.id, to: 's.whatsapp.net', type: 'get', xmlns: 'w:profile:picture' }, content: [{ tag: 'picture', attrs: { type: 'preview', query: 'url', invite: code } }] }, 6000)
+        const url = (Array.isArray(q?.content) ? q.content : []).find((x) => x?.tag === 'picture')?.attrs?.url || ''
+        if (/^https:\/\/[a-z0-9.-]+\.whatsapp\.net\//i.test(url)) {
+          const r = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(6000) })
+          const b = r.ok ? Buffer.from(await r.arrayBuffer()) : null
+          if (b && b.length > 100 && b.length < 300_000) pic = b.toString('base64')
+        }
+      } catch {}
+      return { jid: inside ? g.id : '', name: String(g.subject || '').slice(0, 120) || 'Group', size: Number(g.size) || all.length || 0, about: String(g.desc || '').slice(0, 400), ask: !!g.joinApprovalMode, pic }
+    },
+    joinByLink: async (link) => {
+      const sock = session.sock, code = inviteCode(link)
+      if (!code) throw new Error('bad_link')
+      if (!sock || session.status !== 'connected') throw new Error('not_connected')
+      const now = Date.now()
+      session._joins = (session._joins || []).filter((x) => now - x < 3600_000)
+      if (session._joins.length >= 10) throw new Error('slow_down')
+      session._joins.push(now)
+      let g = null
+      try { g = await sock.groupGetInviteInfo(code) } catch { throw new Error('gone') }
+      if (!g?.id) throw new Error('gone')
+      const name = String(g.subject || '').slice(0, 120) || 'Group'
+      let jid
+      try { jid = await sock.groupAcceptInvite(code) } catch (e) {
+        if (!(String(e?.message || '').includes('conflict') || e?.data === 409)) throw new Error('join_failed')
+        jid = g.id   // in it already
+      }
+      if (!jid) return { wait: true, name }   // an admin has to say yes first
+      addContact({ id: g.id, subject: name })
+      const ct = contactStore.get(g.id); if (ct?.removed) { delete ct.removed; saveChats() }
+      return { jid: g.id, name }
+    },
+    linkCard: async (link) => {
+      const i = await linkInfo(firstLink(link))
+      if (!i) return { none: true }
+      let pic = ''
+      if (i.pic && sharp) { try { pic = (await sharp(i.pic).resize({ width: 240 }).jpeg({ quality: 72 }).toBuffer()).toString('base64') } catch {} }
+      return { t: i.title, d: i.description, pic }
     },
     joinGroup: async (link) => {
       const sock = session.sock
@@ -3276,7 +3388,7 @@ async function startBot() {
             } catch {}
           }, 60_000)
         }
-        const named = [...contactStore.values()].filter((c) => c.name).length
+        const named = [...contactStore].filter(([j, c]) => c.name && !j.endsWith('@g.us')).length   // people only: a number with many groups and no names must still ask
         // saved names (contacts) and chat-lock state come from WhatsApp's app-state; read it again once
         if ((named < 5 || !settings.lockSynced) && typeof sock.resyncAppState === 'function') {
           try {
@@ -4595,6 +4707,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
   if (!hooks.test) startBot()
   else {
     session.testRun = (sock, m) => { session.sock = sock; session.status = 'connected'; return handle(sock, m) }
+    session.testContact = addContact
     session.testIn = (m) => recordMsg(m, m.pushName)
     session.testGate = gate
     session.testSock = (x) => { session.sock = x; session.status = 'connected' }
