@@ -1460,7 +1460,7 @@ const Map<String, List<String>> kUi = {
   'Updates by themselves': ['Update එක ඉබේම වෙනවා', 'தானாகவே Update ஆகும்'],
   'Tap Update once. The new version installs by itself.': ['එක පාරක් Update ඔබන්න. අලුත් එක ඉබේම install වෙනවා.', 'ஒருமுறை Update அழுத்துங்கள். புதிய பதிப்பு தானாகவே install ஆகும்.'],
   'Who saw your status': ['ඔයාගේ status එක බලපු අය', 'உங்கள் status-ஐ பார்த்தவர்கள்'],
-  'See everybody who viewed it, not only who liked it.': ['like කරපු අය විතරක් නෙවෙයි, බලපු හැමෝම පේනවා.', 'like செய்தவர்கள் மட்டுமல்ல, பார்த்த அனைவரும் தெரிவார்கள்.'],
+  'See everybody who viewed it, not only the likes.': ['like කරපු අය විතරක් නෙවෙයි, බලපු හැමෝම පේනවා.', 'like செய்தவர்கள் மட்டுமல்ல, பார்த்த அனைவரும் தெரிவார்கள்.'],
   'New music pages': ['අලුත් music පිටු', 'புதிய music பக்கங்கள்'],
   'A new player, a new Home and your mixes in one tap.': ['අලුත් player එකක්, අලුත් Home එකක්, එක tap එකෙන් mixes.', 'புதிய player, புதிய Home, ஒரே tap-இல் mixes.'],
   'Profile': ['Profile', 'Profile'],
@@ -1474,4 +1474,6 @@ const Map<String, List<String>> kUi = {
   'Could not open this photo.': ['මේ photo එක open කරන්න බැරි වුණා.', 'இந்த photo-ஐ திறக்க முடியவில்லை.'],
   'Move and zoom': ['එහා මෙහා කරලා zoom කරන්න', 'நகர்த்தி zoom செய்யவும்'],
   'Use this photo': ['මේ photo එක දාන්න', 'இந்த photo-ஐ பயன்படுத்து'],
+  'Your own profile': ['ඔයාගේම profile එක', 'உங்கள் profile'],
+  'Change your photo and username with the pencil in Settings.': ['Settings එකේ පැන්සල ඔබලා photo එකයි username එකයි මාරු කරන්න.', 'Settings-இல் உள்ள பென்சிலை அழுத்தி photo மற்றும் username-ஐ மாற்றுங்கள்.'],
 };

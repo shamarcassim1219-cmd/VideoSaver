@@ -280,7 +280,7 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
       Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(children: [
-            const MyFace(size: 62),
+            MyFace(size: 62),
             const SizedBox(width: 15),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

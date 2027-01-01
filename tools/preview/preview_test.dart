@@ -1216,7 +1216,7 @@ void main() {
     BotApi.platformCache = {'tg': {'on': false}};
     return const WhatsNewPage();
   }, then: (t) async {
-    for (var i = 1; i < 4; i++) {
+    for (var i = 1; i < 6; i++) {
       expect(find.text('All of Telegram'), findsNothing);
       expect(find.text('Pro and Premium'), findsNothing);
       await t.tap(find.text('Next'));
@@ -1228,7 +1228,7 @@ void main() {
     BotApi.platformCache = {'tg': {'on': true}};
     return const WhatsNewPage();
   }, then: (t) async {
-    for (var i = 1; i < 4; i++) {
+    for (var i = 1; i < 6; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));

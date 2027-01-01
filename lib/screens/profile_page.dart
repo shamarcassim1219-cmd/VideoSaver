@@ -20,7 +20,8 @@ import '../music/social.dart';
 /// The photo of my profile, or the first letter on the pearl tile.
 class MyFace extends StatelessWidget {
   final double size;
-  const MyFace({super.key, this.size = 62});
+  // ignore: prefer_const_constructors_in_immutables
+  MyFace({super.key, this.size = 62}); // never const: it has to be drawn again when the photo or the name changes
   @override
   Widget build(BuildContext context) {
     final me = Social.I.me, name = '${me?['name'] ?? ''}', mail = AccountApi.I.email;
@@ -174,7 +175,7 @@ class _ProfileHeadState extends State<ProfileHead> {
         padding: EdgeInsets.zero,
         radius: 28,
         child: Column(children: [
-          row('pf-photo', _photo, const MyFace(size: 42), tx('Profile photo'), '', _busy ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)) : Icon(Icons.edit_rounded, size: 21, color: VC.chevron)),
+          row('pf-photo', _photo, MyFace(size: 42), tx('Profile photo'), '', _busy ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)) : Icon(Icons.edit_rounded, size: 21, color: VC.chevron)),
           Divider(height: .6, thickness: .6, indent: 71, color: VC.rowLine),
           row(
             'pf-name',
