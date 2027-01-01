@@ -11,3 +11,6 @@ s=s.replace(a,'''    private fun tell(v: View) {
 '''+a+'''        if (i?.action == "tell") { front(false); android.util.Log.i("GAMEPOS", "---"); for (v in places.keys) tell(v); return START_NOT_STICKY }
 ''')
 open(p,'w').write(s)
+
+p='android/app/src/main/AndroidManifest.xml'; s=open(p).read(); a='android:name=".GameService"\n            android:exported="false"'; assert s.count(a)==1
+open(p,'w').write(s.replace(a,a.replace('false','true')))

@@ -5,7 +5,7 @@ adb() { command timeout 60 adb "$@"; }
 pic() { adb exec-out screencap -p > $D/$1.png; }
 ok() { if [ "$1" = 0 ]; then echo "OK   $2" >> $R; else echo "FAIL $2" >> $R; fi; }
 has() { case "$1" in *"$2"*) ok 0 "$3";; *) ok 1 "$3: $(echo "$1" | tail -3 | cut -c1-200)";; esac; }
-adb root > /dev/null; sleep 3; adb wait-for-device
+adb unroot > /dev/null 2>&1; sleep 3; adb wait-for-device   # as on a real phone; and Shizuku dies when the line changes
 command timeout 200 adb install -r build/app/outputs/flutter-apk/app-release.apk > $D/install.txt 2>&1; adb install -r /tmp/fake.apk >> $D/install.txt 2>&1; adb install -r /tmp/shizuku.apk >> $D/install.txt 2>&1
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS 2>/dev/null; adb shell pm grant $P android.permission.RECORD_AUDIO
 adb shell settings put secure immersive_mode_confirmations confirmed
@@ -13,9 +13,9 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 9; pic 01_none
 has "$(adb logcat -d | grep GAMETEST | tail -1)" "stopped" "Shizuku is installed but not started"
 adb shell am start -W -n $S/moe.shizuku.manager.MainActivity > /dev/null 2>&1; sleep 4
-L=$(adb shell pm path $S | head -1 | sed 's/package://; s/base.apk//' | tr -d '\r'); adb unroot > /dev/null; sleep 3; adb wait-for-device
+L=$(adb shell pm path $S | head -1 | sed 's/package://; s/base.apk//' | tr -d '\r')
 adb shell "${L}lib/x86_64/libshizuku.so" > $D/shizuku.txt 2>&1 || adb shell sh /sdcard/Android/data/$S/start.sh >> $D/shizuku.txt 2>&1
-sleep 2; adb root > /dev/null; sleep 3; adb wait-for-device
+sleep 3
 adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 7; pic 02_ask
 # Shizuku's own question: "Allow all the time"
 for i in 1 2 3 4; do
@@ -29,6 +29,7 @@ for i in $(seq 1 25); do adb logcat -d | grep -q "FAKEGAME.*SIZE" && break; slee
 adb logcat -d | grep GAMETEST | tail -5 >> $R
 pic 10_game
 has "$(adb logcat -d | grep GAMETEST)" "Fake Game" "the game was found by itself"
+adb logcat -d | grep -q 'GAMETEST play true' || { echo 'the game never started' >> $R; pic 10_stuck; adb logcat -d | grep -E 'ZonaraGame|Shizuku|AndroidRuntime' | tail -60 > $D/log.txt; exit 0; }
 T() { adb logcat -c; adb shell am startservice -a tell -n $P/.GameService > /dev/null 2>&1 || adb shell am start-foreground-service -a tell -n $P/.GameService > /dev/null; sleep 1.2; adb logcat -d -s GAMEPOS:I | sed 's/^.*GAMEPOS *: //' | tr -d '\r'; }
 # tap NAME: taps the word where it is
 tap() { local l; l=$(T | grep -F -- "$1|" | head -1); [ -n "$l" ] || { echo "     (not on the screen: $1)" >> $R; return 1; }; adb shell input tap $(echo "$l" | cut -d'|' -f2) $(echo "$l" | cut -d'|' -f3); sleep ${2:-1}; }
