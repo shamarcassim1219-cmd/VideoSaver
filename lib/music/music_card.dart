@@ -212,7 +212,7 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
                     DecoratedBox(
                       decoration: const BoxDecoration(shape: BoxShape.circle, gradient: _pearl),
                       child: here
-                          ? const _PlayIcon(size: 30, box: 54, color: Look.ink)
+                          ? _PlayIcon(size: 30, box: 54, color: Look.ink)
                           : Tooltip(message: tx('Play'), child: InkResponse(onTap: () => m.recent.isEmpty ? musicAsk.value++ : m.play(m.recent, 0), child: const SizedBox(width: 54, height: 54, child: Icon(Icons.play_arrow_rounded, color: Look.ink, size: 30)))),
                     ),
                     const SizedBox(width: 4),

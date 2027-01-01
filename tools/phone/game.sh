@@ -18,13 +18,15 @@ adb shell "${L}lib/x86_64/libshizuku.so" > $D/shizuku.txt 2>&1 || adb shell sh /
 sleep 3
 adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 7; pic 02_ask
 # Shizuku's own question: "Allow all the time"
-for i in 1 2 3 4; do
-  adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; B=$(adb shell cat /sdcard/u.xml | tr '>' '\n' | grep -iE 'text="Allow all the time"|resource-id="[^"]*button1"' | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr -c '0-9' ' ')
-  [ -n "$B" ] && { set -- $B; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 3; break; }; sleep 2
-done
+allow() { # the page behind it moves, so its words cannot be read: it is tapped where it is
+  for i in $(seq 1 10); do
+    adb shell dumpsys window | grep -E "mCurrentFocus" | grep -qi "shizuku" && { sleep 1.5; pic 03_question; adb shell input tap 540 1202; sleep 4; return 0; }; sleep 2
+  done; return 1
+}
+allow; ok $? "Shizuku asks while the app was already open"; adb logcat -d | grep -E "GAMETEST ask|hizuku" | tail -25 > $D/ask.txt
 has "$(adb logcat -d | grep GAMETEST | tail -2)" "ready" "Shizuku said yes"
 adb shell appops set $P SYSTEM_ALERT_WINDOW allow
-adb logcat -c; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity > /dev/null
+adb logcat -c; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 3; adb logcat -d | grep -q "GAMETEST ready" || allow
 for i in $(seq 1 25); do adb logcat -d | grep -q "FAKEGAME.*SIZE" && break; sleep 2; done; sleep 7
 adb logcat -d | grep GAMETEST | tail -5 >> $R
 pic 10_game
