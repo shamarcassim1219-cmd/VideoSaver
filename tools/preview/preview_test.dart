@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:videosaver/core/remote.dart';
 import 'package:videosaver/core/account_circle.dart';
 import 'package:videosaver/core/chat_keep.dart';
 import 'package:videosaver/core/drafts.dart';
@@ -1716,8 +1717,8 @@ void main() {
     expect(find.descendant(of: find.byType(LogoPic), matching: find.byType(Icon)).evaluate().length, find.byType(LogoPic).evaluate().length);
   });
   // music is switched off by the admin: the messages stand on top again
-  shot('ho_nomusic', () { _managing = true; Social.I.closed.value = true; return const Scaffold(body: HomeScreen()); }, then: (t) async {
-    addTearDown(() { _managing = false; Social.I.closed.value = false; });
+  shot('ho_nomusic', () { _managing = true; Remote.I.toolsOff = {'music'}; return const Scaffold(body: HomeScreen()); }, then: (t) async {
+    addTearDown(() { _managing = false; Remote.I.toolsOff = {}; });
     await _wait(t, 10);
     expect(find.text('Downloads'), findsOneWidget);
     expect(find.byType(SongStage), findsNothing);
