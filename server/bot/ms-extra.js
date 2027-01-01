@@ -448,7 +448,9 @@ async function answer(t) {
   try {
     while (!t.live && t.status !== 'closed' && lastUser()) {
       const seen = t.messages.at(-1), asks = wantsHuman(seen.text), state = teamNow(t), n = placeOf(t), waiting = !!t.q
-      const must = asks && t.asks > 0 && !waiting
+      const must = asks && !waiting
+      // "give me the admin": passed on at once, without a question and without waiting for the AI
+      if (must) { t.asks = (t.asks || 0) + 1; return needPerson(t) }
       let r = null
       try {
         r = await supportAnswer({
@@ -467,7 +469,7 @@ async function answer(t) {
       const first = !t.messages.some((m) => m.ai), reply = (first ? helloText(seen.text, t.lang) + '\n\n' : '') + r.reply
       if (r.report) report(t, r.report, r.forward && !t.q)   // passed on to a person: that is already a notification
       // what it says about the team must still be true
-      if (r.forward && !t.q) return needPerson(t, teamNow(t) === state && placeOf(t) === n ? reply : '', r.about)
+      if ((r.forward || r.person) && !t.q) return needPerson(t, r.forward && teamNow(t) === state && placeOf(t) === n ? reply : '', r.about)
       if (r.about && !t.q) t.about = r.about
       addMsg(t, 'admin', reply, '', true)
       if (!t.q) seenByAi(t)
@@ -726,6 +728,9 @@ function setAmount(x, v) {
   return null
 }
 
+/** The message that stands over the whole page in the app, or null. */
+export const noteNow = () => (sup.note && now() - sup.note.at < 7 * 86400_000 ? sup.note : null)
+
 /** Admin routes (the admin key is already checked). Returns true when handled. */
 export async function adminExtra(req, res, url) {
   const p = url.pathname
@@ -736,20 +741,23 @@ export async function adminExtra(req, res, url) {
   const body = req.method === 'POST' ? await C.readBody(req, ['/admin/logo', '/admin/notify', '/admin/support/helpers'].includes(p) ? 4_200_000 : 40_000) : q
 
   if (p === '/admin/notify') {
-    if (req.method === 'POST') {
+    if (req.method === 'POST' && body.stop === true) { sup.note = null; saveSup() } else if (req.method === 'POST') {
       const title = String(body.title || '').trim().slice(0, 80), text = String(body.body || '').trim().slice(0, 500)
       if (!title || !text) return send(res, 400, { error: 'empty', message: 'Write a title and a message.' }), true
       let img = ''
       if (body.image) { const r = savePicture(body.image, 'notice'); if (r.error) return send(res, 400, { error: r.error, message: 'That photo cannot be used. Send a JPG, PNG or WebP picture.' }), true; img = r.name }
       const link = String(body.url || '').trim().slice(0, 300)
-      const data = { type: 'notice', title, body: text, open: '', at: String(now()) }
-      if (/^https?:\/\//.test(link)) data.url = link
+      const good = /^https?:\/\//.test(link), full = body.full === true
+      const data = { type: 'notice', title, body: text, open: full ? 'note' : '', at: String(now()) }
+      if (good) data.url = link
       if (img) data.img = `${NOTICE_BASE}/api/notice/img?name=${encodeURIComponent(img)}`
       Promise.resolve(C.sendFcmTopic?.('msbot', data)).catch(() => {})
       sup.notice = { title, at: now(), img }
+      // over the whole page in the app, once on each phone, for a week
+      if (full) sup.note = { id: id8(), at: now(), title, text, img, act: body.act === 'update' ? 'update' : good ? 'link' : '', url: good ? link : '', btn: String(body.btn || '').replace(/\s+/g, ' ').trim().slice(0, 24) }
       saveSup()
     }
-    return send(res, 200, { ok: true, ready: C.fcmReady ? C.fcmReady() : true, last: sup.notice || null }), true
+    return send(res, 200, { ok: true, ready: C.fcmReady ? C.fcmReady() : true, last: sup.notice || null, note: noteNow() }), true
   }
   if (p === '/admin/paycfg') {
     if (req.method === 'POST') {

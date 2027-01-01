@@ -28,6 +28,7 @@ import 'invite_screen.dart';
 import 'shell.dart';
 import 'contact_screen.dart';
 import 'notify_page.dart';
+import 'profile_page.dart';
 import 'terms_screen.dart';
 import 'buy_screen.dart';
 import 'drop_gift.dart';
@@ -251,6 +252,11 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
       await AccountApi.I.refreshMe();
     } catch (_) {}
     await BotApi.I.refreshDevicePro();
+    if (Social.I.me == null) {
+      try {
+        await Social.I.who(); // the name and the photo
+      } catch (_) {}
+    }
     if (mounted) setState(() {});
   }
 
@@ -271,19 +277,10 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
     final me = (Social.I.me?['name'] ?? '').toString();
     final name = me.isEmpty ? Config.appName : '@$me';
     return Column(children: [
-      InkWell(
-        borderRadius: BorderRadius.circular(24),
-        onTap: AccountApi.I.loggedIn ? () => accountCard(context) : null,
-        child: Padding(
+      Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(children: [
-            Container(
-              width: 62,
-              height: 62,
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card)),
-              child: Text((me.isEmpty ? (AccountApi.I.email.isEmpty ? 'Z' : AccountApi.I.email[0]) : me[0]).toUpperCase(), textScaler: TextScaler.noScaling, style: const TextStyle(color: VC.onCard, fontSize: 26, fontWeight: FontWeight.w600)),
-            ),
+            MyFace(size: 62),
             const SizedBox(width: 15),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -294,10 +291,14 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
                 Text(AccountApi.I.email.isNotEmpty ? AccountApi.I.email : pro ? '${Config.appName} Premium' : (parts.isNotEmpty ? parts : tr('accFree')), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: VC.sub)),
               ]),
             ),
-            Icon(Icons.chevron_right_rounded, color: VC.chevron),
+            // only this button opens the profile
+            if (AccountApi.I.loggedIn)
+              GlassRound(Icons.edit_rounded, tx('Profile'), () async {
+                await accountCard(context);
+                if (mounted) setState(() {}); // a new photo or name
+              }, size: 42, key: const ValueKey('pf-edit')),
           ]),
         ),
-      ),
       const SizedBox(height: 10),
       // one pearl card: the days that are left on one side, the wallet on the other
       DecoratedBox(
@@ -422,7 +423,8 @@ class _AccountCardState extends State<_AccountCard> {
       SettingsScreen._asked = DateTime.fromMillisecondsSinceEpoch(0);
       // also sign out of Google, otherwise "Continue with Google" silently re-uses the same account
       // (Google Play services can hang here: never keep the person waiting for it)
-      if (!isIos) try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
+      AccountApi.quietLogin = true;
+      if (!isIos) try { await GoogleSignIn.instance.signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
       if (mounted) Navigator.of(context, rootNavigator: true).pop(); // close the waiting dialog
       _toAuth();
     } on AccountError catch (e) {
@@ -519,7 +521,8 @@ class _AccountCardState extends State<_AccountCard> {
     );
     try {
       await AccountApi.I.deleteAccount(password: byPassword ? typed : '', confirm: byPassword ? '' : typed);
-      if (!isIos) try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
+      AccountApi.quietLogin = true;
+      if (!isIos) try { await GoogleSignIn.instance.signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
       if (mounted) Navigator.of(context, rootNavigator: true).pop(); // close the waiting dialog
       _toAuth();
       final ctx = navKey.currentContext;
@@ -549,9 +552,9 @@ class _AccountCardState extends State<_AccountCard> {
       ]);
 }
 
-/// Behind the profile: the password, and deleting the account.
-void accountCard(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => Scaffold(appBar: AppBar(title: Text(tx('Account'))), body: ListView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), children: const [_AccountCard(sheet: true)])),
+/// The profile: the photo, the username, the password, and deleting the account.
+Future<void> accountCard(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => Scaffold(appBar: AppBar(title: Text(tx('Profile'))), body: ListView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), children: const [ProfileHead(), _AccountCard(sheet: true)])),
     ));
 
 /// Language as a card from below.

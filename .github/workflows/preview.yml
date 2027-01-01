@@ -152,6 +152,9 @@ jobs:
           # the test server on this machine stands for GitHub and for our server
           sed -i 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml
           sed -i 's#"https://github.com/shamarcassim1219-cmd/VideoSaver/releases/download"#"http://10.0.2.2:8099/dl"#; s#return "https://zanebot.online/get/#return "" + "http://10.0.2.2:8099/whole.apk?#; s#startsWith("https://")#startsWith("http")#g' android/app/src/main/kotlin/com/shamar/videosaver/UpdateDownloader.kt
+          # only here: the check starts the install the way the sheet does (the released app has no such door)
+          sed -i 's|^        super.onCreate(savedInstanceState)$|&\n        intent?.getStringExtra("selftest")?.let { f -> Thread { android.util.Log.w("ZonaraUpdate", "selftest " + (UpdateDownloader.verify(this, f) \&\& ApkInstaller.silent(applicationContext, f, 99999))) }.start() }|' android/app/src/main/kotlin/com/shamar/videosaver/MainActivity.kt
+          grep -c selftest android/app/src/main/kotlin/com/shamar/videosaver/MainActivity.kt
           flutter pub get > /dev/null && bash tools/ci/media3.sh && bash tools/ci/small_apk.sh gradle
           B="flutter build apk --release --obfuscate --split-debug-info=build/symbols --target-platform android-x64"
           ($B 2>&1 | tail -30) > /tmp/phone/build.txt; cp build/app/outputs/flutter-apk/app-release.apk /tmp/upd/old.apk

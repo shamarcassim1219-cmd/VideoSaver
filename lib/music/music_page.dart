@@ -17,7 +17,9 @@ import 'package:flutter/services.dart';
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/config.dart';
+import '../core/chat_keep.dart';
 import '../core/downloads.dart';
+import '../core/drafts.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/native.dart';
@@ -28,6 +30,7 @@ import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import 'music.dart';
 import '../screens/photo_editor.dart';
+import '../screens/profile_page.dart' show changeMyPhoto;
 import 'lock.dart';
 import 'music_api.dart';
 import 'social.dart';
@@ -72,7 +75,8 @@ class Cover extends StatelessWidget {
         height: h,
         child: url.isEmpty
             ? none
-            : CachedNetworkImage(imageUrl: url, fit: BoxFit.cover, width: size, height: h, fadeInDuration: const Duration(milliseconds: 250), placeholder: (_, __) => none, errorWidget: (_, __, ___) => none),
+            : CachedNetworkImage(imageUrl: url, fit: BoxFit.cover, width: size, height: h, fadeInDuration: const Duration(milliseconds: 250), // a big picture: the small one of it, which is here already, until it has come
+                placeholder: (_, __) => px > 302 ? Cover(song, size: size, height: h, radius: 0, px: 120) : none, errorWidget: (_, __, ___) => none),
       ),
     );
   }
@@ -375,7 +379,7 @@ class _MusicPageHomeState extends State<MusicPageHome> {
   @override
   Widget build(BuildContext context) => _Shell(
         low: _low,
-        (context) => NavWatch(low: _low, child: IndexedStack(index: _tab, children: [
+        (context) => NavWatch(low: _low, child: IndexedStack(index: _tab, clipBehavior: Clip.none, children: [
           for (final (i, w) in [const _HomeTab(), const _ExploreTab(), _LibraryTab(), const _FriendsTab(), const _BoardsTab()].indexed) _made.contains(i) ? TickerMode(enabled: i == _tab, child: w) : const SizedBox.shrink(),
         ])),
         // the way back to Home is always there, also while the songs move
@@ -582,6 +586,7 @@ class _HomeTabState extends State<_HomeTab> {
   Timer? _clock;
   final _sc = ScrollController();
   final _more = Endless();
+  final _lit = ValueNotifier<Song?>(null);
   bool _bad = false;
 
   @override
@@ -601,6 +606,7 @@ class _HomeTabState extends State<_HomeTab> {
   void dispose() {
     _clock?.cancel();
     _Fresh.top.removeListener(_set);
+    _lit.dispose();
     _sc.dispose();
     super.dispose();
   }
@@ -634,7 +640,10 @@ class _HomeTabState extends State<_HomeTab> {
   @override
   Widget build(BuildContext context) {
     final top = _Fresh.top.value;
-    return RefreshIndicator(color: VC.green, edgeOffset: 60, onRefresh: () => _load(true), child: _songs(context, top));
+    return Stack(clipBehavior: Clip.none, children: [
+      _HomeLight(_lit, _sc),
+      Positioned.fill(child: RefreshIndicator(color: VC.green, edgeOffset: 60, onRefresh: () => _load(true), child: _songs(context, top))),
+    ]);
   }
 
   Widget _songs(BuildContext context, List<Song>? top) => CustomScrollView(controller: _sc, slivers: [
@@ -653,8 +662,8 @@ class _HomeTabState extends State<_HomeTab> {
             )
           else ...[
             const _ArtistRow(),
-            _titleRow(tx(Music.I.recent.length > 4 ? 'Based on what you listen to' : 'Top picks for you')),
-            if (top == null) const _Wait(height: 300) else _TopPicks(_picks()),
+            Padding(padding: const EdgeInsets.fromLTRB(20, 14, 20, 0), child: Text(tx('Made for you'), textAlign: TextAlign.center, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, letterSpacing: -.6, color: VC.text))),
+            if (top == null) const _Wait(height: 380) else _MixDeck(_picks(), _lit),
             const _MoreLike(0),
             if (Music.I.recent.length > 2) _shelfOf(context, tx('Recently played'), Music.I.recent),
             if (top != null) ...[_titleRow(tx('Trending')), AnimatedSwitcher(duration: const Duration(milliseconds: 500), child: _BigCards(_Fresh.trending, key: ObjectKey(_Fresh.trending)))],

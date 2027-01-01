@@ -99,34 +99,36 @@ class _ArtistRow extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<List<MusicPage>>(
         valueListenable: _Artists.list,
         builder: (context, l, _) => l.length < 3
-            ? const SizedBox.shrink()
-            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _titleRow(tx('Popular artists')),
-                _calm(
-                  context,
-                  SizedBox(
-                    height: 178,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      itemCount: l.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 16),
-                      itemBuilder: (_, i) => GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _Artists.open(context, l[i]),
-                        child: SizedBox(
-                          width: 136,
-                          child: Column(children: [
-                            Cover(_Artists.art(l[i]), size: 136, radius: 68, px: 302),
-                            const SizedBox(height: 10),
-                            Text(l[i].title, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(fontSize: 15.5, height: 1.2, fontWeight: FontWeight.w700, color: VC.text)),
-                          ]),
-                        ),
+            ? const SizedBox(height: 4)
+            : _calm(
+                context,
+                Container(
+                  height: 102,
+                  margin: const EdgeInsets.only(top: 16),
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    itemCount: l.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 9),
+                    itemBuilder: (_, i) => GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _Artists.open(context, l[i]),
+                      child: SizedBox(
+                        width: 76,
+                        child: Column(children: [
+                          Container(
+                            padding: const EdgeInsets.all(3.5),
+                            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: VC.green, width: 2.4)),
+                            child: Cover(_Artists.art(l[i]), size: 60, radius: 30, px: 302),
+                          ),
+                          const SizedBox(height: 7),
+                          Text(l[i].title, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, height: 1.2, fontWeight: FontWeight.w600, color: VC.text)),
+                        ]),
                       ),
                     ),
                   ),
                 ),
-              ]),
+              ),
       );
 }
 

@@ -42,6 +42,8 @@ class LoginWait implements Exception {
 /// Email/password + Google account: separate from the WhatsApp bot number in bot_api.dart.
 class AccountApi {
   AccountApi._();
+  /// Logged out by hand: the accounts of the phone do not come up by themselves right after it.
+  static bool quietLogin = false;
   static final AccountApi I = AccountApi._();
 
   late SharedPreferences _p;
