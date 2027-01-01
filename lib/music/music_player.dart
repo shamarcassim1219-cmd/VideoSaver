@@ -27,7 +27,7 @@ Future<void> openPlayer(BuildContext context, {bool grow = false}) async {
   }
 }
 
-/// The big player: the cover with its record, a swipe to the side = the cover over the whole page, a button = the words.
+/// The big player: the cover with the next ones behind it, a swipe to the side = the cover over the whole page, a button = the words.
 class PlayerPage extends StatefulWidget {
   final int tab;
   const PlayerPage({super.key, this.tab = 0});
@@ -46,7 +46,7 @@ class _PlayerPageState extends State<PlayerPage> {
     super.dispose();
   }
 
-  /// 0 = the cover with its record, 1 = the big cover; in between while a finger moves it.
+  /// 0 = the cover with the next ones behind it, 1 = the big cover; in between while a finger moves it.
   double get _at => _side.hasClients && _side.position.haveDimensions ? (_side.page ?? 0).clamp(0.0, 1.0) : _side.initialPage.toDouble();
 
   @override
@@ -211,7 +211,7 @@ class _PlayerPageState extends State<PlayerPage> {
             controller: _side,
             onPageChanged: (i) => Music.I.setLook(i == 1 ? PlayerLook.full : PlayerLook.vinyl),
             children: [
-              LayoutBuilder(builder: (context, b) => Center(child: _Sleeve(s, size: math.min(b.maxWidth - 64, (b.maxHeight - 22) / (1 + _Sleeve.out)).clamp(60.0, 420.0)))),
+              LayoutBuilder(builder: (context, b) => Center(child: _Pile(s, Music.I.next, size: math.min(b.maxWidth - 64, (b.maxHeight - 22) / (1 + _Pile.out)).clamp(60.0, 420.0)))),
               const SizedBox.expand(),
             ],
           ),
@@ -332,87 +332,103 @@ class _SeekBarState extends State<_SeekBar> {
   }
 }
 
-/// The cover, and its record that comes up out of it and turns while the song plays.
-class _Sleeve extends StatefulWidget {
+/// The cover, and behind it the covers of the next two songs. The next one comes to the front when its turn is there.
+class _Pile extends StatefulWidget {
   final Song song;
-  final double size; // of the cover
-  const _Sleeve(this.song, {required this.size});
-  static const out = .27; // how much of the record looks out
+  final List<Song> next;
+  final double size; // of the cover in front
+  const _Pile(this.song, this.next, {required this.size});
+  static const out = .173; // how far the others look out above it
 
   @override
-  State<_Sleeve> createState() => _SleeveState();
+  State<_Pile> createState() => _PileState();
 }
 
-class _SleeveState extends State<_Sleeve> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: const Duration(seconds: 9));
+class _PileState extends State<_Pile> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 460), value: 1);
+  Song? _old; // the one that leaves to the side
+  bool _back = false; // the song before came again: it comes in from the side
+
+  @override
+  void didUpdateWidget(_Pile was) {
+    super.didUpdateWidget(was);
+    if (was.song == widget.song) return;
+    _back = widget.next.take(2).contains(was.song);
+    _old = _back ? null : was.song;
+    _c.forward(from: 0);
+  }
+
   @override
   void dispose() {
     _c.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final on = Music.I.playing && !Music.I.loading;
-    if (on && !_c.isAnimating) _c.repeat();
-    if (!on && _c.isAnimating) _c.stop();
-    final z = widget.size, up = z * _Sleeve.out, d = z * .9, r = z * .1;
-    return SizedBox(
-      width: z,
-      height: z + up,
-      child: Stack(children: [
-        AnimatedPositioned(
-          duration: const Duration(milliseconds: 700),
-          curve: Curves.easeOutCubic,
-          left: (z - d) / 2,
-          top: on ? 0 : up * .62,
-          child: RotationTransition(
-            turns: _c,
-            child: RepaintBoundary(
-              child: CustomPaint(size: Size.square(d), painter: const _Disc(), child: SizedBox.square(dimension: d, child: Center(child: Cover(widget.song, size: d * .4, radius: d, px: 302)))),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 0,
-          bottom: 0,
-          child: DecoratedBox(
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(r), boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 34, offset: Offset(0, -6))]),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 420),
-              child: DecoratedBox(
-                key: ValueKey(widget.song.id),
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(r), border: Border.all(color: _white.withAlpha(26))),
-                child: Cover(widget.song, size: z, radius: r, px: 544),
+  Widget _card(Song s, double dark) => FittedBox(
+        fit: BoxFit.fill,
+        child: Container(
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(36), boxShadow: const [BoxShadow(color: Color(0x8C000000), blurRadius: 28, offset: Offset(0, -5))]),
+          foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(36), border: Border.all(color: _white.withAlpha(24))),
+          child: Stack(children: [
+            Cover(s, size: 312, radius: 36, px: 544),
+            Positioned.fill(
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 420),
+                opacity: dark,
+                child: DecoratedBox(decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(36))),
               ),
             ),
-          ),
+          ]),
         ),
-      ]),
+      );
+
+  /// On its way out (or in): to the left, turned a little.
+  Widget _side(Widget child, bool out) => AnimatedBuilder(
+        animation: _c,
+        child: child,
+        builder: (_, c) {
+          final t = Curves.easeOutCubic.transform(_c.value), v = out ? t : 1 - t;
+          return Opacity(opacity: (1 - v).clamp(0.0, 1.0), child: Transform.translate(offset: Offset(-widget.size * .9 * v, 0), child: Transform.rotate(angle: -.12 * v, child: c)));
+        },
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final z = widget.size, up = z * _Pile.out, seen = {widget.song}, behind = [for (final s in widget.next) if (seen.add(s)) s].take(2).toList(), old = _old;
+    // from behind to the front: how wide, how far down, how dark
+    const place = [(1.0, .173, 0.0), (.846, .077, .36), (.705, 0.0, .58)];
+    return AnimatedScale(
+      scale: Music.I.playing ? 1 : .94,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+      child: SizedBox(
+        width: z,
+        height: z + up,
+        child: Stack(clipBehavior: Clip.none, children: [
+          for (final (i, s) in [widget.song, ...behind].indexed.toList().reversed)
+            AnimatedPositioned(
+              key: ValueKey(s.id),
+              duration: const Duration(milliseconds: 460),
+              curve: Curves.easeOutCubic,
+              left: z * (1 - place[i].$1) / 2,
+              top: z * place[i].$2,
+              width: z * place[i].$1,
+              height: z * place[i].$1,
+              child: i == 0 && _back ? _side(_card(s, 0), false) : _card(s, place[i].$3),
+            ),
+          if (old != null && !seen.contains(old))
+            Positioned(
+              key: const ValueKey('leaves'),
+              left: 0,
+              top: up,
+              width: z,
+              height: z,
+              child: IgnorePointer(child: ExcludeSemantics(child: AnimatedBuilder(animation: _c, builder: (_, c) => _c.isCompleted ? const SizedBox.shrink() : c!, child: _side(_card(old, 0), true)))),
+            ),
+        ]),
+      ),
     );
   }
-}
-
-class _Disc extends CustomPainter {
-  const _Disc();
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero), r = size.width / 2;
-    canvas.drawCircle(c, r, Paint()..color = const Color(0xFF0D0D0E));
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = Colors.white.withAlpha(24);
-    for (var x = r * .46; x < r - 4; x += r * .042) {
-      canvas.drawCircle(c, x, line);
-    }
-    // the light on the record
-    canvas.drawCircle(c, r, Paint()..shader = SweepGradient(colors: [Colors.transparent, Colors.white.withAlpha(46), Colors.transparent, Colors.transparent, Colors.white.withAlpha(34), Colors.transparent], stops: const [0, .12, .25, .5, .62, .75]).createShader(Rect.fromCircle(center: c, radius: r)));
-  }
-
-  @override
-  bool shouldRepaint(_Disc old) => false;
 }
 
 /// The words, moving with the song. A tap on a line goes there.

@@ -1894,6 +1894,23 @@ void main() {
     expect(find.text('Daily mix 1'), findsNothing); // the next one is in the middle now
     expect(find.text('Play'), findsOneWidget);
   });
+  shot('m3_next', () { Music.I..test(songs(), position: 84000)..setLook(PlayerLook.vinyl); return const PlayerPage(); }, then: (t) async {
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m3_pile.png'));
+    Music.I.test(songs(), i: 1);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 110));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m3_moves.png'));
+    await _wait(t, 8);
+    Music.I.test(songs(), i: 0); // and back
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 110));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m3_back.png'));
+    await _wait(t, 8);
+    Music.I.test([songs().first, songs().first, songs().last]); // the same song twice in the list
+    await _wait(t, 4);
+    Music.I.test([songs().first]); // nothing after it
+    await _wait(t, 4);
+  });
   shot('m3_black', () { Music.I..test(songs(), i: 3, position: 84000)..setLook(PlayerLook.vinyl)..setSound((x) => x.black = true); return const PlayerPage(); }, then: (t) async => Music.I.setSound((x) => x.black = false));
   shot('m3_paused', () { Music.I..test(songs(), i: 4, position: 84000, on: false)..setLook(PlayerLook.vinyl); return const PlayerPage(); });
   shot('m3_card', () { Music.I..test(songs(), position: 84000)..setLook(PlayerLook.card); return const PlayerPage(); });
