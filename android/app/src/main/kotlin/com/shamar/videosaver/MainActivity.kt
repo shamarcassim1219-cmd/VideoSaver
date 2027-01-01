@@ -353,6 +353,9 @@ class MainActivity : FlutterActivity() {
             }
         }
         // SteadyNet
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/game").setMethodCallHandler { call, result ->
+            try { GameBridge.call(this, call, result) } catch (e: Exception) { result.error("game", e.message, null) }
+        }
         val steady = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/steady")
         steady.setMethodCallHandler { call, result ->
             try { SteadyBridge.call(this, call, result) } catch (e: Exception) { result.error("steady", e.message, null) }

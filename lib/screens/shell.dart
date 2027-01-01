@@ -12,6 +12,7 @@ import 'share_image_sheet.dart';
 
 import '../core/ads.dart';
 import '../core/app_update.dart';
+import '../core/game_mode.dart';
 import '../core/lang.dart';
 import '../music/music.dart';
 import '../music/music_page.dart';
@@ -35,6 +36,7 @@ import 'promo_code_screen.dart';
 import 'chats_tab.dart';
 import 'home_screen.dart';
 import 'settings_screen.dart';
+import 'game_page.dart';
 import 'steady_page.dart';
 import '../core/v2ray_state.dart';
 import 'v2ray_page.dart';
@@ -160,6 +162,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       chatsApp.value = 'tg';
     } else if (r == 'steady') {
       if (Steady.here) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SteadyPage()));
+    } else if (r == 'game' || r == 'game:access') {
+      if (GameMode.here) Navigator.of(context).push(MaterialPageRoute(builder: (_) => GamePage(access: r == 'game:access')));
     } else if (r == 'v2ray') {
       if (!isIos && V2RayState.on.value) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const V2RayPage()));
     } else if (r == 'music') {

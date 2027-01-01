@@ -38,6 +38,10 @@ import 'package:videosaver/screens/tg_chat.dart';
 import 'package:videosaver/screens/tg_tools.dart';
 import 'package:videosaver/screens/contact_screen.dart';
 import 'package:videosaver/screens/welcome_page.dart';
+import 'package:videosaver/screens/game_access.dart';
+import 'package:videosaver/screens/game_page.dart';
+import 'package:videosaver/screens/game_practice.dart';
+import 'package:videosaver/screens/game_tools.dart';
 import 'package:videosaver/screens/profile_page.dart';
 import 'package:videosaver/screens/whats_new.dart';
 import 'package:videosaver/screens/bot_pages.dart';
@@ -161,6 +165,10 @@ int _waits = 0;
 http.Response _j(Object o) => http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
 var _skips = 0;
 int _nameNext = 0; // when my name can be changed again
+String _gameShell = 'none';
+int _gameDev = 0;
+bool _gameOver = true;
+final _gameDid = <String>[];
 bool _zenNew = false; // not in Zen Chat yet
 final _zenSent = <Map>[];
 bool _linkedNow = false; // the number under the pairing code is linked now
@@ -567,6 +575,13 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   for (final n in ['zane/music', 'zane/music/events', 'zane/media', 'ms/update', 'zane/running', 'plugins.flutter.io/google_sign_in']) {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
+  m.setMockMethodCallHandler(const MethodChannel('zane/game'), (c) async => switch (c.method) {
+        'view' => {'temp': 36.4, 'battery': 82, 'free': 3170, 'total': 7600, 'overlay': _gameOver, 'shizuku': _gameShell, 'connected': _gameShell == 'ready', 'sdk': 34, 'dev': _gameDev > 0, 'wireless': _gameDev > 1, 'on': '', 'sessions': jsonEncode([{'name': 'Free Fire', 'ms': 5040000, 'battery': 21, 'temps': [34, 35, 36.2, 37, 38.1, 39, 40.2, 41, 42.4, 43.6, 43.1, 41.8, 40.9], 'top': 43.6, 'ping': 52, 'fps': 58, 'videos': 2}]),
+          'set': {'stats': true, 'heat': true, 'heatAt': 43, 'rest': 0, 'cross': false, 'crossStyle': 0, 'crossColor': 0, 'crossSize': 50, 'zoom': 2, 'silence': false, 'quality': 1}},
+        'ping' => 48,
+        'games' => <Map>[{'id': 'a.b', 'name': 'Free Fire'}, {'id': 'c.d', 'name': 'PUBG MOBILE'}],
+        _ => (() { _gameDid.add('${c.method} ${c.arguments ?? ''}'); return true; })(),
+      });
   m.setMockMethodCallHandler(const MethodChannel('zane/steady'), (c) async {
     if (c.method == 'set') {
       for (final e in (c.arguments as Map).entries) {
@@ -731,6 +746,69 @@ void main() {
     await _wait(t, 2);
     await t.tap(find.text('Log out').first);
     await _wait(t, 3);
+  });
+  shot('gm_home', () => const GamePage(), then: (t) async {
+    await _wait(t, 8);
+    expect(find.text('36°'), findsOneWidget);
+    await t.tap(find.text('Play').first);
+    await _wait(t, 4);
+    expect(_gameDid.join('|'), contains('play {id: a.b}'));
+  });
+  shot('gm_overlay', () { _gameOver = false; return const GamePage(); }, then: (t) async {
+    addTearDown(() => _gameOver = true);
+    await _wait(t, 8);
+    await t.tap(find.text('Play').first);
+    await _wait(t, 8);
+    await t.tap(find.text('Open settings'));
+    await _wait(t, 4);
+    expect(_gameDid.join('|'), contains('open {what: overlay}'));
+  });
+  for (final k in ['macro', 'cross', 'heat', 'zoom', 'record']) {
+    shot('gm_tool_$k', () => const GameTools(shizuku: false, set: {'stats': true, 'heat': true, 'heatAt': 43, 'crossStyle': 0, 'crossColor': 0, 'crossSize': 50, 'zoom': 2, 'quality': 1}), then: (t) async {
+      await _wait(t, 4);
+      await t.ensureVisible(find.byKey(ValueKey('tool-$k')));
+      await _wait(t, 2);
+      await t.tap(find.byKey(ValueKey('tool-$k')));
+      await _wait(t, 26);
+      if (k == 'macro') expect(find.text('Set up Shizuku first'), findsOneWidget);
+      if (k == 'heat') {
+        await t.tap(find.text('45°'));
+        await _wait(t, 2);
+        expect(_gameDid.join('|'), contains('set {heatAt: 45}'));
+      }
+    });
+  }
+  shot('gm_tools', () => const GameTools(shizuku: true, set: {}), then: (t) async => _wait(t, 4));
+  for (final (i, n) in [(0, 'none'), (1, 'stopped'), (2, 'stopped'), (3, 'stopped'), (4, 'ask'), (5, 'ready')]) {
+    shot('gm_guide$i', () { _gameShell = n; _gameDev = i - 1; return const GameAccessPage(); }, then: (t) async {
+      addTearDown(() { _gameShell = 'none'; _gameDev = 0; });
+      await _wait(t, 24);
+      expect(find.text(const ['Open Play Store', 'Open About phone', 'Open settings', 'Open Shizuku', 'Allow', 'Done'][i]), findsOneWidget);
+    });
+  }
+  shot('gm_report', () => const GamePage(), then: (t) async {
+    await _wait(t, 8);
+    await t.ensureVisible(find.text('1 h 24 min'));
+    await _wait(t, 2);
+    await t.tap(find.text('1 h 24 min'));
+    await _wait(t, 10);
+    expect(find.text('21%'), findsOneWidget);
+  });
+  shot('gm_aim', () => const AimPage(track: false), then: (t) async {
+    await _wait(t, 3);
+    await t.tap(find.text('Start'));
+    await _wait(t, 3);
+    await t.tapAt(t.getCenter(find.byType(Listener).last));
+    await _wait(t, 3);
+  });
+  shot('gm_touch', () => const TouchTest(), then: (t) async {
+    final g = await t.startGesture(const Offset(40, 100));
+    for (var i = 0; i < 20; i++) {
+      await g.moveBy(const Offset(14, 9));
+    }
+    await g.up();
+    await _wait(t, 3);
+    expect(find.textContaining('Fingers at once: 1'), findsOneWidget);
   });
   shot('pf_page', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await _wait(t, 4);
@@ -2377,6 +2455,9 @@ void main() {
     'offline': () => OfflineScreen(onRetry: () {}),
     'bots': () => const Scaffold(body: HomeScreen()),
     'settings': () => const Scaffold(body: SettingsScreen()),
+    'game': () => const GamePage(),
+    'gametools': () => const GameTools(shizuku: false, set: {}),
+    'gameguide': () => const GameAccessPage(),
     'wallet': () => const WalletScreen(),
     'topup': () => const TopUpScreen(),
     'buy': () => const BuyScreen(),

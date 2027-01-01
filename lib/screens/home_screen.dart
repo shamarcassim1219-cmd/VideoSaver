@@ -12,6 +12,7 @@ import '../core/bot_api.dart';
 import '../core/chat_keep.dart';
 import '../core/config.dart';
 import '../core/icon_grid.dart';
+import '../core/game_mode.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/nav.dart';
@@ -30,6 +31,7 @@ import '../music/social.dart';
 import 'buy_screen.dart';
 import 'cmd_page.dart';
 import 'downloads_page.dart';
+import 'game_page.dart';
 import 'steady_page.dart';
 import '../core/v2ray_state.dart';
 import 'v2ray_page.dart';
@@ -565,6 +567,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         _App('tg', 'Telegram', Icons.send_rounded, logo: _logo('tg'), off: !_on('tg'), count: TgAccountPage.unread),
         _App('dl', tx('Downloads'), Icons.download_rounded),
         if (Steady.here) const _App('net', 'SteadyNet', Icons.network_check_rounded),
+        if (GameMode.here) _App('game', tx('Game'), Icons.sports_esports_rounded),
         if (!isIos && V2RayState.on.value) const _App('v2ray', 'V2Ray', Icons.vpn_lock_rounded),
       ];
 
@@ -573,6 +576,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _notAvailable(context, x.name);
     } else if (x.key == 'net') {
       Navigator.of(context).push(smoothRoute(const SteadyPage()));
+    } else if (x.key == 'game') {
+      Navigator.of(context).push(smoothRoute(const GamePage()));
     } else if (x.key == 'v2ray') {
       Navigator.of(context).push(smoothRoute(const V2RayPage()));
     } else {

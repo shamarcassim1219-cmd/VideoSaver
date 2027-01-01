@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+   >
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -22,6 +23,11 @@
     <!-- SteadyNet keeps the mobile internet awake, also after the phone was started again -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Game Mode: the round button over a game (asked there), the recorder and the sound of the game -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- Chat "Location" attach: share your current location -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -131,6 +137,30 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the mobile data connection awake with a very small request, switched on by the user." />
         </service>
+        <!-- Game Mode: what lies over the game while it is played -->
+        <service
+            android:name=".GameService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse|mediaProjection">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Shows the game tools the user started over the game that is played." />
+        </service>
+        <activity
+            android:name=".GameAskActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Shizuku gives its line to the app here (only Android itself may call it) -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <service
             android:name=".SteadyTile"
             android:exported="true"
@@ -190,6 +220,7 @@
     </application>
 
     <queries>
+        <package android:name="moe.shizuku.privileged.api" />
         <!-- the games of the phone, for the Game mode of SteadyNet -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
