@@ -1710,10 +1710,17 @@ void main() {
   shot('ho_free', () { _managing = _noPro = true; return const Scaffold(body: HomeScreen()); }, then: (t) async {
     addTearDown(() => _managing = _noPro = false);
     await _wait(t, 10);
-    expect(find.text('All read'), findsOneWidget);
+    expect(find.text('Downloads'), findsOneWidget);
     expect(find.textContaining('Upgrade'), findsNothing);
     expect(find.textContaining('Buy'), findsNothing);
     expect(find.descendant(of: find.byType(LogoPic), matching: find.byType(Icon)).evaluate().length, find.byType(LogoPic).evaluate().length);
+  });
+  // music is switched off by the admin: the messages stand on top again
+  shot('ho_nomusic', () { _managing = true; Social.I.closed.value = true; return const Scaffold(body: HomeScreen()); }, then: (t) async {
+    addTearDown(() { _managing = false; Social.I.closed.value = false; });
+    await _wait(t, 10);
+    expect(find.text('Downloads'), findsOneWidget);
+    expect(find.byType(SongStage), findsNothing);
   });
   // Pro (a package with some parts) or Premium: never the "Get Pro" page, always the packages
   shot('pro_part', () => const Scaffold(body: SizedBox()), then: (t) async {
