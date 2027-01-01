@@ -448,7 +448,9 @@ async function answer(t) {
   try {
     while (!t.live && t.status !== 'closed' && lastUser()) {
       const seen = t.messages.at(-1), asks = wantsHuman(seen.text), state = teamNow(t), n = placeOf(t), waiting = !!t.q
-      const must = asks && t.asks > 0 && !waiting
+      const must = asks && !waiting
+      // "give me the admin": passed on at once, without a question and without waiting for the AI
+      if (must) { t.asks = (t.asks || 0) + 1; return needPerson(t) }
       let r = null
       try {
         r = await supportAnswer({
@@ -467,7 +469,7 @@ async function answer(t) {
       const first = !t.messages.some((m) => m.ai), reply = (first ? helloText(seen.text, t.lang) + '\n\n' : '') + r.reply
       if (r.report) report(t, r.report, r.forward && !t.q)   // passed on to a person: that is already a notification
       // what it says about the team must still be true
-      if (r.forward && !t.q) return needPerson(t, teamNow(t) === state && placeOf(t) === n ? reply : '', r.about)
+      if ((r.forward || r.person) && !t.q) return needPerson(t, r.forward && teamNow(t) === state && placeOf(t) === n ? reply : '', r.about)
       if (r.about && !t.q) t.about = r.about
       addMsg(t, 'admin', reply, '', true)
       if (!t.q) seenByAi(t)
