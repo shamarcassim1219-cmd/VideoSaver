@@ -521,8 +521,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               final tile = short ? 74.0 : 86.0, grid = lines * tile + (lines - 1) * tg;
               final hero = short ? 116.0 : 138.0;
               // the song goes up behind the clock; without music the messages stand there
-              final big = music ? (h * .405).clamp(short ? 196.0 : 250.0, 336.0) : head + hero;
-              final rows = ((h - bottom - big - gap - grid - gap - 38) / 68).floor().clamp(0, 5);
+              final least = music ? (h * .405).clamp(short ? 196.0 : 250.0, 336.0) : head + hero;
+              final chats = chatsNow.value == 'tg' ? BotApi.I.tguToken.isNotEmpty : BotApi.I.linked;
+              final free = h - bottom - least - gap - grid - gap, rows = chats ? ((free - 38) / 68).floor().clamp(0, 5) : 0;
+              // what is left over makes the picture of the song bigger
+              final big = music ? least + (free - (rows > 0 ? 38 + rows * 68 : 0)).clamp(0.0, h * .13) : least;
               // built once, not for every step of the movement
               final headRow = _head(false), headOver = _head(true), panel = RepaintBoundary(child: _panel(keys ? 16 : bottom)), recent = rows > 0 ? _Recent(rows) : null;
               final top3 = music ? RepaintBoundary(child: SongStage(over: clock)) : _Hero(onLink: () => _tap('wa'));
