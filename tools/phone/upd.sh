@@ -31,7 +31,7 @@ try none; sleep 15
 selfinstall() {
   adb push "$1" /data/local/tmp/n.apk > /dev/null; U=$(adb shell stat -c %U /data/data/$P | tr -d '\r')
   adb shell "cp /data/local/tmp/n.apk /data/data/$P/cache/update-99999.apk; chown $U:$U /data/data/$P/cache/update-99999.apk; restorecon /data/data/$P/cache/update-99999.apk"
-  adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb logcat -c
+  adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb shell am force-stop $P; adb logcat -c; # not running: the test door is in onCreate
   adb shell am start -W -n $P/.MainActivity --es selftest /data/data/$P/cache/update-99999.apk > /dev/null
   for i in $(seq 1 30); do sleep 2; adb shell dumpsys package $P | grep -q "versionCode=99999" && break; done
   echo "by itself after $((i * 2)) s: $(adb shell dumpsys package $P | grep -m1 versionCode | tr -d '\r')" >> $R
