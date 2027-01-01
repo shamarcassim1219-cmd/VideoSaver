@@ -72,16 +72,23 @@ String _err(Object e) => e is BotError
                 : e.message)
     : tr('dlFailed');
 
-String _ago(BuildContext c, int ms) {
+/// Which day it was counts, not how many times 24 hours went by: last night is "Yesterday", never "0d".
+String _ago(BuildContext c, int ms) => agoText(c, ms);
+
+@visibleForTesting
+String agoText(BuildContext c, int ms, {bool clock = false, DateTime? at}) {
   if (ms <= 0) return '';
-  final t = DateTime.fromMillisecondsSinceEpoch(ms), now = DateTime.now();
-  final d = now.difference(t);
+  final t = DateTime.fromMillisecondsSinceEpoch(ms), now = at ?? DateTime.now(), d = now.difference(t);
   if (d.inMinutes < 1) return tr('justNow');
   if (d.inHours < 1) return '${d.inMinutes}m';
-  if (now.day == t.day && d.inHours < 24) return TimeOfDay.fromDateTime(t).format(c);
-  if (d.inDays < 7) return '${d.inDays}d';
-  return MaterialLocalizations.of(c).formatShortDate(t);
+  final time = TimeOfDay.fromDateTime(t).format(c), days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(t.year, t.month, t.day)).inDays;
+  if (days == 0) return time;
+  final l = MaterialLocalizations.of(c), day = days == 1 ? tx('Yesterday') : t.year == now.year || days < 180 ? l.formatShortMonthDay(t) : l.formatShortDate(t);
+  return clock ? '$day\n$time' : day;
 }
+
+/// The day and the time, for a status.
+String _when(BuildContext c, int ms) => agoText(c, ms, clock: true);
 
 String _time(BuildContext c, int ms) =>
     ms <= 0 ? '' : '${MaterialLocalizations.of(c).formatShortDate(DateTime.fromMillisecondsSinceEpoch(ms))}  ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(ms)).format(c)}';
@@ -716,7 +723,7 @@ Widget _row({required Widget lead, required String title, String sub = '', Color
           ),
           const SizedBox(width: 8),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            if (trail.isNotEmpty) Text(trail, style: TextStyle(fontSize: 13.5, color: badge > 0 ? VC.green : VC.sub)),
+            if (trail.isNotEmpty) Text(trail, textAlign: TextAlign.end, style: TextStyle(height: trail.contains('\n') ? 1.3 : null, fontSize: 13.5, color: badge > 0 ? VC.green : VC.sub)),
             if (badge > 0)
               Container(
                 margin: const EdgeInsets.only(top: 4),
@@ -5937,7 +5944,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15.5)),
-                        Text(_ago(context, ((_m['at'] as num?) ?? 0).toInt()), style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                        Text(_when(context, ((_m['at'] as num?) ?? 0).toInt()).replaceAll('\n', ', '), style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
                       ]),
                     ),
                     if (media)
@@ -6126,7 +6133,7 @@ class StatusesPage extends StatelessWidget {
                 : _StoryRing(at: ((m['at'] as num?) ?? 0).toInt(), jid: m['jid'].toString(), child: _Avatar(m['name'].toString(), size: 38, jid: m['jid']?.toString())),
             title: _name(m),
             sub: (m['text'] ?? '').toString().isNotEmpty ? m['text'].toString() : tr('k_$kind'),
-            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            trail: _when(c, ((m['at'] as num?) ?? 0).toInt()),
             badge: items.length > 1 ? items.length : 0,
             trailing: Icon(_kindIcon[kind] ?? Icons.notes_rounded, size: 16, color: VC.sub),
             onLongPress: () => _copyText(c, (m['text'] ?? '').toString()),
@@ -6164,7 +6171,7 @@ class DeletedStatusesPage extends StatelessWidget {
             lead: _Avatar(m['name'].toString(), size: 42, jid: m['jid']?.toString()),
             title: m['name'].toString(),
             sub: (m['text'] ?? '').toString().isNotEmpty ? m['text'].toString() : tr('k_$kind'),
-            trail: _ago(c, ((m['del'] as num?) ?? 0).toInt()),
+            trail: _when(c, ((m['del'] as num?) ?? 0).toInt()),
             trailing: Icon(_kindIcon[kind] ?? Icons.notes_rounded, size: 16, color: VC.sub),
             onLongPress: () => _copyText(c, (m['text'] ?? '').toString()),
             onTap: () => _openStories(c, m['name'].toString(), [m]),

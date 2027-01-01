@@ -1781,7 +1781,9 @@ void main() {
     Music.I.test(songs(), position: 61000);
     return const MusicPageHome();
   }, then: (t) async {
-    expect(find.text('Popular artists'), findsOneWidget);
+    expect(find.text('Mihiran'), findsWidgets);
+    expect(find.text('Made for you'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m1_top.png'));
     await t.drag(find.byType(CustomScrollView).first, const Offset(0, -560));
     await _wait(t, 8);
     expect(find.text('More like'), findsWidgets);
@@ -1838,6 +1840,18 @@ void main() {
     await _wait(t, 8);
     expect(find.text('+94777654321'), findsOneWidget);
   });
+  testWidgets('how long ago', (t) async {
+    late BuildContext c;
+    await t.pumpWidget(_app(Builder(builder: (x) { c = x; return const SizedBox(); })));
+    final now = DateTime(2027, 1, 1, 18, 58);
+    String f(DateTime d, [bool clock = false]) => agoText(c, d.millisecondsSinceEpoch, at: now, clock: clock);
+    expect(f(DateTime(2027, 1, 1, 18, 40)), '18m');
+    expect(f(DateTime(2027, 1, 1, 8, 15)), contains('8:15'));
+    expect(f(DateTime(2026, 12, 31, 20, 15)), 'Yesterday'); // 22 hours ago: it said "0d"
+    expect(f(DateTime(2026, 12, 31, 20, 15), true), allOf(startsWith('Yesterday'), contains('8:15')));
+    expect(f(DateTime(2026, 12, 31, 1, 0)), 'Yesterday');
+    expect(f(DateTime(2026, 12, 30, 23, 0)), 'Dec 30');
+  });
   test('links and numbers in a message', () {
     List<String> n(String t) => [for (final m in phoneRe.allMatches(t)) m[0]!];
     expect(n('call 0771234567 or +94 77 123 4567, 94771234567.'), ['0771234567', '+94 77 123 4567', '94771234567']);
@@ -1851,6 +1865,7 @@ void main() {
     expect(firstLink('a (https://x.com/a).'), 'https://x.com/a');
   });
   shot('m2_search', () { Music.I.test([]); return const MusicSearch(); }, then: (t) async {
+    expect(t.testTextInput.isVisible, true); // the keyboard is there without another tap
     await t.enterText(find.byType(TextField), 'bathiya santhush');
     await _wait(t);
     expect(find.text('Hitha Nambara Thaleta'), findsOneWidget);
@@ -1866,6 +1881,21 @@ void main() {
     await _wait(t);
     expect(find.text('Bathiya Santhush'), findsOneWidget);
   });
+  shot('m1_deck', () { Music.I.test(songs(), position: 61000); return const MusicPageHome(); }, then: (t) async {
+    addTearDown(() { for (final s in songs()) { if (Music.I.isLiked(s)) Music.I.like(s); } });
+    await _wait(t, 8);
+    for (final s in songs()) { if (!Music.I.isLiked(s)) Music.I.like(s); }
+    await t.fling(find.byType(CustomScrollView).first, const Offset(0, 420), 1200); // pulled down: made again, now with what is liked
+    await _wait(t, 24);
+    expect(find.text('Daily mix 1'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m1_deck0.png'));
+    await t.drag(find.byType(PageView).first, const Offset(-290, 0));
+    await _wait(t, 10);
+    expect(find.text('Daily mix 1'), findsNothing); // the next one is in the middle now
+    expect(find.text('Play'), findsOneWidget);
+  });
+  shot('m3_black', () { Music.I..test(songs(), i: 3, position: 84000)..setLook(PlayerLook.vinyl)..setSound((x) => x.black = true); return const PlayerPage(); }, then: (t) async => Music.I.setSound((x) => x.black = false));
+  shot('m3_paused', () { Music.I..test(songs(), i: 4, position: 84000, on: false)..setLook(PlayerLook.vinyl); return const PlayerPage(); });
   shot('m3_card', () { Music.I..test(songs(), position: 84000)..setLook(PlayerLook.card); return const PlayerPage(); });
   shot('m3_full', () { Music.I..test(songs(), i: 1, position: 84000)..setLook(PlayerLook.full); return const PlayerPage(); });
   shot('m3_vinyl', () { Music.I..test(songs(), i: 2, position: 84000)..setLook(PlayerLook.vinyl); return const PlayerPage(); }, then: (t) async {
