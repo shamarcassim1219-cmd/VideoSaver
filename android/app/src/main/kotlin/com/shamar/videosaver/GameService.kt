@@ -161,8 +161,12 @@ class GameService : Service() {
     private fun upd(v: View) { try { wm.updateViewLayout(v, places[v] ?: return) } catch (_: Exception) {} }
 
     override fun onConfigurationChanged(n: Configuration) {
-        super.onConfigurationChanged(n)
-        // the screen was turned
+        super.onConfigurationChanged(n); turned()
+    }
+
+    private val laid = Point() // the screen for which everything was put in its place
+    /** The screen was turned, or has another size. Android 10 does not always tell, so the beat looks too. */
+    private fun turned() {
         closePanel(); off(card); card = null; if (cover != null) { off(cover); cover = null; ball?.visibility = View.VISIBLE }
         main.postDelayed({ if (me === this && began != 0L) { off(ball); ball = null; makeBall(); for (k in keys.values) off(k); keys.clear(); off(bar); bar = null; off(cross); cross = null; if (lens != null) closeLens(); off(dot); dot = null; draw() } }, 250)
     }
@@ -200,6 +204,7 @@ class GameService : Service() {
     private val beat = object : Runnable {
         override fun run() {
             if (began == 0L) return
+            if (ball != null && size() != laid) turned()
             main.postDelayed(this, 1000)
             tick++
             val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -264,6 +269,7 @@ class GameService : Service() {
 
     // ---------------- the round button ----------------
     private fun makeBall() {
+        size().let { laid.set(it.x, it.y) }
         val s = size(); val d = dp(46); val left = GameStore.prefs(this).getBoolean("ballLeft", true)
         val b = GameBall(this, "Z", true, { dx, dy, over -> val v = ball; val p = v?.let { places[it] }
             if (v != null && p != null) { val z = size(); p.x = (p.x + dx).coerceIn(-d / 4, z.x - d * 3 / 4); p.y = (p.y + dy).coerceIn(0, z.y - d)
