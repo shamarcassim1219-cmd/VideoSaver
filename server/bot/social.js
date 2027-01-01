@@ -88,6 +88,8 @@ async function get(url, opt = {}, ms = 15_000) {
     u = new URL(r.headers.get('location'), u).toString()
   }
 }
+/** The same careful fetch for other files of this server. */
+export const safeGet = (url, opt, ms) => get(url, opt, ms)
 const https = (u) => typeof u === 'string' && /^https:\/\//.test(u)
 const numOr = (v) => (v !== null && v !== '' && Number.isFinite(+v) ? +v : null)
 

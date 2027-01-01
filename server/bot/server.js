@@ -1539,7 +1539,7 @@ async function handle(req, res) {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/tr' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/sticker-info' || p === '/api/chat/sticker-pack' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/forward' || p === '/api/search' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/tr' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/sticker-info' || p === '/api/chat/sticker-pack' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/forward' || p === '/api/search' || p === '/api/chat/invite' || p === '/api/chat/link' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply' || p === '/api/status/like') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
@@ -2259,7 +2259,7 @@ async function handle(req, res) {
         const jid = String(body.jid || ''); const text = String(body.text || '').trim()
         if (!jid) return send(res, 400, { error: 'no_jid' })
         if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
-        try { await s.sendText(jid, text, body.reply ? String(body.reply).slice(0, 80) : undefined) } catch { return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' }) }
+        try { await s.sendText(jid, text, body.reply ? String(body.reply).slice(0, 80) : undefined, body.card !== false) } catch { return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' }) }
         return send(res, 200, { ok: true, ...(await s.chatMsgs(jid)) })
       }
       case '/api/chat/tr': {   // a chat in two languages
@@ -2487,6 +2487,32 @@ async function handle(req, res) {
           if (e.message === 'not_connected') return send(res, 409, { error: 'not_connected', message: 'Your linked WhatsApp is reconnecting. Try again shortly.' })
           return send(res, 502, { error: 'failed', message: 'WhatsApp did not save the contact. Try again.' })
         }
+      }
+      // a group link that was tapped: who it is, and with `join` go in
+      case '/api/chat/invite': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s?.inviteInfo) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const link = String(body.link || '').slice(0, 300)
+        try { return send(res, 200, { ok: true, ...(body.join === true ? await s.joinByLink(link) : await s.inviteInfo(link)) }) } catch (e) {
+          const [code, message] = { bad_link: [400, 'That is not a WhatsApp group link.'], gone: [404, 'This invite link does not work any more.'], not_connected: [409, 'Your linked WhatsApp is reconnecting. Try again shortly.'], slow_down: [429, 'Too many groups at once. Try again a little later.'] }[e.message] || [502, 'Could not join this group. Try again.']
+          return send(res, code, { error: e.message === 'gone' ? 'invite_gone' : e.message || 'failed', message })
+        }
+      }
+      // what a link that is being written will look like
+      case '/api/chat/link': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s?.linkCard) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const now = Date.now()
+        s.cards = (s.cards || []).filter((x) => now - x < 60_000)
+        if (s.cards.length >= 30) return send(res, 200, { ok: true, none: true })
+        s.cards.push(now)
+        return send(res, 200, { ok: true, ...(await s.linkCard(String(body.link || '').slice(0, 2000))) })
       }
       case '/api/chat/leave': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })

@@ -62,7 +62,7 @@ class _TopPicks extends StatelessWidget {
     return _calm(
       context,
       SizedBox(
-        height: w + 82,
+        height: w + 70,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -75,38 +75,180 @@ class _TopPicks extends StatelessWidget {
   }
 }
 
+/// Three covers, one in front of the two others. [w]: the width of the whole fan.
+class _Fan extends StatelessWidget {
+  final List<Song> art;
+  final String name;
+  final double w;
+  const _Fan(this.art, this.name, this.w);
+  @override
+  Widget build(BuildContext context) {
+    final mid = w * .64, side = w * .52;
+    Widget one(Song? s, double z) => DecoratedBox(
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(z * .15), boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 22, offset: Offset(0, 10))]),
+          child: Cover(s ?? Song(id: name, title: ''), size: z, radius: z * .15, px: 302),
+        );
+    return SizedBox(
+      width: w,
+      height: mid,
+      child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+        if (art.length > 1) Positioned(left: w * .03, child: Transform.rotate(angle: -.16, child: one(art[1], side))),
+        if (art.length > 2) Positioned(right: w * .03, child: Transform.rotate(angle: .16, child: one(art[2], side))),
+        one(art.firstOrNull, mid),
+      ]),
+    );
+  }
+}
+
+/// Plays a mix right from its card: its songs are looked for first.
+class _MixPlay extends StatefulWidget {
+  final _Pick p;
+  const _MixPlay(this.p);
+  @override
+  State<_MixPlay> createState() => _MixPlayState();
+}
+
+class _MixPlayState extends State<_MixPlay> {
+  bool _busy = false;
+
+  Future<void> _go() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final l = await widget.p.load();
+      if (!mounted) return;
+      l.isEmpty ? _say(context, tx('Nothing here yet')) : Music.I.play(l);
+    } catch (_) {
+      if (mounted) _say(context, tx('No internet. Try again.'));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: tx('Play'),
+        child: Material(
+          color: Look.pearl,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _go,
+            child: SizedBox(width: 50, height: 50, child: _busy ? const Padding(padding: EdgeInsets.all(15), child: CircularProgressIndicator(strokeWidth: 2.6, color: Look.ink)) : const Icon(Icons.play_arrow_rounded, color: Look.ink, size: 30)),
+          ),
+        ),
+      );
+}
+
 class _PickCard extends StatelessWidget {
   final _Pick p;
   const _PickCard(this.p);
   @override
   Widget build(BuildContext context) {
-    final art = p.art, base = Color.lerp(Look.tones(art.firstOrNull?.id ?? p.name)[1], const Color(0xFF121216), .35)!;
+    final art = p.art;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(28),
-      child: ColoredBox(
-        color: base,
-        child: LayoutBuilder(builder: (context, b) {
-          final w = b.maxWidth;
-          return Stack(children: [
-            Positioned(left: 0, right: 0, top: 0, height: w, child: _Four(art, p.name, radius: 0)),
-            Positioned(left: 0, right: 0, top: w * .42, height: w * .58 + 1, child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0, .72, 1], colors: [base.withAlpha(0), base.withAlpha(215), base])))),
-            Positioned(
-              left: 18,
-              right: 16,
-              bottom: 16,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(tx('Made for you').toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xC7FFFFFF), fontSize: 13, letterSpacing: .6, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 3),
-                Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 24, height: 1.15, letterSpacing: -.5, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 4),
-                Text('${p.sub}\n', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xD1FFFFFF), fontSize: 15.5, height: 1.25)),
-              ]),
-            ),
-            Positioned.fill(child: Material(type: MaterialType.transparency, child: InkWell(onTap: () => _open(context, SongList(p.name, p.load, cover: art.firstOrNull))))),
-          ]);
-        }),
-      ),
+      borderRadius: BorderRadius.circular(34),
+      child: LayoutBuilder(builder: (context, b) {
+        final w = b.maxWidth;
+        return Stack(children: [
+          Positioned.fill(child: SongGlow(art.firstOrNull ?? Song(id: p.name, title: ''))),
+          Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(34), border: Border.all(color: _white.withAlpha(30))))),
+          Positioned(left: 0, right: 0, top: 26, child: Center(child: _Fan(art, p.name, w * .98))),
+          Positioned.fill(child: Material(type: MaterialType.transparency, child: InkWell(onTap: () => _open(context, SongList(p.name, p.load, mix: p))))),
+          Positioned(
+            left: 20,
+            right: 16,
+            bottom: 18,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(
+                child: IgnorePointer(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 25, height: 1.12, letterSpacing: -.6, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 5),
+                    Text(p.sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xC7FFFFFF), fontSize: 14, height: 1.28)),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 10),
+              _MixPlay(p),
+            ]),
+          ),
+        ]);
+      }),
     );
+  }
+}
+
+/// The head of a mix: its covers in their own light, the name, and two big buttons.
+class _MixHead extends StatelessWidget {
+  final _Pick p;
+  final List<Song>? l; // null = still looking
+  const _MixHead(this.p, this.l);
+
+  static String _long(List<Song> l) {
+    final m = l.fold<int>(0, (a, s) => a + s.ms) ~/ 60000;
+    return m < 1 ? '' : m < 60 ? '$m min' : '${m ~/ 60} h ${m % 60} min';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final art = p.art.isNotEmpty ? p.art : [...?l].where((s) => s.thumb.isNotEmpty).take(3).toList();
+    final top = MediaQuery.viewPaddingOf(context).top, w = math.min(MediaQuery.sizeOf(context).width, 460.0), songs = l ?? const <Song>[], on = songs.isNotEmpty;
+    final time = _long(songs);
+    Widget pill(IconData i, String t, bool full, VoidCallback f) => Expanded(
+          child: Opacity(
+            opacity: on ? 1 : .45,
+            child: Material(
+              color: full ? VC.green : VC.card,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: on ? f : null,
+                child: SizedBox(
+                  height: 54,
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(i, color: full ? VC.on : VC.text, size: full ? 27 : 22),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: full ? VC.on : VC.text))),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        );
+    return Stack(children: [
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        height: (top + w * .58 + 120).floorToDouble(), // half a pixel at its end would be a line
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (r) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0, .45, .97], colors: [Colors.white, Color(0xCCFFFFFF), Color(0x00FFFFFF)]).createShader(r),
+          child: SongGlow(art.firstOrNull ?? Song(id: p.name, title: '')),
+        ),
+      ),
+      Padding(
+        padding: EdgeInsets.fromLTRB(20, top + 10, 20, 12),
+        child: Column(children: [
+          Align(alignment: Alignment.centerLeft, child: _Round(Icons.arrow_back_rounded, tx('Back'), () => Navigator.of(context).pop(), deep: true)),
+          const SizedBox(height: 8),
+          _Fan(art, p.name, w * .8),
+          const SizedBox(height: 30),
+          Text(p.name, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 35, height: 1.12, letterSpacing: -1.1, fontWeight: FontWeight.w800, color: VC.text)),
+          if (p.sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(p.sub, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, height: 1.35, color: VC.sub))),
+          if (on) Padding(padding: const EdgeInsets.only(top: 5), child: Text('${tx('{n} songs', {'n': '${songs.length}'})}${time.isEmpty ? '' : '  ·  $time'}', style: TextStyle(fontSize: 13.5, color: VC.sub))),
+          const SizedBox(height: 20),
+          Row(children: [
+            pill(Icons.play_arrow_rounded, tx('Play'), true, () => Music.I.play(songs)),
+            const SizedBox(width: 11),
+            pill(Icons.shuffle_rounded, tx('Shuffle'), false, () {
+              if (!Music.I.shuffle) Music.I.setShuffle();
+              Music.I.play(songs, math.Random().nextInt(songs.length));
+            }),
+          ]),
+        ]),
+      ),
+    ]);
   }
 }
 
