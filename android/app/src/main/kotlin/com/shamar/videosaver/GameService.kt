@@ -583,7 +583,7 @@ class GameService : Service() {
         val words = GameLook.words(this, t("Tap the places in order", "තැන් පිළිවෙලට ඔබන්න", "இடங்களை வரிசையாக அழுத்தவும்"), 13.5f, GameLook.TEXT, true).apply { maxWidth = dp(190) }
         var again = false; lateinit var v: GamePoints; lateinit var b: LinearLayout
         v = GamePoints(this) { words.text = if (v.l.isEmpty()) t("Tap the places in order", "තැන් පිළිවෙලට ඔබන්න", "இடங்களை வரிசையாக அழுத்தவும்") else t("${v.l.size} places. Drag to move.", "තැන් ${v.l.size}. ඇදලා තැන හදන්න.", "${v.l.size} இடங்கள். இழுத்து நகர்த்தவும்.") }
-        b = bottomBar(words, listOf(Triple(t("Repeat: off", "Repeat: off", "Repeat: off"), false) { again = !again; (b.getChildAt(1) as TextView).text = if (again) "Repeat: on" else "Repeat: off" }, Triple("↶", false) { if (v.l.isNotEmpty()) v.l.removeAt(v.l.size - 1); v.invalidate() }, Triple("✕", false) { uncover() }, Triple("✓", true) {
+        b = bottomBar(words, listOf(Triple(t("Repeat: off", "Repeat: off", "Repeat: off"), false) { again = !again; (b.getChildAt(1) as TextView).text = if (again) "Repeat: on" else "Repeat: off" }, Triple("↶", false) { if (v.l.isNotEmpty()) v.l.removeAt(v.l.size - 1); v.invalidate() }, Triple("✕", false) { uncover() }, Triple(t("Save", "Save", "Save"), true) {
             if (v.l.isNotEmpty()) { val s = size(); val ev = JSONArray(); var at = 0; for (p in v.l) { val x = p[0] / s.x.toDouble(); val y = p[1] / s.y.toDouble(); ev.put(JSONArray(listOf(at, 0, 0, x, y))); ev.put(JSONArray(listOf(at + 45, 1, 0, x, y))); at += 120 }; fresh("macro", ev, again) }
         }))
         full(v, b)
@@ -595,7 +595,7 @@ class GameService : Service() {
         lateinit var v: GameTape
         val clock = object : Runnable { override fun run() { if (cover == null || v.parent == null) return; words.text = "● %.1f s".format(v.ms / 1000f); if (v.ms < 20_000) main.postDelayed(this, 100) else store(v) } }
         v = GameTape(this) { main.post(clock) }
-        full(v, bottomBar(words, listOf(Triple("↺", false) { uncover(); tape() }, Triple("✕", false) { uncover() }, Triple("✓", true) { store(v) })))
+        full(v, bottomBar(words, listOf(Triple("↺", false) { uncover(); tape() }, Triple("✕", false) { uncover() }, Triple(t("Save", "Save", "Save"), true) { store(v) })))
     }
     private fun store(v: GameTape) {
         if (v.ev.isEmpty()) return

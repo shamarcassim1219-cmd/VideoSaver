@@ -42,8 +42,8 @@ class _GameToolsState extends State<GameTools> {
     _Tool('heat', 'Heat alert', Icons.thermostat_rounded, 'Tells you when the phone gets too hot.', ['Choose the heat below.', 'A small card comes over the game.']),
     _Tool('rest', 'Break time', Icons.timer_rounded, 'Tells you when you played long enough.', ['Choose the time below.']),
     _Tool('sound', 'Sound', Icons.volume_up_rounded, 'Volume, clearer sound or more bass.', [_open, 'Tap Sound and choose one.', 'Some phones do not allow it.']),
-    _Tool('macro', 'Macro', Icons.touch_app_rounded, 'One button that taps some places for you.', [_open, 'Tap Macro, then + Macro.', 'Tap the places in order and press ✓.', 'A small button stays on the screen. Hold it to move it.'], shell: true),
-    _Tool('combo', 'Combo', Icons.gesture_rounded, 'Records your fingers once and plays them again.', [_open, 'Tap Combo and touch the screen like in the game.', 'Press ✓. Its button stays on the screen.'], shell: true),
+    _Tool('macro', 'Macro', Icons.touch_app_rounded, 'One button that taps some places for you.', [_open, 'Tap Macro, then + Macro.', 'Tap the places in order and press Save.', 'A small button stays on the screen. Hold it to move it.'], shell: true),
+    _Tool('combo', 'Combo', Icons.gesture_rounded, 'Records your fingers once and plays them again.', [_open, 'Tap Combo and touch the screen like in the game.', 'Press Save. Its button stays on the screen.'], shell: true),
     _Tool('shot', 'Screenshot', Icons.photo_camera_rounded, 'A picture of the game without the buttons.', [_open, 'Tap Screenshot. It is in Pictures/Zonara.'], shell: true),
     _Tool('silence', 'Silence', Icons.notifications_off_rounded, 'No messages drop down over the game.', [_open, 'Tap Silence. It is switched off again when the game ends.'], shell: true),
     _Tool('clean', 'Clean RAM', Icons.cleaning_services_rounded, 'Closes other apps that wait in the background.', [_open, 'Tap Clean RAM. You see how much is free now.'], shell: true),
@@ -528,7 +528,7 @@ class _DemoPaint extends CustomPainter {
         c.drawCircle(Offset(q.left + 8.5 + 13 * on, q.center.dy), 6, Paint()..color = on > .5 ? Look.ink : Colors.white);
         finger(at(1), part(.3, .42));
       case 'g_pair':
-        row(0, v < .5 ? 'Pairing code  482 915' : 'Shizuku: 482 915 ➤', hot: true);
+        row(0, v < .5 ? 'Pairing code  482 915' : 'Shizuku:  482 915', hot: true);
         row(1, 'Pairing');
         row(2, 'Start', hot: v > .7);
         finger(v < .7 ? at(0) : at(2), v < .7 ? part(.45, .6) : part(.76, .88));
