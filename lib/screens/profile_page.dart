@@ -54,7 +54,7 @@ Future<bool> changeMyPhoto(BuildContext context, {ImageSource from = ImageSource
   return true;
 }
 
-/// The top of the Profile page: the photo with its edit button, the username, the email.
+/// The top of the Profile page: the photo and the username.
 class ProfileHead extends StatefulWidget {
   const ProfileHead({super.key});
   @override
@@ -151,63 +151,42 @@ class _ProfileHeadState extends State<ProfileHead> {
   @override
   Widget build(BuildContext context) {
     final name = '${Social.I.me?['name'] ?? ''}';
-    return Column(children: [
-      const SizedBox(height: 10),
-      Semantics(
-        button: true,
-        label: tx('Profile photo'),
-        child: GestureDetector(
-          key: const ValueKey('pf-photo'),
-          onTap: _photo,
-          child: SizedBox(
-            width: 148,
-            height: 148,
-            child: Stack(children: [
-              // a thin ring around the photo; it turns while the photo is on its way
-              Positioned.fill(child: _busy ? CircularProgressIndicator(strokeWidth: 3, color: VC.green) : DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: VC.line, width: 2)))),
-              const Center(child: MyFace(size: 130)),
-              Positioned(
-                right: 2,
-                bottom: 4,
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: VC.bg, width: 4), gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card)),
-                  child: const Icon(Icons.edit_rounded, size: 19, color: Look.ink),
-                ),
-              ),
-            ]),
-          ),
-        ),
-      ),
-      const SizedBox(height: 14),
-      Text(name.isEmpty ? tx('No username yet') : '@$name', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700, letterSpacing: -.5, color: VC.text)),
-      const SizedBox(height: 2),
-      Text(AccountApi.I.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: VC.sub)),
-      if (_err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_err, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: VC.red))),
-      const SizedBox(height: 22),
-      VCard(
-        padding: EdgeInsets.zero,
-        radius: 28,
-        child: InkWell(
-          key: const ValueKey('pf-name'),
-          onTap: _name,
+    Widget row(String key, VoidCallback f, Widget lead, String title, String sub, Widget end) => InkWell(
+          key: ValueKey(key),
+          onTap: f,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 11, 14, 11),
             child: Row(children: [
-              AppIcon(Icons.alternate_email_rounded, VC.icon, size: 38),
+              SizedBox(width: 42, height: 42, child: Center(child: lead)),
               const SizedBox(width: 13),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(name.isEmpty ? tx('Choose a username') : tx('Change username'), style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w500, color: VC.text)),
-                  if (_locked) Text(againText(_next), style: TextStyle(fontSize: 13.5, color: VC.sub)),
+                  Text(title, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w500, color: VC.text)),
+                  if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 13.5, color: VC.sub)),
                 ]),
               ),
-              Icon(_locked ? Icons.lock_clock_rounded : Icons.chevron_right_rounded, color: VC.chevron),
+              end,
             ]),
           ),
-        ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      VCard(
+        padding: EdgeInsets.zero,
+        radius: 28,
+        child: Column(children: [
+          row('pf-photo', _photo, const MyFace(size: 42), tx('Profile photo'), '', _busy ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)) : Icon(Icons.edit_rounded, size: 21, color: VC.chevron)),
+          Divider(height: .6, thickness: .6, indent: 71, color: VC.rowLine),
+          row(
+            'pf-name',
+            _name,
+            AppIcon(Icons.alternate_email_rounded, VC.icon, size: 38),
+            name.isEmpty ? tx('Choose a username') : '@$name',
+            _locked ? againText(_next) : name.isEmpty ? '' : tx('Change username'),
+            Icon(_locked ? Icons.lock_clock_rounded : Icons.edit_rounded, size: 21, color: VC.chevron),
+          ),
+        ]),
       ),
+      if (_err.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(8, 10, 8, 0), child: Text(_err, style: TextStyle(fontSize: 14, color: VC.red))),
       const SizedBox(height: 14),
     ]);
   }

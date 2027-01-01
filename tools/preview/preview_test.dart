@@ -730,7 +730,11 @@ void main() {
   });
   shot('pf_page', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await _wait(t, 4);
-    await t.tap(find.text('@shamar'));
+    await t.tap(find.text('@shamar')); // the name alone opens nothing
+    await _wait(t, 3);
+    expect(find.text('Delete account'), findsNothing);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pf_set.png'));
+    await t.tap(find.byKey(const ValueKey('pf-edit')));
     await _wait(t, 8);
     expect(find.text('Profile'), findsOneWidget);
     expect(find.text('Change username'), findsOneWidget);
@@ -738,7 +742,7 @@ void main() {
   });
   shot('pf_name', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await _wait(t, 4);
-    await t.tap(find.text('@shamar'));
+    await t.tap(find.byKey(const ValueKey('pf-edit')));
     await _wait(t, 8);
     await t.tap(find.byKey(const ValueKey('pf-name')));
     await _wait(t, 6);
@@ -756,7 +760,7 @@ void main() {
   shot('pf_locked', () { _nameNext = DateTime.now().millisecondsSinceEpoch + 5 * 86400000 - 60000; return const Scaffold(body: SettingsScreen()); }, then: (t) async {
     addTearDown(() => _nameNext = 0);
     await _wait(t, 4);
-    await t.tap(find.text('@shamar'));
+    await t.tap(find.byKey(const ValueKey('pf-edit')));
     await _wait(t, 8);
     expect(find.text('You can change it again in 5 days'), findsOneWidget);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pf_lockrow.png'));
@@ -766,14 +770,14 @@ void main() {
   });
   shot('pf_ways', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await _wait(t, 4);
-    await t.tap(find.text('@shamar'));
+    await t.tap(find.byKey(const ValueKey('pf-edit')));
     await _wait(t, 8);
     await t.tap(find.byKey(const ValueKey('pf-photo')));
     await _wait(t, 6);
     expect(find.byKey(const ValueKey('pf-way-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('pf-way-2')), findsOneWidget);
   });
-  shot('pf_crop', () => RoundCrop(File('tools/preview/note_wide.jpg').readAsBytesSync()), then: (t) async {
+  shot('pf_crop', () => RoundCrop(File('tools/preview/pics/note_wide.jpg').readAsBytesSync()), then: (t) async {
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 600)));
     await _wait(t, 6);
     await t.tap(find.byIcon(Icons.rotate_right_rounded));
@@ -783,7 +787,7 @@ void main() {
     expect(find.byType(RawImage), findsWidgets);
   });
   shot('7_delete', () => const Scaffold(body: SettingsScreen()), then: (t) async {
-    await t.tap(find.text('Zonara').first);
+    await t.tap(find.byKey(const ValueKey('pf-edit')));
     await _wait(t, 8);
     await t.ensureVisible(find.text('Delete account').first);
     await _wait(t, 2);
