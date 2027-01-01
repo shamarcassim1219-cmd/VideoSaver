@@ -2058,7 +2058,6 @@ void main() {
     await _wait(t, 6);
   });
   shot('dr_channel', () => const ChannelPage('general'), then: (t) async {
-    ChatKeep.drop();
     await _wait(t, 12);
     await t.enterText(find.byType(TextField), 'මම පස්සේ මේක');
     await _wait(t, 8);
@@ -2080,25 +2079,25 @@ void main() {
     expect(find.textContaining('Draft: මම පස්සේ මේක', findRichText: true), findsOneWidget);
     addTearDown(() => Drafts.set('com', 'general', ''));
   });
-  shot('dr_chats', () => const ChatPage(jid: '94770000008@s.whatsapp.net', name: 'Dilini'), then: (t) async {
+  shot('dr_chats', () => const ChatPage(jid: '94770000007@s.whatsapp.net', name: 'Ruwan'), then: (t) async {
     await _wait(t, 8);
     await t.enterText(find.byType(TextField).first, 'හෙට එනවා කියලා');
     await _wait(t, 3);
     await t.pumpWidget(const SizedBox()); // gone back before anything was sent
     await _wait(t, 3);
-    expect(Drafts.of(BotApi.I.number, '94770000008@s.whatsapp.net'), 'හෙට එනවා කියලා');
+    expect(Drafts.of(BotApi.I.number, '94770000007@s.whatsapp.net'), 'හෙට එනවා කියලා');
     await t.pumpWidget(_app(const ChatsPage()));
     await _wait(t, 10);
     expect(find.text('Draft:'), findsOneWidget);
-    expect(t.getTopLeft(find.text('Dilini').last).dy, lessThan(t.getTopLeft(find.text('Sahan').last).dy)); // above the newest chat
+    expect(t.getTopLeft(find.textContaining('Ruwan Silva').last).dy, lessThan(t.getTopLeft(find.text('Sahan').last).dy)); // above the newest chat
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/dr_list.png'));
     await t.pumpWidget(const SizedBox());
-    await t.pumpWidget(_app(const ChatPage(jid: '94770000008@s.whatsapp.net', name: 'Dilini')));
+    await t.pumpWidget(_app(const ChatPage(jid: '94770000007@s.whatsapp.net', name: 'Ruwan')));
     await _wait(t, 8);
     expect(find.text('හෙට එනවා කියලා'), findsOneWidget);
     await t.enterText(find.byType(TextField).first, '');
     await _wait(t, 8);
-    expect(Drafts.of(BotApi.I.number, '94770000008@s.whatsapp.net'), '');
+    expect(Drafts.of(BotApi.I.number, '94770000007@s.whatsapp.net'), '');
   });
   shot('k1_community_dark', () { VC.apply(true); return const MusicPageHome(tab: 3); }, then: (t) async => _wait(t, 30));
   shot('k3_channel', () => const ChannelPage('general'), then: (t) async {
