@@ -1455,4 +1455,5 @@ const Map<String, List<String>> kUi = {
   'A new music Home': ['අලුත් music Home එකක්', 'புதிய music Home'],
   'Swipe through your mixes and play them with one tap.': ['Mix swipe කරලා බලන්න. එක tap එකෙන් play වෙනවා.', 'Mix-களை swipe செய்து பார்க்கவும். ஒரே tap-இல் play ஆகும்.'],
   'Group links open in Zonara': ['Group links Zonara එකේම open වෙනවා', 'Group links Zonara-விலேயே திறக்கும்'],
+  'Zonara closes for a moment': ['Zonara පොඩි වෙලාවකට close වෙනවා', 'Zonara சிறிது நேரம் மூடும்'],
 };

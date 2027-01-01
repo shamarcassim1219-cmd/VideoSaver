@@ -42,7 +42,8 @@ class PushService : FirebaseMessagingService() {
             val body = d["body"].orEmpty()
             val url = d["url"].orEmpty()
             val route = d["open"].orEmpty()
-            val open = if (url.startsWith("http")) Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            // a full message opens in the app; its link is on the button there
+            val open = if (url.startsWith("http") && route != "note") Intent(Intent.ACTION_VIEW, Uri.parse(url))
             else (packageManager.getLaunchIntentForPackage(packageName) ?: return).putExtra("route", route)
             val support = route == "support"
             show(this, title, body, open, if (support) "support" else CHANNEL_NEWS, if (support) "Replies from Shamzzz team" else "News from Zonara",

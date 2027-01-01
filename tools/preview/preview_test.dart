@@ -71,6 +71,8 @@ import 'package:videosaver/core/wa_push.dart';
 import 'package:videosaver/screens/chat_video_page.dart';
 import 'package:videosaver/screens/voice_page.dart';
 import 'package:videosaver/screens/chat_links.dart';
+import 'package:videosaver/core/note_ask.dart';
+import 'package:videosaver/widgets/note_view.dart';
 import 'package:videosaver/music/music.dart';
 import 'package:videosaver/music/music_api.dart';
 import 'package:videosaver/music/music_page.dart';
@@ -451,6 +453,7 @@ final _mock = MockClient((r) async {
     if (r.url.queryParameters['id'] == 'stk' || r.url.queryParameters['thumb'] == '1') return http.Response.bytes(File('assets/google.png').readAsBytesSync(), 200, headers: {'content-type': 'image/png'});
     return http.Response('', 404);
   }
+  if (p == '/api/note') return _j({'ok': true, 'note': _note});
   if (p == '/api/numinfo') return _j({'ok': true, 'valid': true, 'e164': '+94771234567', 'whatsapp': {'onWa': true, 'business': false}});
   if (p == '/api/chat/invite') {
     final b = jsonDecode(r.body) as Map;
@@ -600,6 +603,7 @@ Map<String, Object?> _steady = {'on': false, 'state': 'off', 'ping': -1, 'speed'
 final _steadySet = <String, Object?>{}, _steadyDid = <String>[];
 List<Song> songsNow() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
 Map _ran = const {};
+Map<String, Object?>? _note;
 
 Future<List<Song>> _none() => MusicApi.songs('x');
 
@@ -1792,6 +1796,34 @@ void main() {
   });
   shot('m1_home', () { Music.I.test(songs(), position: 61000); return const MusicPageHome(); });
   shot('m1_home_light', () { VC.apply(false); Music.I.test(songs(), i: 1, position: 61000); return const MusicPageHome(); });
+  for (final k in const ['none', 'wide', 'tall']) {
+    shot('nt_$k', () => Scaffold(body: Builder(builder: (c) => Center(child: TextButton(child: const Text('go'), onPressed: () => NoteAsk.show(c, {'id': 'a', 'title': 'අලුත් update එක ආවා! 🎉', 'text': k == 'wide' ? 'A long message. ' * 31 : 'අලුත් music player එක, mix cards, WhatsApp link photos... ඔක්කොම දැන් Zonara එකේ.', 'act': k == 'tall' ? 'update' : ''}, k == 'none' ? null : MemoryImage(File('tools/preview/pics/note_$k.jpg').readAsBytesSync())))))), then: (t) async {
+      await t.tap(find.text('go'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 180));
+      if (k == 'tall') await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/nt_opens.png'));
+      await _wait(t, 16);
+      expect(find.byType(NoteView), findsOneWidget);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/nt_${k}_open.png'));
+      await t.tap(find.byTooltip('Close'));
+      await _wait(t, 4);
+      expect(find.byType(NoteView), findsNothing);
+    });
+  }
+  shot('nt_once', () { _note = {'id': 'n1', 'title': 'Hello all', 'text': 'Words', 'act': '', 'img': ''}; return const Scaffold(body: SizedBox.expand()); }, then: (t) async {
+    addTearDown(() => _note = null);
+    final c = t.element(find.byType(SizedBox).last);
+    (await SharedPreferences.getInstance()).remove('noteSeen');
+    NoteAsk.check(() => c, () => true, tapped: true).ignore();
+    await _wait(t, 14);
+    expect(find.byType(NoteView), findsOneWidget);
+    await t.tap(find.text('OK'));
+    await _wait(t, 4);
+    expect(find.byType(NoteView), findsNothing);
+    NoteAsk.check(() => c, () => true).ignore(); // seen already
+    await _wait(t, 8);
+    expect(find.byType(NoteView), findsNothing);
+  });
   for (final dark in [true, false]) {
     final n = dark ? '' : '_light';
     shot('mx_mix$n', () { VC.apply(dark); Music.I.test(songs(), position: 61000); return const MusicPageHome(); }, then: (t) async {

@@ -286,6 +286,11 @@ try {
   // the photo of a notification can be opened by everybody, but no other picture
   { const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), crypto.randomBytes(2_600_000)]).toString('base64'), n0 = await adm('/admin/notify', { title: 'Hi', body: 'There', image: png }), nm = n0.j?.last?.img || ''
     ok(n0.c === 200 && nm.startsWith('notice-') && (await fetch(`${B}/api/notice/img?name=${nm}`)).status === 200, 'photo of a notification ' + n0.c)
+    { const ask = async () => (await call('/api/note')).j?.note, a0 = await ask(); ok(a0 === null, 'a short notification covers the page ' + JSON.stringify(a0))
+      const f = await adm('/admin/notify', { title: ' New! ', body: 'Words', image: png, full: true, act: 'link', url: 'https://zanebot.online', btn: 'See  it' }), x = await ask()
+      ok(f.c === 200 && x?.title === 'New!' && x.text === 'Words' && x.act === 'link' && x.url === 'https://zanebot.online' && x.btn === 'See it' && /^notice-/.test(x.img), 'a full message ' + JSON.stringify(x))
+      await adm('/admin/notify', { title: 'B', body: 'b', full: true, act: 'link', url: 'javascript:alert(1)' }); const y = await ask(); ok(y.id !== x.id && y.act === '' && y.url === '' && y.img === '', 'an odd link ' + JSON.stringify(y))
+      ok((await call('/admin/notify', { body: { title: 'x', body: 'x', full: true } })).c >= 401 && (await ask()).id === y.id, 'sent by a stranger'); await adm('/admin/notify', { stop: true }); ok((await ask()) === null, 'taken back') }
     const up = path.dirname(findFile(R, nm)); fs.writeFileSync(path.join(up, 'slip-secret.jpg'), 'x'.repeat(200)); fs.writeFileSync(path.join(up, 'sup-secret.jpg'), 'x'.repeat(200))
     for (const x of ['slip-secret.jpg', 'sup-secret.jpg', '../accounts.json', 'notice-/../slip-secret.jpg', '']) ok((await fetch(`${B}/api/notice/img?name=${encodeURIComponent(x)}`)).status === 404, 'open to strangers: ' + x) }
   // big files: only from people who are logged in, only so many at the same time, and nothing that keeps the server busy

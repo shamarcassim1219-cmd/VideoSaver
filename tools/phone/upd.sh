@@ -27,6 +27,19 @@ try broken
 rm /tmp/upd/*.patch; adb shell rm -f /sdcard/Android/data/$P/files/update-99999.apk
 sleep 5; adb shell service call notification 1 > /dev/null 2>&1
 try none; sleep 15
+# "Update" in the app: the new version comes without another question (Android 12+)
+selfinstall() {
+  adb push "$1" /data/local/tmp/n.apk > /dev/null; U=$(adb shell stat -c %U /data/data/$P | tr -d '\r')
+  adb shell "cp /data/local/tmp/n.apk /data/data/$P/cache/update-99999.apk; chown $U:$U /data/data/$P/cache/update-99999.apk; restorecon /data/data/$P/cache/update-99999.apk"
+  adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb logcat -c
+  adb shell am start -W -n $P/.MainActivity --es selftest /data/data/$P/cache/update-99999.apk > /dev/null
+  for i in $(seq 1 30); do sleep 2; adb shell dumpsys package $P | grep -q "versionCode=99999" && break; done
+  echo "by itself after $((i * 2)) s: $(adb shell dumpsys package $P | grep -m1 versionCode | tr -d '\r')" >> $R
+  adb exec-out screencap -p > $D/self.png; sleep 6
+  echo "told: $(adb shell dumpsys notification --noredact | grep -c 'Zonara is updated') asks: $(adb shell dumpsys activity activities | grep -ci packageinstaller)" >> $R
+  adb logcat -d | grep -E "ZonaraUpdate|PackageInstaller|AndroidRuntime|FATAL" | tail -12 >> $R
+}
+selfinstall /tmp/made.apk
 echo "install: $(adb install -r /tmp/made.apk 2>&1 | tail -1)" >> $R
 adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 25; adb exec-out screencap -p > $D/upd.png
 adb logcat -d | grep -E "ZonaraChats|AndroidRuntime|FATAL" | tail -20 >> $R; kill $W; exit 0

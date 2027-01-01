@@ -82,6 +82,7 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         ZenNotify.appFront = true
         SteadyBridge.home(this)
+        (getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(ApkInstaller.DONE_ID)
     }
 
     override fun onPause() {
@@ -173,6 +174,17 @@ class MainActivity : FlutterActivity() {
                     "canInstall" -> result.success(ApkInstaller.canInstall(this))
                     "openInstallSettings" -> { ApkInstaller.openInstallSettings(this); result.success(true) }
                     "verifyApk" -> result.success(verifyApk(call.argument<String>("path") ?: ""))
+                    // Android 12+: installs without another question. The file is copied and checked beside the screen's thread.
+                    "installSelf" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val code = call.argument<Int>("code") ?: 0
+                        Thread {
+                            val ok = try { code > 0 && verifyApk(path) && ApkInstaller.silent(applicationContext, path, code) } catch (e: Throwable) { false }
+                            if (ok) UpdateDownloader.cancelNotification(applicationContext)
+                            runOnUiThread { result.success(ok) }
+                        }.start()
+                    }
+                    "installState" -> result.success(ApkInstaller.state(this))
                     "install" -> {
                         // last guard: never install an APK that is not this app signed with our own key
                         if (!verifyApk(call.argument<String>("path") ?: "")) throw IllegalStateException("bad signature")

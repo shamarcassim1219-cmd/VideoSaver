@@ -17,6 +17,7 @@ import '../music/music.dart';
 import '../music/music_page.dart';
 import '../core/look.dart';
 import '../core/native.dart';
+import '../core/note_ask.dart';
 import '../core/nav.dart';
 import '../core/nav_hide.dart';
 import '../core/pill_nav.dart';
@@ -103,6 +104,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       await _handleShare();
       _joinInvite();
       if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) PollAsk.later = await showWhatsNew(context, updated: updated) || !updated;
+      if (mounted) await NoteAsk.check(() => context, () => mounted, fresh: !updated); // a message from Shamar
       // December Season Offer card (December only, nothing is given before the tap)
       await Future.delayed(const Duration(milliseconds: 1200));
       if (mounted) await showGiftIfAvailable(context);
@@ -152,6 +154,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
         }
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatPage(jid: jid, name: ChatsPage.nameOf(jid))));
       }
+    } else if (r == 'note') {
+      NoteAsk.check(() => context, () => mounted, tapped: true).ignore();
     } else if (r == 'tg') {
       chatsApp.value = 'tg';
     } else if (r == 'steady') {
@@ -253,7 +257,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       LoginAsks.I.start(Navigator.of(context));
       appUpdater.probe();
       WaPush.I.sync();
-      _handleRoute().then((_) => _handleShare()).then((_) => mounted ? DropGift.I.check(() => context, () => mounted) : null).then((_) => mounted ? PollAsk.check(() => context, () => mounted) : null);
+      _handleRoute().then((_) => _handleShare()).then((_) => mounted ? NoteAsk.check(() => context, () => mounted) : null).then((_) => mounted ? DropGift.I.check(() => context, () => mounted) : null).then((_) => mounted ? PollAsk.check(() => context, () => mounted) : null);
     } else if (s == AppLifecycleState.paused) {
       LoginAsks.I.stop();
       Remote.I.stopPolling();

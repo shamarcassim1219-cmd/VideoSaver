@@ -50,6 +50,9 @@ List<_Pick> _picks() {
   if (again.length > 3) out.add(_Pick(tx('On repeat'), again, _mixes()[2].$4));
   final old = Taste.I.forgotten();
   if (old.length > 3) out.add(_Pick(tx('Rediscover'), old, _mixes()[3].$4));
+  // nobody was heard yet and there are no rows: what everybody plays now
+  final top = _Fresh.top.value ?? const <Song>[];
+  if (out.isEmpty && top.isNotEmpty) out.add(_Pick(tx('Trending'), top, () async => top));
   return out;
 }
 
