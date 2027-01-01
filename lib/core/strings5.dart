@@ -1451,7 +1451,7 @@ const Map<String, List<String>> kUi = {
   'Search works after you change the number': ['Number එක මාරු කළාමත් search වැඩ', 'எண்ணை மாற்றிய பிறகும் search வேலை செய்யும்'],
   'Songs play better with a VPN on': ['VPN එක on කරලත් සින්දු හොඳට play වෙනවා', 'VPN on இருந்தாலும் பாடல்கள் நன்றாக play ஆகும்'],
   'A new music player': ['අලුත් music player එකක්', 'புதிய music player'],
-  'The record comes up out of its cover and turns while it plays.': ['සින්දුව play වෙද්දී record එක cover එකෙන් එළියට ඇවිත් කැරකෙනවා.', 'பாடல் play ஆகும்போது record cover-இலிருந்து வெளியே வந்து சுழலும்.'],
+  'A big cover, and the next songs wait right behind it.': ['ලොකු cover එකක්, ඒකට පිටිපස්සෙන් ඊළඟ සින්දු.', 'பெரிய cover, அதன் பின்னால் அடுத்த பாடல்கள்.'],
   'A new music Home': ['අලුත් music Home එකක්', 'புதிய music Home'],
   'Swipe through your mixes and play them with one tap.': ['Mix swipe කරලා බලන්න. එක tap එකෙන් play වෙනවා.', 'Mix-களை swipe செய்து பார்க்கவும். ஒரே tap-இல் play ஆகும்.'],
   'Group links open in Zonara': ['Group links Zonara එකේම open වෙනවා', 'Group links Zonara-விலேயே திறக்கும்'],

@@ -59,7 +59,7 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
 
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
-        (_Round(_t, const Icon(Icons.album_rounded, color: Look.ink, size: 74), _shell, const [Icons.favorite_rounded, Icons.skip_next_rounded, Icons.headphones_rounded, Icons.play_arrow_rounded, Icons.music_note_rounded, Icons.lyrics_rounded]), _a, _b, tx('A new music player'), tx('The record comes up out of its cover and turns while it plays.')),
+        (_Round(_t, const Icon(Icons.album_rounded, color: Look.ink, size: 74), _shell, const [Icons.favorite_rounded, Icons.skip_next_rounded, Icons.headphones_rounded, Icons.play_arrow_rounded, Icons.music_note_rounded, Icons.lyrics_rounded]), _a, _b, tx('A new music player'), tx('A big cover, and the next songs wait right behind it.')),
         (_Round(_t, const Icon(Icons.auto_awesome_rounded, color: Look.ink, size: 74), _shell, const [Icons.favorite_rounded, Icons.shuffle_rounded, Icons.person_rounded, Icons.play_arrow_rounded, Icons.music_note_rounded, Icons.search_rounded]), _a, _b, tx('A new music Home'), tx('Swipe through your mixes and play them with one tap.')),
         (_Round(_t, const Icon(Icons.chat_bubble_rounded, color: Look.ink, size: 74), _shell, const [Icons.link_rounded, Icons.groups_rounded, Icons.call_rounded, Icons.person_add_alt_1_rounded, Icons.image_rounded, Icons.search_rounded]), _a, _b, tx('Chats can do more'), tx('Links show a picture. Tap a number to message, call or save it.')),
         (_More(_t), _a, _b, tx('And more'), tx('The app is faster and many bugs are gone.')),
