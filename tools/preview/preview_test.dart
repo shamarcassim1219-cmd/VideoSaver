@@ -204,9 +204,7 @@ Future<http.Response> _social(http.Request r, int now) async {
   }
   if (p == 'friends/send') { _zenSent.add(jsonDecode(r.body) as Map); return _j({'ok': true, 'msg': {'id': 's${_zenSent.length}', 'at': now, 'seq': now, 'me': true, 'k': 'box', 'box': _zenSent.last['box']}}); }
   if (p == 'friends/chat') {
-    if (r.url.queryParameters['after'] != null && r.url.queryParameters['sig'] != 's') { _comNew++; return _j({...st, 'msgs': [], 'people': {}}); }
-      if (r.url.queryParameters['after'] == null) _comAll++;
-      if (r.url.queryParameters['after'] != null) { await Future.delayed(const Duration(seconds: 15)); return _j({'ok': true, 'msgs': [], 'sig': 's', 'online': true, 'read': now}); }
+    if (r.url.queryParameters['after'] != null) { await Future.delayed(const Duration(seconds: 15)); return _j({'ok': true, 'msgs': [], 'sig': 's', 'online': true, 'read': now}); }
     return _j({'ok': true, 'more': false, 'sig': 's', 'online': true, 'read': now, 'typing': [{'name': 'nimali', 'kind': 'typing'}], 'other': {...u('a1', 'nimali'), 'pub': await _friendPub()}, 'msgs': [
       {'id': '1', 'at': now - 500000, 'seq': 1, 'me': false, 'k': 'box', 'box': await _friendBox({'t': 'text', 'x': 'මේක අහලා බලන්න'})},
       {'id': '2', 'at': now - 400000, 'seq': 2, 'me': false, 'k': 'box', 'box': await _friendBox({'t': 'song', 's': _s1(1)})},
@@ -230,6 +228,8 @@ Future<http.Response> _social(http.Request r, int now) async {
     if (p.endsWith('/chat')) {
       final news = r.url.queryParameters['ch'] == 'news';
       final st = {'ok': true, 'sig': 's', 'online': 36, 'member': _comIn, 'write': _comIn && !news, 'role': '', 'typing': [], 'pin': {'id': '1', 'name': 'Shamzzz', 'text': 'Be kind. No links to other groups.'}};
+      if (r.url.queryParameters['after'] != null && r.url.queryParameters['sig'] != 's') { _comNew++; return _j({...st, 'msgs': [], 'people': {}}); }
+      if (r.url.queryParameters['after'] == null) _comAll++;
       if (r.url.queryParameters['after'] != null) { await Future.delayed(const Duration(seconds: 15)); return _j({...st, 'msgs': [], 'people': {}}); }
       Map m(String id, String from, int min, Map more) => {'id': id, 'at': now - min * 60000, 'seq': now - min * 60000, 'from': from, 'me': from == 'me1', ...more};
       return _j({...st, 'more': false, 'people': {'team': {'id': 'team', 'name': 'Shamzzz', 'role': 'team'}, for (final (i, n) in const [('a1', 'nimali'), ('a2', 'ravi_'), ('a4', 'sahan99')]) i: {...u(i, n), 'role': role[i] ?? ''}, 'me1': me}, 'msgs': [
