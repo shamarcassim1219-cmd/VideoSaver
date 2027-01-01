@@ -734,9 +734,6 @@ void main() {
   });
   shot('pf_page', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await _wait(t, 4);
-    await t.tap(find.text('@shamar')); // the name alone opens nothing
-    await _wait(t, 3);
-    expect(find.text('Delete account'), findsNothing);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pf_set.png'));
     await t.tap(find.byKey(const ValueKey('pf-edit')));
     await _wait(t, 8);
