@@ -157,7 +157,7 @@ class GameService : Service() {
         try { wm.addView(v, p); places[v] = p } catch (e: Exception) { android.util.Log.w("ZonaraGame", "window", e) }
         return p
     }
-    private fun off(v: View?) { if (v == null) return; places.remove(v) ?: return; try { wm.removeView(v) } catch (_: Exception) {} }
+    private fun off(v: View?) { if (v == null) return; places.remove(v) ?: return; try { wm.removeViewImmediate(v) } catch (_: Exception) {} }
     private fun upd(v: View) { try { wm.updateViewLayout(v, places[v] ?: return) } catch (_: Exception) {} }
 
     override fun onConfigurationChanged(n: Configuration) {

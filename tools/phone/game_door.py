@@ -10,6 +10,7 @@ s=s.replace(a,'''    private fun tell(v: View) {
     }
 '''+a+'''        if (i?.action == "tell") { front(false); android.util.Log.i("GAMEPOS", "---"); for (v in places.keys) tell(v); return START_NOT_STICKY }
 ''')
+assert s.count('FLAG_SECURE')==1; s=s.replace('WindowManager.LayoutParams.FLAG_SECURE','0')  # so that the magnifier is on the test's picture
 open(p,'w').write(s)
 
 p='android/app/src/main/AndroidManifest.xml'; s=open(p).read(); a='android:name=".GameService"\n            android:exported="false"'; assert s.count(a)==1

@@ -83,7 +83,7 @@ adb logcat -d | grep -cE "FATAL EXCEPTION" | grep -q '^0$'; ok $? "nothing crash
 # the app is killed in the middle: Shizuku's side puts everything back
 adb logcat -c; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity > /dev/null; for i in $(seq 1 25); do adb logcat -d | grep -q "GAMETEST play" && break; sleep 2; done; sleep 9
 tool "Screen size" 1.5; tap Stretch 3.5; tap Keep 1; adb shell wm size | grep -q Override; ok $? "second game: stretched"; adb shell am force-stop $P; sleep 4; adb shell wm size | grep -q Override; [ $? = 1 ]; ok $? "killed in the middle: screen is back"
-adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 8; adb logcat -d | grep GAMETEST | tail -2 | cut -c1-600 >> $R; pic 34_page
+adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 8; adb logcat -d | grep GAMETEST | tail -2 | cut -c1-600 >> $R; sleep 6; pic 34_page
 adb logcat -d | grep -E "ZonaraGame|AndroidRuntime|FATAL|ShizukuUser|GameShell" | tail -120 > $D/log.txt
 echo "DONE $(grep -c ^OK $R) ok, $(grep -c ^FAIL $R) failed" >> $R
 exit 0
