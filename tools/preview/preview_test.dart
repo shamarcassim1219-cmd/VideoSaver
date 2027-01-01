@@ -2466,6 +2466,7 @@ void main() {
     'forgot': () => const ForgotPasswordScreen(),
     'code': () => SignupOtpScreen(email: 'nimal.perera.colombo@gmail.com', onDone: () {}),
     'manage': () => const WhatsAppManagePage(),
+    'homesong': () { _managing = true; Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); },
     'homewa': () { _managing = true; homeOpen.value = 'wa'; Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); },
     'homelink': () { _loggedOut = true; homeOpen.value = 'wa'; return const Scaffold(body: HomeScreen()); },
     'chats': () { _loggedOut = false; return const Scaffold(body: ChatsTab()); },

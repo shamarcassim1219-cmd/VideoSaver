@@ -152,6 +152,15 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
     super.dispose();
   }
 
+  /// Softly into the page (dark look); in the light look it is a card with round corners.
+  Widget _fade(Widget child) => !VC.dark
+      ? child
+      : ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (r) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0, .55, .8, 1], colors: [Colors.white, Colors.white, Color(0x59FFFFFF), Color(0x00FFFFFF)]).createShader(r),
+          child: child,
+        );
+
   @override
   Widget build(BuildContext context) {
     final m = Music.I, here = m.now != null, s = m.now ?? (m.recent.isEmpty ? null : m.recent.first);
@@ -163,7 +172,7 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
           onTap: () => m.now == null ? musicAsk.value++ : openPlayer(context, grow: true),
           child: LayoutBuilder(
             builder: (context, b) => ClipRRect(borderRadius: VC.dark ? BorderRadius.zero : const BorderRadius.vertical(bottom: Radius.circular(34)), child: Stack(fit: StackFit.expand, children: [
-              ClipRect(
+              _fade(ClipRect(
                 child: RepaintBoundary(
                   child: AnimatedBuilder(
                     animation: _c,
@@ -171,7 +180,7 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
                     child: RepaintBoundary(
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 700),
-                        child: Cover(s, key: ValueKey(s?.id), size: b.maxWidth, height: b.maxHeight, radius: 0, px: 544),
+                        child: Cover(s, key: ValueKey(s?.id), size: b.maxWidth, height: b.maxHeight, radius: 0, px: 900),
                       ),
                     ),
                     builder: (_, child) {
@@ -188,11 +197,11 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
                     },
                   ),
                 ),
-              ),
-              // dark for the words, and softly into the page
+              )),
+              // dark for the words
               DecoratedBox(
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0, .3, .62, .86, 1], colors: [const Color(0x8C0E0E0F), const Color(0x140E0E0F), const Color(0x8C0E0E0F), VC.dark ? VC.bg.withAlpha(235) : const Color(0xD90E0E0F), VC.dark ? VC.bg : const Color(0xE60E0E0F)]),
+                  gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0, .3, .62, .86, 1], colors: [const Color(0x8C0E0E0F), const Color(0x140E0E0F), const Color(0x8C0E0E0F), VC.dark ? const Color(0x730E0E0F) : const Color(0xD90E0E0F), VC.dark ? const Color(0x000E0E0F) : const Color(0xE60E0E0F)]),
                 ),
               ),
               Positioned(

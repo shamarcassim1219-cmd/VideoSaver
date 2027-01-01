@@ -970,8 +970,8 @@ class _AppTileState extends State<_AppTile> {
                       : ClipOval(child: LogoPic(x.logo!, size: 30, icon: Icon(x.icon, size: 28, color: on ? VC.on : VC.icon))),
                   const SizedBox(height: 7),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(x.name, maxLines: 1, style: TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w600, color: ink))),
+                    padding: EdgeInsets.symmetric(horizontal: widget.small ? 5 : 8),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(x.name, maxLines: 1, style: TextStyle(fontSize: widget.small ? 11.5 : 15, height: 1.2, fontWeight: FontWeight.w600, color: ink))),
                   ),
                   if (x.live != null && !widget.small)
                     ValueListenableBuilder<String>(
