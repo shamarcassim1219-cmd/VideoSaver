@@ -426,7 +426,7 @@ final _mock = MockClient((r) async {
   }
   if (p == '/api/statuses') {
     if (_likes) return _j({'ok': true, 'rev': 'lk', 'statuses': [
-      {'id': 'm1', 'jid': '94711234567@s.whatsapp.net', 'name': 'x', 'at': now - 3600000, 'kind': 'text', 'text': 'My status', 'me': true, 'likes': [{'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 't': '💚'}, {'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 't': '💚'}]},
+      {'id': 'm1', 'jid': '94711234567@s.whatsapp.net', 'name': 'x', 'at': now - 3600000, 'kind': 'text', 'text': 'My status', 'me': true, 'likes': [{'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 't': '💚'}, {'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 't': '💚'}], 'views': [{'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'at': now - 60000, 't': '💚'}, {'jid': '94770000007@s.whatsapp.net', 'name': 'Nethmi', 'at': now - 900000}, {'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 'at': now - 1800000, 't': '💚'}]},
     ]});
     return _j({'ok': true, 'rev': 's1', 'statuses': [
       {'id': 's1', 'jid': '94771234567@s.whatsapp.net', 'name': 'Nimali', 'at': now - 60000, 'kind': 'text', 'text': 'Good morning'},
@@ -1341,6 +1341,8 @@ void main() {
     await _wait(t, 5);
     expect(find.text('Sahan'), findsOneWidget);
     expect(find.text('Dilini'), findsOneWidget);
+    expect(find.text('Nethmi'), findsOneWidget); // saw it without a heart
+    expect(find.text('Viewed by 3'), findsOneWidget);
   });
   shot('rt_story_end', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);

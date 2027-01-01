@@ -5555,7 +5555,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
       for (final m in widget.items) {
         final s = now[m['id']], id = m['id'].toString();
         if (s == null || identical(s, m) && _tapped[id] == null || (_tapped[id]?.isAfter(from) ?? false)) continue;
-        for (final k in const ['like', 'unl', 'likes']) {
+        for (final k in const ['like', 'unl', 'likes', 'views']) {
           if ('${m[k]}' == '${s[k]}') continue;
           s[k] == null ? m.remove(k) : m[k] = s[k];
           other = true;
@@ -5756,6 +5756,9 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
   }
 
   /// Who put a heart on my status.
+  /// Who saw my status (an older server only knows who liked it).
+  List<Map> get _seenBy => (_m['views'] is List ? _m['views'] as List : _m['likes'] is List ? _m['likes'] as List : const []).whereType<Map>().toList();
+
   Future<void> _likedBy(List<Map> l) async {
     _more = true; // the status waits
     _pause();
@@ -5765,12 +5768,13 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
       showDragHandle: true,
       builder: (c) => SafeArea(
         child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
-          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(tx('Liked by {n}', {'n': '${l.length}'}), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(tx(_m['views'] is List ? 'Viewed by {n}' : 'Liked by {n}', {'n': '${l.length}'}), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
           for (final x in l)
             ListTile(
               leading: _Avatar('${x['name']}', jid: '${x['jid']}'),
               title: Text('${x['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-              trailing: Text('${x['t']}', style: const TextStyle(fontSize: 22)),
+              subtitle: ((x['at'] as num?) ?? 0) > 0 ? Text(_when(c, (x['at'] as num).toInt()).replaceAll('\n', ', '), style: TextStyle(color: VC.sub, fontSize: 13)) : null,
+              trailing: x['t'] == null ? null : Text('${x['t']}', style: const TextStyle(fontSize: 22)),
             ),
         ]),
       ),
@@ -6028,7 +6032,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
                     ),
                   ]),
                 ),
-              if (_m['me'] == true && _m['likes'] is List && (_m['likes'] as List).isNotEmpty)
+              if (_m['me'] == true && _seenBy.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 6, 12, 14),
                   child: Material(
@@ -6037,13 +6041,13 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
                     child: InkWell(
                       key: const ValueKey('st-likes'),
                       borderRadius: BorderRadius.circular(24),
-                      onTap: () => _likedBy((_m['likes'] as List).whereType<Map>().toList()),
+                      onTap: () => _likedBy(_seenBy),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          const Icon(Icons.favorite_rounded, size: 22, color: Color(0xFF25D366)),
+                          Icon(_m['views'] is List ? Icons.visibility_rounded : Icons.favorite_rounded, size: 22, color: _m['views'] is List ? Colors.white : const Color(0xFF25D366)),
                           const SizedBox(width: 9),
-                          Text('${(_m['likes'] as List).length}', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                          Text('${_seenBy.length}', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
                         ]),
                       ),
                     ),

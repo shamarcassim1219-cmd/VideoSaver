@@ -422,7 +422,8 @@ class _AccountCardState extends State<_AccountCard> {
       SettingsScreen._asked = DateTime.fromMillisecondsSinceEpoch(0);
       // also sign out of Google, otherwise "Continue with Google" silently re-uses the same account
       // (Google Play services can hang here: never keep the person waiting for it)
-      if (!isIos) try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
+      AccountApi.quietLogin = true;
+      if (!isIos) try { await GoogleSignIn.instance.signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
       if (mounted) Navigator.of(context, rootNavigator: true).pop(); // close the waiting dialog
       _toAuth();
     } on AccountError catch (e) {
@@ -519,7 +520,8 @@ class _AccountCardState extends State<_AccountCard> {
     );
     try {
       await AccountApi.I.deleteAccount(password: byPassword ? typed : '', confirm: byPassword ? '' : typed);
-      if (!isIos) try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
+      AccountApi.quietLogin = true;
+      if (!isIos) try { await GoogleSignIn.instance.signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
       if (mounted) Navigator.of(context, rootNavigator: true).pop(); // close the waiting dialog
       _toAuth();
       final ctx = navKey.currentContext;

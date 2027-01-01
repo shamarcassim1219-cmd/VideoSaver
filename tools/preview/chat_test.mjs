@@ -128,6 +128,14 @@ plans.raiseOwner('acc-' + 'a'.repeat(40), Date.now() + 3600_000, 'pro'); plans.b
   err = Object.assign(new Error('forbidden'), { output: { statusCode: 403 } }); ok(await bot.groupStop(K) === 'left', 'left'); err = Object.assign(new Error('late'), { output: { statusCode: 408 } }); ok(await bot.groupStop('120363000000000005@g.us') === '', 'a slow line shuts a group')
   delete real.groupMetadata
 }
+{ // who saw my status
+  const mine = async (id) => (await bot.statuses()).find((x) => x.id === id), post = (id, o = {}) => bot.testRun(sock, { key: { remoteJid: 'status@broadcast', id, fromMe: true, participant: ME + '@s.whatsapp.net' }, messageTimestamp: at(), message: { extendedTextMessage: { text: 'mine' } }, ...o })
+  bot.testViewed('MY1', B, 1000); await post('MY1', { userReceipt: [{ userJid: C, readTimestamp: at() }, { userJid: A, receiptTimestamp: at() }] })
+  let e = await mine('MY1'); ok(e?.me && e.views.map((x) => x.jid).join() === [C, B].join(), 'who saw it ' + JSON.stringify(e?.views))
+  bot.testViewed('MY1', A, Date.now() + 5); bot.testViewed('MY1', A, 5); bot.testViewed('MY1', ME + '@s.whatsapp.net', 5); e = await mine('MY1'); ok(e.views.length === 3 && e.views[0].jid === A && e.views[0].name && e.views[0].t === undefined, 'once each, never myself ' + JSON.stringify(e.views))
+  await bot.testRun(sock, { key: { remoteJid: 'status@broadcast', id: 'HV1', fromMe: false, participant: '94700000009@s.whatsapp.net' }, messageTimestamp: at(), message: { reactionMessage: { key: { remoteJid: 'status@broadcast', id: 'MY1', participant: ME + '@s.whatsapp.net', fromMe: true }, text: '💚' } } })
+  e = await mine('MY1'); ok(e.views.length === 4 && e.views.find((x) => x.jid.startsWith('94700000009'))?.t === '💚' && e.likes.length === 1, 'a heart is a look too ' + JSON.stringify(e.views)); ok((await mine('ST1'))?.views === undefined, 'of somebody else')
+}
 { // the search: saved under the hidden id, only their own name, a number nobody saved as a chat
   const find = async (q) => (await bot.search(q)).contacts.map((x) => x.name)
   bot.testContact({ id: '94770001111@s.whatsapp.net', lid: '777000111@lid' }); bot.testContact({ id: '777000111@lid', name: 'Nethmi Perera' })

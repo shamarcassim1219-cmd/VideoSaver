@@ -925,6 +925,24 @@ const spamTrack = new Map()
     saveLogs(); saveChats()
     return true
   }
+  // Who looked at my status: WhatsApp tells it with a "read" of each person. Who has read receipts off is never named, like in WhatsApp.
+  const viewSoon = new Map()   // told before the status itself was here
+  const statusViewed = (sid, raw, at) => {
+    if (!sid || !raw) return
+    const who = normJid(String(raw))
+    if (!who || myIds().includes(who)) return
+    const e = statusLog.find((x) => x.id === sid)
+    if (!e) {
+      const l = viewSoon.get(sid) || []
+      if (l.length < 600) l.push([who, at])
+      viewSoon.set(sid, l)
+      if (viewSoon.size > 60) viewSoon.delete(viewSoon.keys().next().value)
+      return
+    }
+    if (!e.me || (e.views || []).some((x) => x.j === who)) return
+    e.views = [{ j: who, at: at || Date.now() }, ...(e.views || [])].slice(0, 1000)
+    saveLogs(); saveChats()
+  }
   // somebody took a status back: it is kept (and shown in "Deleted statuses")
   const statusDeleted = (sid, by) => {
     const e = statusLog.find((x) => x.id === sid && !x.me)
@@ -984,6 +1002,11 @@ const spamTrack = new Map()
     statusLog.unshift({ id, jid, at, kind, text, ...look, ...(heart !== undefined ? { like: heart } : {}), ...(me ? { me } : posterRaw && posterRaw !== jid ? { p: posterRaw } : {}) })
     pruneStatuses()
     if (statusLog.length > 300) statusLog.length = 300
+    if (me) {
+      for (const r of Array.isArray(m.userReceipt) ? m.userReceipt : []) { const t = r?.readTimestamp || r?.playedTimestamp; if (t) statusViewed(id, r.userJid, (Number(t?.low ?? t) || 0) * 1000) }   // an older one brings them along
+      for (const [who, t] of viewSoon.get(id) || []) statusViewed(id, who, t)
+    }
+    viewSoon.delete(id)
     saveLogs(); saveChats()
     if (!me && alertOn(jid) && Date.now() - at < 10 * 60_000) fireAlert(jid, 'status').catch(() => {})   // only fresh statuses, not old ones replayed after a reconnect
   }
@@ -1759,6 +1782,12 @@ const spamTrack = new Map()
     mcSave(mid, webp, 'image/webp'); mcSave(mid + '.snd', ogg, 'audio/ogg; codecs=opus')
     recordMsg({ key: { remoteJid: jid, id: mid, fromMe: true }, message: { audioStickerMessage: { message: { stickerMessage: { mimetype: 'image/webp', audioMessage: { seconds } } } } }, messageTimestamp: Math.floor(Date.now() / 1000) })
   }
+  /** Everybody who saw a status of mine, the newest first. Who put a heart on it has seen it too. */
+  const viewsOf = (e) => {
+    const heart = new Map((e.likes || []).map((x) => [x.j, x])), l = [...(e.views || [])]
+    for (const x of heart.values()) if (!l.some((y) => y.j === x.j)) l.push({ j: x.j, at: x.at || 0 })
+    return l.sort((a, b) => b.at - a.at).map((x) => ({ jid: x.j, name: chatName(x.j), at: x.at, ...(heart.has(x.j) ? { t: heart.get(x.j).t } : {}) }))
+  }
   const session = {
     id, status: 'starting', code: null, sock: null, settings, uptime,
     markThanks: () => { settings.thanksPending = true; save() },
@@ -2168,7 +2197,7 @@ const spamTrack = new Map()
       for (const raw of Object.keys(v)) v[raw] = photoVer(v[raw])
       return { v, wait }
     },
-    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, ...(e.like ? { like: 1 } : e.like === 0 ? { unl: 1 } : {}), ...(e.likes?.length ? { likes: e.likes.map((x) => ({ jid: x.j, name: chatName(x.j), t: x.t })) } : {}), ...(e.bg ? { bg: e.bg } : {}), ...(e.fg ? { fg: e.fg } : {}), ...(e.font ? { font: e.font } : {}), pic: picOf(e.jid), ...(e.me ? { me: true } : {}), ...(e.del ? { del: e.del } : {}) })) },
+    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, ...(e.like ? { like: 1 } : e.like === 0 ? { unl: 1 } : {}), ...(e.likes?.length ? { likes: e.likes.map((x) => ({ jid: x.j, name: chatName(x.j), t: x.t })) } : {}), ...(e.me ? { views: viewsOf(e) } : {}), ...(e.bg ? { bg: e.bg } : {}), ...(e.fg ? { fg: e.fg } : {}), ...(e.font ? { font: e.font } : {}), pic: picOf(e.jid), ...(e.me ? { me: true } : {}), ...(e.del ? { del: e.del } : {}) })) },
     report: (period) => buildReport(period, { chatStore, callLog, statusLog: statusLog.filter((e) => !e.me), chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
     // blocked contacts of the owner's own WhatsApp
@@ -3340,6 +3369,8 @@ async function startBot() {
       if (!key?.fromMe || !receipt) continue
       const played = receipt.playedTimestamp, seen = receipt.readTimestamp || played
       const t = seen || receipt.receiptTimestamp
+      // somebody looked at a status of mine
+      if (key.remoteJid === 'status@broadcast') { if (seen) statusViewed(key.id, receipt.userJid, (Number(t?.low ?? t) || 0) * 1000); continue }
       setMsgStatus(key.remoteJid, key.id, seen ? 4 : receipt.receiptTimestamp ? 3 : 0, key.remoteJidAlt,
         { at: (Number(t?.low ?? t) || 0) * 1000 || Date.now(), played: !!played, who: receipt.userJid })
     }
@@ -4708,6 +4739,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
   else {
     session.testRun = (sock, m) => { session.sock = sock; session.status = 'connected'; return handle(sock, m) }
     session.testContact = addContact
+    session.testViewed = statusViewed
     session.testIn = (m) => recordMsg(m, m.pushName)
     session.testGate = gate
     session.testSock = (x) => { session.sock = x; session.status = 'connected' }

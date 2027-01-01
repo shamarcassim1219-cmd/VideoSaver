@@ -1456,4 +1456,11 @@ const Map<String, List<String>> kUi = {
   'Swipe through your mixes and play them with one tap.': ['Mix swipe කරලා බලන්න. එක tap එකෙන් play වෙනවා.', 'Mix-களை swipe செய்து பார்க்கவும். ஒரே tap-இல் play ஆகும்.'],
   'Group links open in Zonara': ['Group links Zonara එකේම open වෙනවා', 'Group links Zonara-விலேயே திறக்கும்'],
   'Zonara closes for a moment': ['Zonara පොඩි වෙලාවකට close වෙනවා', 'Zonara சிறிது நேரம் மூடும்'],
+  'Viewed by {n}': ['බලපු අය {n}', 'பார்த்தவர்கள் {n}'],
+  'Updates by themselves': ['Update එක ඉබේම වෙනවා', 'தானாகவே Update ஆகும்'],
+  'Tap Update once. The new version installs by itself.': ['එක පාරක් Update ඔබන්න. අලුත් එක ඉබේම install වෙනවා.', 'ஒருமுறை Update அழுத்துங்கள். புதிய பதிப்பு தானாகவே install ஆகும்.'],
+  'Who saw your status': ['ඔයාගේ status එක බලපු අය', 'உங்கள் status-ஐ பார்த்தவர்கள்'],
+  'See everybody who viewed it, not only who liked it.': ['like කරපු අය විතරක් නෙවෙයි, බලපු හැමෝම පේනවා.', 'like செய்தவர்கள் மட்டுமல்ல, பார்த்த அனைவரும் தெரிவார்கள்.'],
+  'New music pages': ['අලුත් music පිටු', 'புதிய music பக்கங்கள்'],
+  'A new player, a new Home and your mixes in one tap.': ['අලුත් player එකක්, අලුත් Home එකක්, එක tap එකෙන් mixes.', 'புதிய player, புதிய Home, ஒரே tap-இல் mixes.'],
 };
