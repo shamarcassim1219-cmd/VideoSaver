@@ -1476,4 +1476,5 @@ const Map<String, List<String>> kUi = {
   'Use this photo': ['මේ photo එක දාන්න', 'இந்த photo-ஐ பயன்படுத்து'],
   'Your own profile': ['ඔයාගේම profile එක', 'உங்கள் profile'],
   'Change your photo and username with the pencil in Settings.': ['Settings එකේ පැන්සල ඔබලා photo එකයි username එකයි මාරු කරන්න.', 'Settings-இல் உள்ள பென்சிலை அழுத்தி photo மற்றும் username-ஐ மாற்றுங்கள்.'],
+  'Draft:': ['Draft:', 'Draft:'],
 };

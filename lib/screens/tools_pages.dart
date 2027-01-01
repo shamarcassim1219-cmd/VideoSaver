@@ -31,6 +31,7 @@ import '../core/chat_keep.dart';
 import '../core/christmas.dart';
 import '../core/chat_lang.dart';
 import '../core/downloads.dart';
+import '../core/drafts.dart';
 import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/native.dart';
@@ -1113,6 +1114,8 @@ class _ChatsPageState extends State<ChatsPage> {
         if (st == null || st == AppLifecycleState.resumed) _loadStories();
       });
     }
+    Drafts.load();
+    Drafts.tick.addListener(_draftSoon);
     _StorySeen.tick.addListener(_seenChanged);
     ChatsPage.fresh.addListener(_seenChanged);
   }
@@ -1120,6 +1123,7 @@ class _ChatsPageState extends State<ChatsPage> {
   @override
   void dispose() {
     _storyT?.cancel();
+    Drafts.tick.removeListener(_draftSoon);
     _StorySeen.tick.removeListener(_seenChanged);
     ChatsPage.fresh.removeListener(_seenChanged);
     super.dispose();
@@ -1128,6 +1132,9 @@ class _ChatsPageState extends State<ChatsPage> {
   void _seenChanged() {
     if (mounted) setState(() {});
   }
+
+  // a draft is also written while a chat closes, in the middle of a frame
+  void _draftSoon() => scheduleMicrotask(_seenChanged);
 
   Future<void> _loadStories() async {
     try {
@@ -1176,6 +1183,8 @@ class _ChatsPageState extends State<ChatsPage> {
   Map<String, String> get _q => {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0'};
 
   bool _fav(Map m) => _favs.contains(m['jid'].toString());
+
+  String _draftOf(Map m) => Drafts.of(BotApi.I.number, '${m['jid']}').replaceAll('\n', ' ');
 
   String _typingOf(Map m) => switch ((m['typing'] ?? '').toString()) {
         'composing' => tx('typing…'),
@@ -1280,6 +1289,7 @@ class _ChatsPageState extends State<ChatsPage> {
     if (ok != true) return;
     try {
       await BotApi.I.removeChat(m['jid'].toString());
+      Drafts.set(BotApi.I.number, m['jid'].toString(), '');
       ChatKeep.drop(BotApi.I.number, m['jid'].toString());
       reload();
     } catch (e) {
@@ -1387,7 +1397,8 @@ class _ChatsPageState extends State<ChatsPage> {
               if (_shutOff.add('${BotApi.I.number} ${m['jid']}')) ChatKeep.drop(BotApi.I.number, m['jid'].toString());
             }
           }
-          final l = all.where((m) => switch (_f) {
+          // a chat with a draft stands on top, like in WhatsApp
+          final l = Drafts.sort(all, BotApi.I.number, (m) => '${m['jid']}', (m) => ((m['at'] as num?) ?? 0).toInt()).where((m) => switch (_f) {
                 1 => ((m['unread'] as num?) ?? 0) > 0,
                 2 => _fav(m),
                 3 => m['group'] == true,
@@ -1406,10 +1417,10 @@ class _ChatsPageState extends State<ChatsPage> {
               child: _StoryRing(at: _storyAtOf(m), jid: m['jid'].toString(), child: _Avatar(m['name'].toString(), size: _storyAtOf(m) > 0 ? 46 : 54, group: m['group'] == true, jid: m['jid']?.toString())),
             ),
             title: '${_fav(m) ? '★ ' : ''}${m['name']}',
-            subLead: _typingOf(m).isEmpty && m['fromMe'] == true && (m['last'] ?? '').toString().isNotEmpty ? _ticks(m['st'], VC.sub) : null,
-            sub: _typingOf(m).isNotEmpty ? _typingOf(m) : (m['last'] ?? '').toString(),
+            subLead: _typingOf(m).isEmpty && _draftOf(m).isNotEmpty ? Text(tx('Draft:'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: VC.green)) : _typingOf(m).isEmpty && m['fromMe'] == true && (m['last'] ?? '').toString().isNotEmpty ? _ticks(m['st'], VC.sub) : null,
+            sub: _typingOf(m).isNotEmpty ? _typingOf(m) : _draftOf(m).isNotEmpty ? _draftOf(m) : (m['last'] ?? '').toString(),
             subColor: _typingOf(m).isNotEmpty ? VC.green : null,
-            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            trail: _ago(c, math.max(((m['at'] as num?) ?? 0).toInt(), Drafts.at(BotApi.I.number, '${m['jid']}'))),
             badge: ((m['unread'] as num?) ?? 0).toInt(),
             onTap: () async {
               await Navigator.of(c).push(MaterialPageRoute(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString(), locked: widget.locked)));
@@ -1779,7 +1790,11 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     Wake.tick.addListener(_wake);
     _loadSeen();
     WaPush.here(widget.jid, this);
-    _text.text = widget.draft;
+    _text.text = widget.draft.isNotEmpty ? widget.draft : Drafts.of(_acc, widget.jid);
+    _typedText = _text.text;
+    Drafts.load().then((_) {
+      if (mounted && !_wrote && _text.text.isEmpty) _text.text = _typedText = Drafts.of(_acc, widget.jid); // the app was just opened
+    });
     _text.addListener(_onTyped);
     _text.addListener(_onTr);
     ChatLang.tick.addListener(_trCame);
@@ -1798,6 +1813,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     WaPush.gone(this);
     Wake.tick.removeListener(_wake);
     ChatLang.tick.removeListener(_trCame);
+    _keepDraft();
     _trT?.cancel();
     _typingStop?.cancel();
     _actEnd?.cancel();
@@ -3390,11 +3406,22 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     BotApi.I.chatTyping(widget.jid, kind).catchError((_) {}); // only a hint: never an error on screen
   }
 
+  bool _wrote = false; // something was typed since the chat was opened
+  Timer? _draftT;
+  void _keepDraft() {
+    _draftT?.cancel();
+    if (_wrote && _editing == null) Drafts.set(_acc, widget.jid, _text.text, disk: !widget.locked);
+  }
+
   void _onTyped() {
     final t = _text.text;
     if (t == _typedText) return; // only the cursor moved
     _typedText = t;
+    _wrote = true;
     _typingStop?.cancel();
+    // what is not sent stays as a draft; an edited message is no draft
+    _draftT?.cancel();
+    if (_editing == null) _draftT = Timer(const Duration(milliseconds: 500), _keepDraft);
     if (t.trim().isEmpty || _editing != null) {
       _sendTyping('paused');
       return;

@@ -139,12 +139,19 @@ class _ChanList extends StatelessWidget {
   final List<Map> l;
   final void Function(String id) open;
   const _ChanList(this.l, this.open);
+
+  /// A channel with a draft stands on top, the newest first.
+  List<Map> get _order {
+    int at(Map c) => Drafts.at('com', '${c['id']}');
+    return [...l.where((c) => at(c) > 0).toList()..sort((a, b) => at(b).compareTo(at(a))), ...l.where((c) => at(c) == 0)];
+  }
+
   @override
   Widget build(BuildContext context) => Glass(
         radius: 30,
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Column(children: [
-          for (final c in l)
+          for (final c in _order)
             if (_chans[c['id']] case final (String, IconData) x)
               InkWell(
                 onTap: () => open('${c['id']}'),
@@ -156,7 +163,9 @@ class _ChanList extends StatelessWidget {
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(tx(x.$1), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17.5, height: 1.2, letterSpacing: -.2, fontWeight: FontWeight.w700, color: VC.text)),
-                        if (c['last'] is Map)
+                        if (Drafts.of('com', '${c['id']}').isNotEmpty)
+                          Text.rich(TextSpan(children: [TextSpan(text: '${tx('Draft:')} ', style: TextStyle(color: VC.green, fontWeight: FontWeight.w700)), TextSpan(text: Drafts.of('com', '${c['id']}').replaceAll('\n', ' '))]), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, height: 1.3, color: VC.sub))
+                        else if (c['last'] is Map)
                           Text('${(c['last'] as Map)['me'] == true ? tx('You') : (c['last'] as Map)['name']}: ${(c['last'] as Map)['text']}'.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, height: 1.3, color: VC.sub)),
                       ]),
                     ),
@@ -171,6 +180,9 @@ class _ChanList extends StatelessWidget {
         ]),
       );
 }
+
+/// After somebody was blocked the channels come from the server again.
+void dropCommunity() => PageKeep.drop([for (final c in _chans.keys) 'com $c']);
 
 /// One channel. Everybody can read; who joined can write (News: only the team).
 class ChannelPage extends StatefulWidget {
@@ -190,7 +202,9 @@ class _ChannelPageState extends State<ChannelPage> with WidgetsBindingObserver {
   String _err = '', _hotId = '';
   int _run = 0, _secs = 0, _outN = 0;
   bool _gone = false, _more = false, _older = false, _loaded = false, _recording = false, _busy = false, _songSent = false;
-  Timer? _recT, _quiet;
+  Timer? _recT, _quiet, _keepT, _draftT;
+  int _after = 0; // up to here the messages are on this phone
+  bool _wrote = false;
   DateTime _told = DateTime(2000);
   String get _role => '${_st['role'] ?? ''}';
 
@@ -201,11 +215,74 @@ class _ChannelPageState extends State<ChannelPage> with WidgetsBindingObserver {
     _sc.addListener(() {
       if (_sc.hasClients && _sc.position.pixels > _sc.position.maxScrollExtent - 300) _old();
     });
+    _text.text = Drafts.of('com', widget.ch);
+    Drafts.load().then((_) {
+      if (mounted && !_wrote && _text.text.isEmpty) setState(() => _text.text = Drafts.of('com', widget.ch));
+    });
+    _text.addListener(() {
+      if (_text.text == Drafts.of('com', widget.ch)) return;
+      _wrote = true;
+      _draftT?.cancel();
+      _draftT = Timer(const Duration(milliseconds: 500), _keepDraft);
+    });
+    _open1();
+  }
+
+  void _keepDraft() {
+    _draftT?.cancel();
+    if (_wrote) Drafts.set('com', widget.ch, _text.text);
+  }
+
+  /// The messages of the last time are on the screen at once. Then only what is new since then is asked for.
+  Future<void> _open1() async {
+    final k = await PageKeep.get('com ${widget.ch}');
+    if (!mounted) return;
+    try {
+      // after some days everything is asked for again, so that nothing old stays here for ever
+      if (k != null && DateTime.now().millisecondsSinceEpoch - (k['full'] as num) < 3 * 86400000) {
+        setState(() {
+          _take(k);
+          _st = {...(k['st'] as Map), 'typing': const []};
+          _more = k['more'] == true;
+          _full = (k['full'] as num).toInt();
+          _after = (k['after'] as num).toInt();
+          _loaded = true;
+        });
+      }
+    } catch (_) {
+      _msgs.clear();
+      _after = 0;
+    }
     _listen();
   }
 
+  int _full = 0; // when everything was asked for
+  void _keepSoon() {
+    _keepT?.cancel();
+    _keepT = Timer(const Duration(seconds: 1), _keep);
+  }
+
+  void _keep() {
+    _keepT?.cancel();
+    if (_after <= 0 || !_loaded) return;
+    final l = [for (final m in _msgs) if (m['out'] != true) m], cut = l.length > 150;
+    final few = cut ? l.sublist(l.length - 150) : l, who = {for (final m in few) '${m['from']}'};
+    PageKeep.put('com ${widget.ch}', {
+      'msgs': few,
+      'people': {for (final e in _people.entries) if (who.contains(e.key)) e.key: e.value},
+      'st': {for (final e in _st.entries) if (!const ['msgs', 'people', 'typing', 'sig', 'more'].contains(e.key)) e.key: e.value},
+      'more': cut || _more,
+      'after': _after,
+      'full': _full,
+    }, acc: _acc);
+  }
+
+  final _acc = AccountApi.I.email;
+
   @override
   void dispose() {
+    _keepDraft();
+    if (_keepT?.isActive ?? false) _keep();
     _gone = true;
     _run++;
     WidgetsBinding.instance.removeObserver(this);
@@ -238,15 +315,23 @@ class _ChannelPageState extends State<ChannelPage> with WidgetsBindingObserver {
     _msgs.sort((a, b) => (a['at'] as num).compareTo(b['at'] as num));
   }
 
-  Future<void> _listen() async {
+  /// [all] = everything again, not only what is new.
+  Future<void> _listen({bool all = false}) async {
     final run = ++_run;
-    var after = 0, fails = 0, sig = '';
+    if (all) _after = 0;
+    var after = _after, fails = 0, sig = '';
     while (!_gone && run == _run) {
       try {
         final d = await Social.music('community/chat', {'ch': widget.ch, if (after > 0) ...{'after': '$after', 'wait': '20', 'sig': sig}});
         if (_gone || run != _run) return;
         fails = 0;
+        // away for very long: there are more new ones than the server gives at once
+        if (after > 1 && ((d['msgs'] as List?) ?? const []).length >= 200) {
+          after = 0;
+          continue;
+        }
         if (after == 0) {
+          _full = DateTime.now().millisecondsSinceEpoch;
           _msgs.removeWhere((m) => m['out'] != true);
           _more = d['more'] == true;
         }
@@ -261,6 +346,8 @@ class _ChannelPageState extends State<ChannelPage> with WidgetsBindingObserver {
           after = math.max(after, ((m as Map)['seq'] as num).toInt());
         }
         if (after == 0) after = 1;
+        _after = after;
+        _keepSoon();
         if (widget.song != null && !_songSent && d['write'] == true) {
           _songSent = true;
           unawaited(_send({'song': widget.song!.toJson()}, {'k': 'song', 'song': widget.song!.toJson()}));
@@ -389,7 +476,7 @@ class _ChannelPageState extends State<ChannelPage> with WidgetsBindingObserver {
     setState(() => _busy = true);
     try {
       await Social.musicPost('community/join', {});
-      _listen();
+      _listen(all: true);
     } catch (e) {
       if (mounted) _say(context, Social.why(e));
     }
@@ -460,7 +547,7 @@ class _ChannelPageState extends State<ChannelPage> with WidgetsBindingObserver {
               if (_role.isNotEmpty && !me && his.isEmpty) row(Icons.volume_off_rounded, tx('Quiet for 24 hours'), () => _do('quiet', {'mid': m['id'], 'hours': 24}, tx('Done'))),
               if (me || _role == 'team' || (_role == 'helper' && his != 'team')) row(Icons.delete_outline_rounded, tx('Delete for everyone'), () => _do('delete', {'mid': m['id']}), VC.red),
               if (!me && m['from'] != 'team') row(Icons.flag_outlined, tx('Report'), () async {
-                if (await reportPerson(context, '${m['from']}', name, mid: '${m['id']}')) _listen();
+                if (await reportPerson(context, '${m['from']}', name, mid: '${m['id']}')) _listen(all: true);
               }, VC.red),
             ]),
           ),
@@ -787,13 +874,11 @@ class _ComVoice extends StatefulWidget {
 
 class _ComVoiceState extends State<_ComVoice> {
   VideoPlayerController? _v;
-  File? _tmp;
   bool _busy = false;
 
   @override
   void dispose() {
     _v?.dispose();
-    _tmp?.delete().then((_) {}, onError: (_) {});
     super.dispose();
   }
 
@@ -808,8 +893,9 @@ class _ComVoiceState extends State<_ComVoice> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
+      final f = File('${await Downloads.getTempDir()}/zcv-${widget.m['id']}.m4a'), here = await f.exists() && await f.length() > 0; // heard before
       var d = widget.m['mem'];
-      if (d is! Uint8List) {
+      if (!here && d is! Uint8List) {
         final c = HttpClient(), r = await c.getUrl(Uri.parse(_comFile(widget.ch, '${widget.m['id']}')));
         BotApi.I.headers.forEach(r.headers.set);
         final a = await r.close(), b = BytesBuilder();
@@ -821,8 +907,7 @@ class _ComVoiceState extends State<_ComVoice> {
         d = b.takeBytes();
       }
       if (Music.I.playing) await Music.I.toggle();
-      final f = _tmp = File('${await Downloads.getTempDir()}/zcv-${widget.m['id']}.m4a');
-      await f.writeAsBytes(d);
+      if (!here) await f.writeAsBytes(d as Uint8List, flush: true);
       final v = VideoPlayerController.file(f);
       await v.initialize();
       if (!mounted) {

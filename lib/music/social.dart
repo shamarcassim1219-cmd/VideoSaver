@@ -27,6 +27,14 @@ class Social {
     _me = v;
   }
 
+  /// [me] is from this phone and the server was not asked yet.
+  bool old = false;
+  void keep(Map<String, dynamic> v) {
+    if (me != null || !AccountApi.I.loggedIn) return;
+    me = {...v}..remove('pub');
+    old = true;
+  }
+
   final unread = ValueNotifier<int>(0);
 
   static Future<Map<String, dynamic>> get(String p, [Map<String, String> q = const {}]) => BotApi.I.api('/api/friends/$p', query: q);
@@ -49,6 +57,7 @@ class Social {
     if (!AccountApi.I.loggedIn) return me = null;
     final d = await get('me');
     me = (d['me'] as Map?)?.cast<String, dynamic>();
+    old = false;
     if (me != null) unawaited(sendKey());
     return me;
   }

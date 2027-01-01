@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:videosaver/core/account_circle.dart';
 import 'package:videosaver/core/chat_keep.dart';
+import 'package:videosaver/core/drafts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
@@ -186,6 +187,7 @@ Future<Map> _friendOpens(String box) async {
 Map<String, Object?> _s1(int i) => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()))[i].toJson();
 bool _jamOn = false;
 bool _comIn = true;
+int _comAll = 0, _comNew = 0; // a channel was asked for whole / only what is new
 final _comSent = <Map>[];
 Future<http.Response> _social(http.Request r, int now) async {
   final p = r.url.path.split('/').skip(2).join('/');
@@ -202,7 +204,9 @@ Future<http.Response> _social(http.Request r, int now) async {
   }
   if (p == 'friends/send') { _zenSent.add(jsonDecode(r.body) as Map); return _j({'ok': true, 'msg': {'id': 's${_zenSent.length}', 'at': now, 'seq': now, 'me': true, 'k': 'box', 'box': _zenSent.last['box']}}); }
   if (p == 'friends/chat') {
-    if (r.url.queryParameters['after'] != null) { await Future.delayed(const Duration(seconds: 15)); return _j({'ok': true, 'msgs': [], 'sig': 's', 'online': true, 'read': now}); }
+    if (r.url.queryParameters['after'] != null && r.url.queryParameters['sig'] != 's') { _comNew++; return _j({...st, 'msgs': [], 'people': {}}); }
+      if (r.url.queryParameters['after'] == null) _comAll++;
+      if (r.url.queryParameters['after'] != null) { await Future.delayed(const Duration(seconds: 15)); return _j({'ok': true, 'msgs': [], 'sig': 's', 'online': true, 'read': now}); }
     return _j({'ok': true, 'more': false, 'sig': 's', 'online': true, 'read': now, 'typing': [{'name': 'nimali', 'kind': 'typing'}], 'other': {...u('a1', 'nimali'), 'pub': await _friendPub()}, 'msgs': [
       {'id': '1', 'at': now - 500000, 'seq': 1, 'me': false, 'k': 'box', 'box': await _friendBox({'t': 'text', 'x': 'මේක අහලා බලන්න'})},
       {'id': '2', 'at': now - 400000, 'seq': 2, 'me': false, 'k': 'box', 'box': await _friendBox({'t': 'song', 's': _s1(1)})},
@@ -2052,6 +2056,49 @@ void main() {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/k2_friends.png'));
     await t.tap(find.text('Community').at(1));
     await _wait(t, 6);
+  });
+  shot('dr_channel', () => const ChannelPage('general'), then: (t) async {
+    ChatKeep.drop();
+    await _wait(t, 12);
+    await t.enterText(find.byType(TextField), 'මම පස්සේ මේක');
+    await _wait(t, 8);
+    final all = _comAll;
+    await t.pumpWidget(const SizedBox());
+    await _wait(t, 12);
+    // back in the channel: the words and the messages are there, and only the new ones are asked for
+    await t.pumpWidget(_app(const ChannelPage('general')));
+    await _wait(t, 2);
+    expect(find.text('මම පස්සේ මේක'), findsOneWidget);
+    expect(find.textContaining('this one is so good', findRichText: true), findsOneWidget);
+    await _wait(t, 8);
+    expect(_comAll, all);
+    expect(_comNew, greaterThan(0));
+    // in the list the channel stands on top with its draft
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(_app(const MusicPageHome(tab: 3)));
+    await _wait(t, 30);
+    expect(find.textContaining('Draft: මම පස්සේ මේක', findRichText: true), findsOneWidget);
+    addTearDown(() => Drafts.set('com', 'general', ''));
+  });
+  shot('dr_chats', () => const ChatPage(jid: '94770000008@s.whatsapp.net', name: 'Dilini'), then: (t) async {
+    await _wait(t, 8);
+    await t.enterText(find.byType(TextField).first, 'හෙට එනවා කියලා');
+    await _wait(t, 3);
+    await t.pumpWidget(const SizedBox()); // gone back before anything was sent
+    await _wait(t, 3);
+    expect(Drafts.of(BotApi.I.number, '94770000008@s.whatsapp.net'), 'හෙට එනවා කියලා');
+    await t.pumpWidget(_app(const ChatsPage()));
+    await _wait(t, 10);
+    expect(find.text('Draft:'), findsOneWidget);
+    expect(t.getTopLeft(find.text('Dilini').last).dy, lessThan(t.getTopLeft(find.text('Sahan').last).dy)); // above the newest chat
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/dr_list.png'));
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(_app(const ChatPage(jid: '94770000008@s.whatsapp.net', name: 'Dilini')));
+    await _wait(t, 8);
+    expect(find.text('හෙට එනවා කියලා'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, '');
+    await _wait(t, 8);
+    expect(Drafts.of(BotApi.I.number, '94770000008@s.whatsapp.net'), '');
   });
   shot('k1_community_dark', () { VC.apply(true); return const MusicPageHome(tab: 3); }, then: (t) async => _wait(t, 30));
   shot('k3_channel', () => const ChannelPage('general'), then: (t) async {

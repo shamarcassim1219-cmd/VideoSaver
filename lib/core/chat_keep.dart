@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'account_api.dart';
+import 'drafts.dart';
 
 /// The chats kept on this phone (encrypted, see ChatStore.kt), so a chat stands there the moment it is opened and only what is
 /// new has to come from the server. Messages that the server does not have any more stay here.
@@ -66,7 +67,10 @@ class ChatKeep {
 
   /// One chat, a whole account (no [chat]), or everything (no [acc]).
   static Future<void> drop([String acc = '', String chat = '']) async {
-    if (acc.isEmpty) PageKeep._m.clear();
+    if (acc.isEmpty) {
+      PageKeep._m.clear();
+      Drafts.forget();
+    }
     final k = _key(acc, chat);
     bool mine(String x) => acc.isEmpty || (chat.isEmpty ? x.startsWith('$acc ') : x == k);
     _m.removeWhere((x, _) => mine(x));
@@ -128,6 +132,15 @@ class PageKeep {
       }
     }
     return r.cast<String, dynamic>();
+  }
+
+  /// Pages whose name starts so are read again from the server the next time.
+  static void drop(Iterable<String> pages) {
+    final acc = _acc;
+    for (final p in pages) {
+      _m.remove('$acc $p');
+      if (acc.isNotEmpty) ChatKeep._ch.invokeMethod('keep', {'what': 'drop', 'acc': ChatKeep._h('page $acc'), 'chat': ChatKeep._h(p)}).catchError((_) => null);
+    }
   }
 
   /// [acc] = who was logged in when the server was asked: an answer that comes after the log out is not kept.
