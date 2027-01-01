@@ -2079,7 +2079,8 @@ void main() {
     expect(find.textContaining('Draft: මම පස්සේ මේක', findRichText: true), findsOneWidget);
     addTearDown(() => Drafts.set('com', 'general', ''));
   });
-  shot('dr_chats', () => const ChatPage(jid: '94770000007@s.whatsapp.net', name: 'Ruwan'), then: (t) async {
+  shot('dr_chats', () { _rt = true; return const ChatPage(jid: '94770000007@s.whatsapp.net', name: 'Ruwan'); }, then: (t) async {
+    addTearDown(() => _rt = false);
     await _wait(t, 8);
     await t.enterText(find.byType(TextField).first, 'හෙට එනවා කියලා');
     await _wait(t, 3);
