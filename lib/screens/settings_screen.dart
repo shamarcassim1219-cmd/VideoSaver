@@ -28,6 +28,7 @@ import 'invite_screen.dart';
 import 'shell.dart';
 import 'contact_screen.dart';
 import 'notify_page.dart';
+import 'profile_page.dart';
 import 'terms_screen.dart';
 import 'buy_screen.dart';
 import 'drop_gift.dart';
@@ -251,6 +252,11 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
       await AccountApi.I.refreshMe();
     } catch (_) {}
     await BotApi.I.refreshDevicePro();
+    if (Social.I.me == null) {
+      try {
+        await Social.I.who(); // the name and the photo
+      } catch (_) {}
+    }
     if (mounted) setState(() {});
   }
 
@@ -273,17 +279,16 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
     return Column(children: [
       InkWell(
         borderRadius: BorderRadius.circular(24),
-        onTap: AccountApi.I.loggedIn ? () => accountCard(context) : null,
+        onTap: AccountApi.I.loggedIn
+            ? () async {
+                await accountCard(context);
+                if (mounted) setState(() {}); // a new photo or name
+              }
+            : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(children: [
-            Container(
-              width: 62,
-              height: 62,
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card)),
-              child: Text((me.isEmpty ? (AccountApi.I.email.isEmpty ? 'Z' : AccountApi.I.email[0]) : me[0]).toUpperCase(), textScaler: TextScaler.noScaling, style: const TextStyle(color: VC.onCard, fontSize: 26, fontWeight: FontWeight.w600)),
-            ),
+            const MyFace(size: 62),
             const SizedBox(width: 15),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -551,9 +556,9 @@ class _AccountCardState extends State<_AccountCard> {
       ]);
 }
 
-/// Behind the profile: the password, and deleting the account.
-void accountCard(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => Scaffold(appBar: AppBar(title: Text(tx('Account'))), body: ListView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), children: const [_AccountCard(sheet: true)])),
+/// The profile: the photo, the username, the password, and deleting the account.
+Future<void> accountCard(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => Scaffold(appBar: AppBar(title: Text(tx('Profile'))), body: ListView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), children: const [ProfileHead(), _AccountCard(sheet: true)])),
     ));
 
 /// Language as a card from below.

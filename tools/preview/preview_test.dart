@@ -37,6 +37,7 @@ import 'package:videosaver/screens/tg_chat.dart';
 import 'package:videosaver/screens/tg_tools.dart';
 import 'package:videosaver/screens/contact_screen.dart';
 import 'package:videosaver/screens/welcome_page.dart';
+import 'package:videosaver/screens/profile_page.dart';
 import 'package:videosaver/screens/whats_new.dart';
 import 'package:videosaver/screens/bot_pages.dart';
 import 'package:videosaver/screens/buy_screen.dart';
@@ -158,6 +159,7 @@ String _answered = '';
 int _waits = 0;
 http.Response _j(Object o) => http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
 var _skips = 0;
+int _nameNext = 0; // when my name can be changed again
 bool _zenNew = false; // not in Zen Chat yet
 final _zenSent = <Map>[];
 bool _linkedNow = false; // the number under the pairing code is linked now
@@ -188,7 +190,7 @@ final _comSent = <Map>[];
 Future<http.Response> _social(http.Request r, int now) async {
   final p = r.url.path.split('/').skip(2).join('/');
   Map u(String id, String n, [bool on = true]) => {'id': id, 'name': n, 'pv': 0, 'online': on};
-  final me = {...u('me1', 'shamar'), 'pub': Lock.I.pub};
+  final me = {...u('me1', 'shamar'), 'pub': Lock.I.pub, 'nameNext': _nameNext};
   if (p == 'friends/me') return _j({'ok': true, 'me': _zenNew ? null : me});
   if (p == 'friends/join') return r.body.contains('kasun') ? http.Response(jsonEncode({'error': 'taken', 'message': 'That name is taken.', 'names': ['kasun1', 'kasun_lk']}), 409) : _j({'ok': true, 'free': true, 'me': me});
   if (p == 'friends/list') return _j({'ok': true, 'me': me, 'pairs': [{...u('a1', 'nimali'), 'at': now, 'new': 2, 'last': {'id': 'l1', 'k': 'box', 'me': false, 'box': await _friendBox({'t': 'song', 's': _s1(1)})}}, {...u('a2', 'ravi_', false), 'at': now - 90000, 'new': 0, 'last': {'id': 'l2', 'k': 'box', 'me': false, 'box': 'x'}}]});
@@ -725,6 +727,60 @@ void main() {
     await _wait(t, 2);
     await t.tap(find.text('Log out').first);
     await _wait(t, 3);
+  });
+  shot('pf_page', () => const Scaffold(body: SettingsScreen()), then: (t) async {
+    await _wait(t, 4);
+    await t.tap(find.text('@shamar'));
+    await _wait(t, 8);
+    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Change username'), findsOneWidget);
+    expect(find.text('Delete account'), findsOneWidget);
+  });
+  shot('pf_name', () => const Scaffold(body: SettingsScreen()), then: (t) async {
+    await _wait(t, 4);
+    await t.tap(find.text('@shamar'));
+    await _wait(t, 8);
+    await t.tap(find.byKey(const ValueKey('pf-name')));
+    await _wait(t, 6);
+    await t.enterText(find.byKey(const ValueKey('pf-field')), 'kasun');
+    await _wait(t, 8);
+    expect(find.text('@kasun_lk'), findsOneWidget); // taken: other names
+    await t.enterText(find.byKey(const ValueKey('pf-field')), 'shamar_lk');
+    await _wait(t, 8);
+    expect(find.text('You can change it once in 7 days.'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pf_free.png'));
+    await t.tap(find.byKey(const ValueKey('pf-save')));
+    await _wait(t, 8);
+    expect(find.byKey(const ValueKey('pf-field')), findsNothing);
+  });
+  shot('pf_locked', () { _nameNext = DateTime.now().millisecondsSinceEpoch + 5 * 86400000 - 60000; return const Scaffold(body: SettingsScreen()); }, then: (t) async {
+    addTearDown(() => _nameNext = 0);
+    await _wait(t, 4);
+    await t.tap(find.text('@shamar'));
+    await _wait(t, 8);
+    expect(find.text('You can change it again in 5 days'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pf_lockrow.png'));
+    await t.tap(find.byKey(const ValueKey('pf-name')));
+    await _wait(t, 6);
+    expect(find.byKey(const ValueKey('pf-field')), findsNothing);
+  });
+  shot('pf_ways', () => const Scaffold(body: SettingsScreen()), then: (t) async {
+    await _wait(t, 4);
+    await t.tap(find.text('@shamar'));
+    await _wait(t, 8);
+    await t.tap(find.byKey(const ValueKey('pf-photo')));
+    await _wait(t, 6);
+    expect(find.byKey(const ValueKey('pf-way-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pf-way-2')), findsOneWidget);
+  });
+  shot('pf_crop', () => RoundCrop(File('tools/preview/note_wide.jpg').readAsBytesSync()), then: (t) async {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 600)));
+    await _wait(t, 6);
+    await t.tap(find.byIcon(Icons.rotate_right_rounded));
+    await _wait(t, 4);
+    await t.tap(find.byIcon(Icons.rotate_right_rounded));
+    await _wait(t, 4);
+    expect(find.byType(RawImage), findsWidgets);
   });
   shot('7_delete', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await t.tap(find.text('Zonara').first);

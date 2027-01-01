@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
+import '../core/native.dart';
 import '../core/pill_nav.dart';
 import '../core/theme.dart';
 

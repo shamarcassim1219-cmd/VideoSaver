@@ -200,6 +200,8 @@ const S = zenSocial({ db: () => db, now, newId, save, userOf: (id) => userOf(id)
 let R = { find: () => null, hide() {}, wipe: () => false, wipeAll() {}, file: () => null }
 
 // ---------------- messages ----------------
+/** Me, with the time from when the name can be changed again (0 = now). */
+const mineOf = (u) => ({ ...face(u), made: u.made, nameNext: u.nameAt && now() - u.nameAt < 7 * DAY ? u.nameAt + 7 * DAY : 0 })
 const textOf = (m) => m.k === 'box' ? 'New message' : m.k === 'photo' ? '📷' : m.k === 'voice' ? '🎤' : m.text
 function out(m, me) {
   const base = { id: m.id, at: m.at, seq: m.seq, from: m.from, me: m.from === me.id }
@@ -391,7 +393,7 @@ export async function zenApp(req, res, url, body, { acc, sendFile, music = false
   if (music && (body.with === 'all' || p.startsWith('status'))) return send(res, 404, { error: 'not_found' })
   const me = db.users[acc]
   const phone = String(body.phone || '')
-  if (p === 'me') return send(res, 200, { ok: true, me: me ? { ...face(me), made: me.made } : null, ...(me?.banned ? shut(me) : {}), count: count() })
+  if (p === 'me') return send(res, 200, { ok: true, me: me ? mineOf(me) : null, ...(me?.banned ? shut(me) : {}), count: count() })
   if (p === 'join') {
     if (!post) return send(res, 405, { error: 'method' })
     if (me?.banned || (phone && db.banPhones[phone])) return send(res, 403, shut({ banned: true }))
@@ -412,7 +414,7 @@ export async function zenApp(req, res, url, body, { acc, sendFile, music = false
       byId.set(id, acc)
     }
     save()
-    return send(res, 200, { ok: true, me: face(db.users[acc]) })
+    return send(res, 200, { ok: true, me: mineOf(db.users[acc]) })
   }
   if (!me) return send(res, 403, { error: 'zen_join', message: 'Choose your name first.' })
   // somebody who is out or waiting can still read what Zanebot told him

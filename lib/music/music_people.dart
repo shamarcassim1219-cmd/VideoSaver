@@ -487,13 +487,11 @@ class _PersonPageState extends State<PersonPage> {
   }
 
   Future<void> _photo() async {
-    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1024, maxHeight: 1024, imageQuality: 85);
-    if (x == null) return;
-    final b = await x.readAsBytes();
-    await _do(() async {
-      final d = await Social.post('photo', {'image': base64Encode(b)});
-      Social.I.me = {...?Social.I.me, ...?(d['me'] as Map?)?.cast<String, dynamic>()};
-    });
+    try {
+      if (await changeMyPhoto(context, busy: (b) => mounted ? setState(() => _busy = b) : null)) await _load();
+    } catch (e) {
+      if (mounted) _say(context, Social.why(e));
+    }
   }
 
   @override

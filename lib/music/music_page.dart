@@ -28,6 +28,7 @@ import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import 'music.dart';
 import '../screens/photo_editor.dart';
+import '../screens/profile_page.dart' show changeMyPhoto;
 import 'lock.dart';
 import 'music_api.dart';
 import 'social.dart';

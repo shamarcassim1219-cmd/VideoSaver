@@ -15,6 +15,11 @@ const ad = async (body, post = true, p = '/admin/community') => { const res = {}
 const za = async (body) => { const res = {}; await zenAdmin({ method: 'POST' }, res, new URL('http://x/admin/zen'), body, () => {}); return res }
 const id = {}
 for (const a of ['nethmi', 'kavindu', 'sachini', 'dilan', 'tharu5']) { const r = await fr(a, 'join', { name: a, adult: true }); id[a] = r.j?.me?.id; ok(r.c === 200, 'name ' + a + ' ' + JSON.stringify(r.j)) }
+{ // the profile: the name once in 7 days, and the page is told when it is free again
+  let p = (await fr('dilan', 'me', {}, false)).j.me; ok(p.nameNext === 0, 'a new name is free to change')
+  p = await fr('dilan', 'join', { name: 'dilan_lk' }); ok(p.c === 200 && p.j.me.name === 'dilan_lk' && p.j.me.nameNext > Date.now() + 6.9 * 864e5, 'changed, next in 7 days ' + JSON.stringify(p.j))
+  ok((await fr('dilan', 'join', { name: 'dilan_x' })).j.error === 'name_soon' && (await fr('dilan', 'me', {}, false)).j.me.name === 'dilan_lk', 'not twice in 7 days')
+}
 let r = await get('nethmi', 'community')
 ok(r.j.channels.length === 6 && !r.j.member && r.j.members === 0, 'home')
 ok((await mu('nethmi', 'community/send', { ch: 'general', text: 'hi' })).c === 403, 'write without joining')
