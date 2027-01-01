@@ -46,6 +46,7 @@ import 'number_checker_screen.dart';
 import 'photo_editor.dart';
 import 'bot_pages.dart';
 import 'chat_cards.dart';
+import 'chat_links.dart';
 import 'chat_panel.dart';
 import 'sticker_sheet.dart';
 import 'chat_video_page.dart';
@@ -85,35 +86,27 @@ String _ago(BuildContext c, int ms) {
 String _time(BuildContext c, int ms) =>
     ms <= 0 ? '' : '${MaterialLocalizations.of(c).formatShortDate(DateTime.fromMillisecondsSinceEpoch(ms))}  ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(ms)).format(c)}';
 
-final RegExp _linkRe = RegExp(r'(https?://[^\s]+|www\.[^\s]+)', caseSensitive: false);
-
-/// A link as found in a message, without the punctuation that follows it ("see https://x.com/a.").
-String _cleanLink(String raw) => raw.replaceAll(RegExp(r'[)\]>.,;!?]+$'), '');
-
-String _firstLink(String t) {
-  final m = _linkRe.firstMatch(t);
-  return m == null ? '' : _cleanLink(m.group(0)!);
-}
-
 final RegExp _waRe = RegExp(r'```([\s\S]+?)```|(?<![\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])|(?<![\w_])_(?=\S)([^_\n]*?\S)_(?![\w_])|(?<![\w~])~(?=\S)([^~\n]*?\S)~(?![\w~])');
 
 /// *bold*, _slanted_, ~struck~ and ```code```, written like in WhatsApp.
-List<InlineSpan> waSpans(String t) {
+/// [plain]: what is made of the words between the marks.
+List<InlineSpan> waSpans(String t, [List<InlineSpan> Function(String)? plain]) {
   final out = <InlineSpan>[];
+  void add(String x) => plain == null ? out.add(TextSpan(text: x)) : out.addAll(plain(x));
   var i = 0;
   for (final m in _waRe.allMatches(t)) {
-    if (m.start > i) out.add(TextSpan(text: t.substring(i, m.start)));
+    if (m.start > i) add(t.substring(i, m.start));
     if (m[1] != null) {
       out.add(TextSpan(text: m[1], style: const TextStyle(fontFamily: 'monospace')));
     } else {
       out.add(TextSpan(
         style: m[2] != null ? const TextStyle(fontWeight: FontWeight.w700) : m[3] != null ? const TextStyle(fontStyle: FontStyle.italic) : const TextStyle(decoration: TextDecoration.lineThrough),
-        children: waSpans(m[2] ?? m[3] ?? m[4]!),
+        children: waSpans(m[2] ?? m[3] ?? m[4]!, plain),
       ));
     }
     i = m.end;
   }
-  if (i < t.length) out.add(TextSpan(text: t.substring(i)));
+  if (i < t.length) add(t.substring(i));
   return out;
 }
 
@@ -123,9 +116,10 @@ class _LinkText extends StatefulWidget {
   final TextStyle style;
   final Color linkColor;
   final void Function(String url) onOpen;
+  final void Function(String number)? onNumber; // null = numbers are only words
   final int? maxLines;
   final TextAlign? align;
-  const _LinkText({required this.text, required this.style, required this.linkColor, required this.onOpen, this.maxLines, this.align});
+  const _LinkText({required this.text, required this.style, required this.linkColor, required this.onOpen, this.onNumber, this.maxLines, this.align});
   @override
   State<_LinkText> createState() => _LinkTextState();
 }
@@ -150,19 +144,20 @@ class _LinkTextState extends State<_LinkText> {
   Widget build(BuildContext context) {
     _clear();
     final t = widget.text;
+    final tap = widget.onNumber, plain = tap == null ? null : (String x) => phoneSpans(x, widget.linkColor, tap, _rec);
     final spans = <InlineSpan>[];
     var i = 0;
-    for (final m in _linkRe.allMatches(t)) {
-      if (m.start > i) spans.addAll(waSpans(t.substring(i, m.start)));
+    for (final m in linkRe.allMatches(t)) {
+      if (m.start > i) spans.addAll(waSpans(t.substring(i, m.start), plain));
       final raw = m.group(0)!;
-      final clean = _cleanLink(raw);
+      final clean = cleanLink(raw);
       final rec = TapGestureRecognizer()..onTap = () => widget.onOpen(clean);
       _rec.add(rec);
       spans.add(TextSpan(text: clean, recognizer: rec, style: TextStyle(color: widget.linkColor, decoration: TextDecoration.underline)));
       if (clean.length < raw.length) spans.add(TextSpan(text: raw.substring(clean.length)));
       i = m.end;
     }
-    if (i < t.length) spans.addAll(waSpans(t.substring(i)));
+    if (i < t.length) spans.addAll(waSpans(t.substring(i), plain));
     return Text.rich(TextSpan(style: widget.style, children: spans), textAlign: widget.align, maxLines: widget.maxLines, overflow: widget.maxLines == null ? null : TextOverflow.ellipsis);
   }
 }
@@ -436,6 +431,8 @@ Future<String?> _saveContact(BuildContext c, String jid, String shown, {bool sav
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (_) => _ContactForm(jid: jid, shown: shown, saved: saved),
     );
+
+Future<String?> saveContactSheet(BuildContext c, String jid, String shown, {bool saved = false}) => _saveContact(c, jid, shown, saved: saved);
 
 class _ContactForm extends StatefulWidget {
   const _ContactForm({required this.jid, required this.shown, required this.saved});
@@ -1432,6 +1429,8 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
   bool _busy = false;
   String? _error;
   int _part = 0; // All, Unread, Groups, Contacts, Messages
+  int _tries = 0;
+  String? _bad;
 
   @override
   void initState() {
@@ -1453,6 +1452,8 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
 
   void _typed(String v) {
     _t?.cancel();
+    _tries = 0;
+    _bad = null;
     setState(() => _busy = v.trim().isNotEmpty);
     if (v.trim().isNotEmpty) _t = Timer(const Duration(milliseconds: 250), _find);
   }
@@ -1468,8 +1469,17 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
           _busy = false;
         });
       }
-    } catch (_) {
-      if (mounted && _q.text == q) setState(() => _busy = false); // the chats found on the phone stay
+    } catch (e) {
+      if (!mounted || _q.text != q) return;
+      // right after another number was chosen its bot can still be starting: asked again, and what is wrong is said
+      if (++_tries < 4) {
+        _t = Timer(Duration(seconds: _tries * 2), _find);
+      } else {
+        setState(() {
+          _busy = false; // the chats found on the phone stay
+          _bad = _err(e);
+        });
+      }
     }
   }
 
@@ -1501,11 +1511,16 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
     final q = _q.text.trim().toLowerCase(), fresh = q.isNotEmpty && _rFor.isNotEmpty && q.startsWith(_rFor.trim().toLowerCase());
     List<Map> part(String k) => q.isEmpty || !fresh ? const [] : ((_r[k] as List?) ?? const []).cast<Map>();
     bool unread(Map m) => ((m['unread'] as num?) ?? 0) > 0;
-    final chats = _part > 2 ? const <Map>[] : _all.where((m) => (q.isEmpty || _hit(m, q)) && (_part != 1 || unread(m)) && (_part != 2 || m['group'] == true)).take(q.isEmpty ? 40 : 60).toList();
+    // the archived ones are not in the list on the phone: the server names them
+    final here = {for (final m in _all) m['jid']}, all = q.isEmpty ? _all : [..._all, ...part('chats').where((m) => !here.contains(m['jid']))];
+    final chats = _part > 2 ? const <Map>[] : all.where((m) => (q.isEmpty || _hit(m, q)) && (_part != 1 || unread(m)) && (_part != 2 || m['group'] == true)).take(q.isEmpty ? 40 : 60).toList();
     // while the next answer is on the way the old one is narrowed down here
     final contacts = _part == 0 || _part == 3 ? part('contacts').where((m) => _hit(m, q)).toList() : const <Map>[];
     final msgs = _part == 0 || _part == 4 ? part('messages').where((m) => m['text'].toString().toLowerCase().contains(q)).toList() : const <Map>[];
-    final nothing = chats.isEmpty && contacts.isEmpty && msgs.isEmpty;
+    // a whole number that is in no chat and no contact: one can still write to it
+    final typed = RegExp(r'^[+\d\s()-]{9,20}$').hasMatch(q) ? phoneDigits(q) : '';
+    final noChat = typed.isNotEmpty && !_busy && (_part == 0 || _part == 3) && ![...chats, ...contacts].any((m) => m['group'] != true && '${m['number'] ?? m['jid']}'.contains(typed));
+    final nothing = chats.isEmpty && contacts.isEmpty && msgs.isEmpty && !noChat;
     Widget head(String t) => Padding(padding: const EdgeInsets.fromLTRB(18, 14, 16, 4), child: Text(t, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: VC.sub)));
     final big = TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: VC.text), small = TextStyle(fontSize: 13.5, color: VC.sub);
     Widget face(Map m) => GestureDetector(
@@ -1606,10 +1621,22 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(28),
-                      child: _busy ? const SizedBox.shrink() : Text(_error != null && q.isEmpty ? _error! : q.isEmpty ? '' : tx('Nothing found'), textAlign: TextAlign.center, style: small),
+                      child: _busy ? const SizedBox.shrink() : Text(_error != null && q.isEmpty ? _error! : q.isEmpty ? '' : _bad ?? tx('Nothing found'), textAlign: TextAlign.center, style: small),
                     ),
                   )
                 : CustomScrollView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, slivers: [
+                    if (noChat)
+                      SliverToBoxAdapter(
+                        child: row(
+                          lead: CircleAvatar(radius: 24, backgroundColor: VC.greenSoft, child: Icon(Icons.person_add_alt_1_rounded, color: VC.green)),
+                          title: Text('+$typed', style: big),
+                          sub: Text(tx('Message or save this number'), style: small),
+                          onTap: () {
+                            _focus.unfocus();
+                            showNumberMenu(context, '+$typed');
+                          },
+                        ),
+                      ),
                     if (chats.isNotEmpty && q.isNotEmpty) SliverToBoxAdapter(child: head(tr('tChats'))),
                     SliverList.builder(
                       itemCount: chats.length,
@@ -1699,7 +1726,8 @@ class ChatPage extends StatefulWidget {
   final String jid, name;
   final String at; // the id of a message to go to (from the search)
   final bool locked; // a locked chat is never written on the phone
-  const ChatPage({super.key, required this.jid, required this.name, this.at = '', this.locked = false});
+  final String draft; // words that stand in the box already (from a wa.me link)
+  const ChatPage({super.key, required this.jid, required this.name, this.at = '', this.locked = false, this.draft = ''});
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -1744,6 +1772,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     Wake.tick.addListener(_wake);
     _loadSeen();
     WaPush.here(widget.jid, this);
+    _text.text = widget.draft;
     _text.addListener(_onTyped);
     _text.addListener(_onTr);
     ChatLang.tick.addListener(_trCame);
@@ -1776,6 +1805,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     _panel.dispose();
     _focus.dispose();
     _text.dispose();
+    _noCard.dispose();
     _scroll.dispose();
     _showDown.dispose();
     super.dispose();
@@ -2206,7 +2236,16 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
   }
 
   // ---------- links in messages ----------
+  final _noCard = ValueNotifier<String>(''); // a link that goes out without its picture
+
+  void _tapLink(String u) {
+    if (openHere(context, u)) return;
+    // TikTok / Instagram / Facebook links: offer the download straight away
+    Downloads.siteOf(u).isNotEmpty ? DownloadSheet.show(context, u) : _openLink(u);
+  }
+
   Future<void> _openLink(String url) async {
+    if (openHere(context, url)) return;
     final u = Uri.tryParse(url.toLowerCase().startsWith('http') ? url : 'https://$url');
     try {
       if (u == null || !await launchUrl(u, mode: LaunchMode.externalApplication)) throw 'x';
@@ -2599,7 +2638,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     final canEdit = _shut.isEmpty && me && kind == 'text' && age < 14 * 60000;
     final hasHist = m['hist'] is List && (m['hist'] as List).isNotEmpty;
     final text = _msgText(m);
-    final link = _firstLink(text);
+    final link = firstLink(text);
     HapticFeedback.selectionClick();
     showModalBottomSheet<void>(
       context: context,
@@ -3207,9 +3246,9 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     if (t.isEmpty || _sending) return;
     if (_editing == null && _tr != null) return _sendTr(t);
     if (_editing == null) {
-      final re = _takeReply();
+      final re = _takeReply(), card = _noCard.value.isEmpty || _noCard.value != firstLink(t);
       _text.clear();
-      return _ship({'kind': 'text', 'text': t, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.chatSend(widget.jid, t, reply: re?['id']?.toString()));
+      return _ship({'kind': 'text', 'text': t, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.chatSend(widget.jid, t, reply: re?['id']?.toString(), card: card));
     }
     // the new words show at once; when it did not work the old ones come back
     final m = _editing!, id = m['id'].toString(), was = m['text'];
@@ -3655,6 +3694,8 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
             _ticks(m['st'], c),
           ],
         ]);
+    final link = deleted || kind != 'text' || m['go'] != null ? '' : m['lp'] is Map ? '${(m['lp'] as Map)['u']}' : firstLink(text0);
+    final card = m['lp'] is Map || inviteOf(link).isNotEmpty ? link : ''; // the picture and the title of a link
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
       clipBehavior: bare ? Clip.antiAlias : Clip.none,
@@ -3718,7 +3759,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
         else if (!deleted && kind == 'location' && m['loc'] is Map)
           PlaceBubble(m: m, ink: ink, sub: sub)
         else if (!deleted && kind == 'contact' && m['ct'] is List && (m['ct'] as List).isNotEmpty)
-          ContactBubble(m: m, ink: ink, sub: sub, onCopy: (n) => _copyText(context, n))
+          ContactBubble(m: m, ink: ink, sub: sub, onTap: (n, name) => showNumberMenu(context, n, name: name))
         else if (!deleted && kind == 'poll' && m['poll'] is Map)
           PollBubble(m: m, ink: ink, sub: sub)
         else if (!deleted && kind == 'image')
@@ -3736,6 +3777,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
             onTap: m['id'] == null ? null : (kind == 'video' ? () => _playVideo(context, m['id'].toString()) : () => _saveMedia(context, m['id'].toString(), kind: kind)),
             child: _mediaChip(kind, m),
           ),
+        if (card.isNotEmpty) LinkCard(m: m, link: card, width: wide, ink: ink, sub: sub, onTap: () => _tapLink(card)),
         if (text.isNotEmpty)
           Padding(
             padding: kind == 'image' || kind == 'video' ? const EdgeInsets.fromLTRB(5, 0, 5, 0) : EdgeInsets.zero,
@@ -3745,14 +3787,8 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
                     text: text,
                     style: TextStyle(fontSize: 16, color: ink, height: 1.32),
                     linkColor: VC.dark ? const Color(0xFF7CCDF5) : const Color(0xFF02689A),
-                    onOpen: (u) {
-                      // TikTok / Instagram / Facebook links: offer the download straight away
-                      if (Downloads.siteOf(u).isNotEmpty) {
-                        DownloadSheet.show(context, u);
-                      } else {
-                        _openLink(u);
-                      }
-                    },
+                    onOpen: _tapLink,
+                    onNumber: (n) => showNumberMenu(context, n),
                   ),
           ),
         if (other.isNotEmpty)
@@ -3995,6 +4031,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
                       ]),
           ),
           if (_replyTo != null || _editing != null) _composerBanner(),
+          if (_editing == null && _tr == null && !_recording && _shut.isEmpty) LinkDraft(text: _text, off: _noCard),
           if (_tr != null && _editing == null && !_recording && _text.text.trim().isNotEmpty) _trStrip(),
           if (_shut.isNotEmpty)
             Container(

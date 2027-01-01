@@ -333,10 +333,10 @@ class _MapPainter extends CustomPainter {
 
 /// Shared contacts. Tap one = copy its number.
 class ContactBubble extends StatelessWidget {
-  const ContactBubble({super.key, required this.m, required this.ink, required this.sub, required this.onCopy});
+  const ContactBubble({super.key, required this.m, required this.ink, required this.sub, required this.onTap});
   final Map m;
   final Color ink, sub;
-  final void Function(String) onCopy;
+  final void Function(String number, String name) onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -349,7 +349,7 @@ class ContactBubble extends StatelessWidget {
             final name = (x['n'] ?? '').toString(), p = (x['p'] ?? '').toString(), number = p.isEmpty || p.startsWith('+') || p.startsWith('0') ? p : '+$p';
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: number.isEmpty ? null : () => onCopy(number),
+              onTap: number.isEmpty ? null : () => onTap(number, name),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(children: [
@@ -361,7 +361,7 @@ class ContactBubble extends StatelessWidget {
                       if (number.isNotEmpty) Text(number, style: TextStyle(fontSize: 12.5, color: sub)),
                     ]),
                   ),
-                  if (number.isNotEmpty) Icon(Icons.copy_rounded, size: 17, color: sub),
+                  if (number.isNotEmpty) Icon(Icons.chevron_right_rounded, size: 22, color: sub),
                 ]),
               ),
             );

@@ -603,8 +603,13 @@ class BotApi {
   /// Texts in another language. [out] = written by the user (maybe Sinhala in English letters).
   Future<Map<String, dynamic>> chatTr(List<String> texts, {required String to, required String mine, bool out = false, Map<String, dynamic> fix = const {}}) =>
       api('/api/chat/tr', body: {'texts': texts, 'to': to, 'mine': mine, if (out) 'out': true, if (fix.isNotEmpty) 'fix': fix});
-  Future<Map<String, dynamic>> chatSend(String jid, String text, {String? reply}) =>
-      api('/api/chat/send', body: {'jid': jid, 'text': text, if (reply != null) 'reply': reply});
+  /// [card] false: a link goes out without its picture.
+  Future<Map<String, dynamic>> chatSend(String jid, String text, {String? reply, bool card = true}) =>
+      api('/api/chat/send', body: {'jid': jid, 'text': text, if (reply != null) 'reply': reply, if (!card) 'card': false});
+  /// A group invite link: {jid ('' = not in it), name, size, about, ask, pic}. With [join]: {jid, name}, or {wait: true} when an admin has to say yes.
+  Future<Map<String, dynamic>> invite(String link, {bool join = false}) => api('/api/chat/invite', body: {'link': link, if (join) 'join': true});
+  /// How a link will look: {t, d, pic}, or {none: true}.
+  Future<Map<String, dynamic>> linkCard(String link) => api('/api/chat/link', body: {'link': link});
   /// Puts [emoji] on a message; '' takes your reaction off again.
   Future<Map<String, dynamic>> chatReact(String jid, String id, String emoji) => api('/api/chat/react', body: {'jid': jid, 'id': id, 'emoji': emoji});
   Future<Map<String, dynamic>> chatEdit(String jid, String id, String text) => api('/api/chat/edit', body: {'jid': jid, 'id': id, 'text': text});

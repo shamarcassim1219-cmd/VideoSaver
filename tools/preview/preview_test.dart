@@ -70,6 +70,7 @@ import 'package:videosaver/screens/notify_page.dart';
 import 'package:videosaver/core/wa_push.dart';
 import 'package:videosaver/screens/chat_video_page.dart';
 import 'package:videosaver/screens/voice_page.dart';
+import 'package:videosaver/screens/chat_links.dart';
 import 'package:videosaver/music/music.dart';
 import 'package:videosaver/music/music_api.dart';
 import 'package:videosaver/music/music_page.dart';
@@ -449,6 +450,20 @@ final _mock = MockClient((r) async {
   if (p == '/api/media') {
     if (r.url.queryParameters['id'] == 'stk' || r.url.queryParameters['thumb'] == '1') return http.Response.bytes(File('assets/google.png').readAsBytesSync(), 200, headers: {'content-type': 'image/png'});
     return http.Response('', 404);
+  }
+  if (p == '/api/numinfo') return _j({'ok': true, 'valid': true, 'e164': '+94771234567', 'whatsapp': {'onWa': true, 'business': false}});
+  if (p == '/api/chat/invite') {
+    final b = jsonDecode(r.body) as Map;
+    return _j(b['join'] == true ? {'ok': true, 'jid': '120363000000000066@g.us', 'name': 'Zonara users'} : {'ok': true, 'jid': '', 'name': 'Zonara users', 'size': 212, 'about': 'Help, news and new things of the app', 'ask': false, 'pic': ''});
+  }
+  if (p == '/api/chat/link') return _j({'ok': true, 't': 'Zonara', 'd': 'Free songs', 'pic': ''});
+  if (p == '/api/chat' && r.url.queryParameters['jid']!.contains('66@')) {
+    return _j({'ok': true, 'rev': 'lk', 'same': r.url.queryParameters['rev'] == 'lk', 'msgs': [
+      {'id': 'l1', 'kind': 'text', 'text': 'Get it here https://zanebot.online/', 'fromMe': false, 'at': now - 60000, 'lp': {'u': 'https://zanebot.online/', 't': 'Zonara: free songs, WhatsApp bot and more', 'd': 'One app for songs, chats and downloads', 'p': 2}},
+      {'id': 'l2', 'kind': 'text', 'text': 'https://youtu.be/abc', 'fromMe': true, 'st': 4, 'at': now - 50000, 'lp': {'u': 'https://youtu.be/abc', 't': 'Noyanu Hitha Ma', 'p': 1}},
+      {'id': 'l3', 'kind': 'text', 'text': 'https://chat.whatsapp.com/AbCdEf1234567890123456', 'fromMe': false, 'at': now - 40000},
+      {'id': 'l4', 'kind': 'text', 'text': 'Call *077 123 4567* today', 'fromMe': false, 'at': now - 30000},
+    ]});
   }
   if (p == '/api/chat' && r.url.queryParameters['jid']!.contains('00@')) {
     return _j({'ok': true, 'rev': 'c1', 'same': r.url.queryParameters['rev'] == 'c1', 'msgs': [
@@ -1775,6 +1790,66 @@ void main() {
   });
   shot('m1_home', () { Music.I.test(songs(), position: 61000); return const MusicPageHome(); });
   shot('m1_home_light', () { VC.apply(false); Music.I.test(songs(), i: 1, position: 61000); return const MusicPageHome(); });
+  for (final dark in [true, false]) {
+    final n = dark ? '' : '_light';
+    shot('mx_mix$n', () { VC.apply(dark); Music.I.test(songs(), position: 61000); return const MusicPageHome(); }, then: (t) async {
+      await _wait(t, 10);
+      await t.tap(find.text('Sinhala mix').first);
+      await _wait(t, 20);
+      expect(find.text('Shuffle'), findsOneWidget);
+      expect(find.byType(SongRow), findsWidgets);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/mx_open$n.png'));
+      VC.apply(false);
+    });
+    shot('lk_chat$n', () { VC.apply(dark); return const ChatPage(jid: '94770000066@s.whatsapp.net', name: 'Nethmi'); }, then: (t) async {
+      await _wait(t, 8);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/lk_cards$n.png'));
+      await t.tapOnText(find.textRange.ofSubstring('077 123 4567'));
+      await _wait(t, 8);
+      expect(find.text('+94771234567'), findsOneWidget);
+      expect(find.text('On WhatsApp'), findsOneWidget);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/lk_number$n.png'));
+      await t.tap(find.text('Save'));
+      await _wait(t, 8);
+      expect(find.text('New contact'), findsOneWidget);
+      await t.tapAt(const Offset(20, 20));
+      await _wait(t, 8);
+      await t.tap(find.text('View group'));
+      await _wait(t, 8);
+      expect(find.text('212 members'), findsOneWidget);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/lk_group$n.png'));
+      await t.tap(find.text('Join'));
+      await _wait(t, 10);
+      expect(find.text('Zonara users'), findsWidgets);
+      expect(find.byType(ChatPage), findsOneWidget);
+      VC.apply(false);
+    });
+  }
+  shot('lk_draft', () => const ChatPage(jid: '94770000066@s.whatsapp.net', name: 'Nethmi'), then: (t) async {
+    await t.enterText(find.byType(TextField).first, 'https://zanebot.online');
+    await t.pump(const Duration(milliseconds: 700));
+    await _wait(t, 6);
+    expect(find.byType(LinkDraft), findsOneWidget);
+    expect(find.text('Zonara'), findsOneWidget);
+  });
+  shot('lk_search', () => const ChatSearchPage(), then: (t) async {
+    await t.enterText(find.byType(TextField), '077 765 4321');
+    await t.pump(const Duration(milliseconds: 400));
+    await _wait(t, 8);
+    expect(find.text('+94777654321'), findsOneWidget);
+  });
+  test('links and numbers in a message', () {
+    List<String> n(String t) => [for (final m in phoneRe.allMatches(t)) m[0]!];
+    expect(n('call 0771234567 or +94 77 123 4567, 94771234567.'), ['0771234567', '+94 77 123 4567', '94771234567']);
+    expect(n('order 12345678 on 2026-12-31 at 10.30, Rs 1500.00, id A0771234567, 07712345678'), isEmpty);
+    expect(inviteOf('https://chat.whatsapp.com/AbCdEf1234567890123456?mode=ac'), 'AbCdEf1234567890123456');
+    expect(writeTo('https://wa.me/94771234567?text=Hi%20there'), ('94771234567', 'Hi there'));
+    expect(writeTo('wa.me/+94771234567'), ('94771234567', ''));
+    expect(writeTo('https://api.whatsapp.com/send?phone=94771234567'), ('94771234567', ''));
+    expect(writeTo('https://wa.me/message/ABCDEFGH'), isNull);
+    expect(writeTo('https://x.com/94771234567'), isNull);
+    expect(firstLink('a (https://x.com/a).'), 'https://x.com/a');
+  });
   shot('m2_search', () { Music.I.test([]); return const MusicSearch(); }, then: (t) async {
     await t.enterText(find.byType(TextField), 'bathiya santhush');
     await _wait(t);

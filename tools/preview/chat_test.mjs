@@ -128,5 +128,39 @@ plans.raiseOwner('acc-' + 'a'.repeat(40), Date.now() + 3600_000, 'pro'); plans.b
   err = Object.assign(new Error('forbidden'), { output: { statusCode: 403 } }); ok(await bot.groupStop(K) === 'left', 'left'); err = Object.assign(new Error('late'), { output: { statusCode: 408 } }); ok(await bot.groupStop('120363000000000005@g.us') === '', 'a slow line shuts a group')
   delete real.groupMetadata
 }
+{ // the search: saved under the hidden id, only their own name, a number nobody saved as a chat
+  const find = async (q) => (await bot.search(q)).contacts.map((x) => x.name)
+  bot.testContact({ id: '94770001111@s.whatsapp.net', lid: '777000111@lid' }); bot.testContact({ id: '777000111@lid', name: 'Nethmi Perera' })
+  bot.testContact({ id: '888000222@lid', name: 'Sahan Only Lid' }); bot.testContact({ id: '94770003333@s.whatsapp.net', notify: 'Ruwan' }); bot.testContact({ id: '94770004444@s.whatsapp.net', name: 'Ruwani' })
+  ok((await find('nethmi')).join() === 'Nethmi Perera', 'a name under the hidden id ' + await find('nethmi')); ok((await find('0770001111')).join() === 'Nethmi Perera', 'by number ' + await find('0770001111'))
+  ok((await find('only lid')).length === 1, 'somebody without a known number'); ok((await find('ruwan')).join('|') === 'Ruwani|+94770003333 ~Ruwan', 'saved ones first ' + await find('ruwan')); ok((await find('zzzz')).length === 0, 'nobody')
+}
+{ // links with a picture, and links into a group
+  const { linkInfo, readHead, inviteCode, firstLink } = await import('./linkcard.js'), { safeGet } = await import('./social.js')
+  ok(inviteCode('see https://chat.whatsapp.com/AbCdEf1234567890123456?mode=x ok') === 'AbCdEf1234567890123456' && inviteCode('https://x.com/AbCdEf12345678') === '' && firstLink('a (www.zonara.lk/x).') === 'www.zonara.lk/x', 'finding links')
+  const h = readHead(`<head><title>Old</title><meta content='Tom &amp; Jerry&#39;s &#x1F600;' property="og:title"><meta name=description content="a  b"><meta property="og:image" content="/p.jpg?a=1&amp;b=2"></head>`, 'https://z.lk/a/b')
+  ok(h.title === "Tom & Jerry's 😀" && h.description === 'a b' && h.image === 'https://z.lk/p.jpg?a=1&b=2', 'the head of a page ' + JSON.stringify(h)); ok(readHead('', 'https://z.lk').title === '' && readHead('<meta property="og:image" content="javascript:x">', 'https://z.lk').image === '', 'an odd page')
+  for (const u of ['http://127.0.0.1/', 'http://169.254.169.254/x', 'file:///etc/passwd']) ok((await linkInfo(u)) === null, 'looked inside the own network ' + u)
+  const sharp = (await import('sharp').catch(() => null))?.default, jpg = sharp ? await sharp({ create: { width: 900, height: 470, channels: 3, background: '#a33' } }).jpeg().toBuffer() : Buffer.alloc(0)
+  const page = async (u) => (u.endsWith('.jpg') ? new Response(jpg, { headers: { 'content-type': 'image/jpeg' } }) : new Response('<title>Zonara</title><meta property="og:description" content="Free songs"><meta property="og:image" content="/a.jpg">', { headers: { 'content-type': 'text/html; charset=utf-8' } }))
+  ok((await linkInfo('https://z.lk/app', page))?.title === 'Zonara', 'a page'); ok(typeof safeGet === 'function', 'guard')
+  const was = real.sendMessage; let went = null; real.sendMessage = async (j, c) => { went = c; return was(j, c) }
+  await bot.sendText(A, 'get it https://z.lk/app now'); let m = (await bot.chatMsgs(A)).msgs.at(-1)
+  ok(went.linkPreview?.title === 'Zonara' && went.linkPreview['matched-text'] === 'https://z.lk/app', 'sent without its card ' + JSON.stringify(went?.linkPreview?.title)); ok(m.lp?.t === 'Zonara' && m.lp.d === 'Free songs' && m.text === 'get it https://z.lk/app now' && (!sharp || m.lp.p === 2), 'its card in the chat ' + JSON.stringify(m.lp))
+  if (sharp) ok((await bot.thumb(m.id))?.buf?.length > 500 && went.linkPreview.jpegThumbnail?.length > 100, 'its picture')
+  await bot.sendText(A, 'https://z.lk/app', undefined, false); m = (await bot.chatMsgs(A)).msgs.at(-1); ok(went.linkPreview === null && !m.lp, 'the card was taken off'); await bot.sendText(A, 'no link'); ok(went.linkPreview === null, 'plain words')
+  real.sendMessage = was
+  put('LK1', { extendedTextMessage: { text: 'https://y.lk', matchedText: 'https://y.lk', title: 'Song', jpegThumbnail: new Uint8Array(sharp ? await sharp(jpg).resize(100).toBuffer() : 0), thumbnailDirectPath: '/x', mediaKey: new Uint8Array(32) } })
+  m = (await bot.chatMsgs(A)).msgs.at(-1); ok(m.lp?.t === 'Song' && m.lp.u === 'https://y.lk', 'a link that came ' + JSON.stringify(m.lp)); await wait(60); m = (await bot.chatMsgs(A)).msgs.at(-1); ok(m.lp.p === 2, 'its sharp picture ' + JSON.stringify(m.lp))
+  const code = 'AbCdEf1234567890123456', L = 'https://chat.whatsapp.com/' + code, GG = '120363000000000077@g.us'
+  let info = { id: GG, subject: 'Zonara users', size: 212, participants: [{ id: B }], joinApprovalMode: false }, took = GG
+  real.groupGetInviteInfo = async (c) => { if (c !== code) throw new Error('not-authorized'); return info }; real.groupAcceptInvite = async () => { if (took instanceof Error) throw took; return took }
+  let g = await bot.inviteInfo(L); ok(g.name === 'Zonara users' && g.size === 212 && g.jid === '' && !g.ask, 'an invite ' + JSON.stringify(g))
+  ok(await bot.inviteInfo('https://chat.whatsapp.com/ZZZZZZZZZZZZZZZZ').catch((e) => e.message) === 'gone' && await bot.inviteInfo('https://x.lk').catch((e) => e.message) === 'bad_link', 'a dead invite')
+  took = undefined; g = await bot.joinByLink(L); ok(g.wait === true, 'an admin must say yes ' + JSON.stringify(g)); took = Object.assign(new Error('conflict'), { data: 409 }); g = await bot.joinByLink(L); ok(g.jid === GG, 'in it already'); took = new Error('x'); ok(await bot.joinByLink(L).catch((e) => e.message) === 'join_failed', 'refused')
+  took = GG; g = await bot.joinByLink(L); ok(g.jid === GG && g.name === 'Zonara users' && bot.chatMsgs(GG).name === 'Zonara users', 'joined ' + JSON.stringify(g))
+  info = { ...info, participants: [{ id: '5@lid', phoneNumber: `${ME}@s.whatsapp.net` }] }; ok((await bot.inviteInfo(L)).jid === GG, 'one is in it'); for (let i = 0; i < 20; i++) await bot.inviteInfo(L).catch(() => {}); ok(await bot.inviteInfo(L).catch((e) => e.message) === 'slow_down', 'asked again and again')
+  delete real.groupGetInviteInfo; delete real.groupAcceptInvite
+}
 console.log(`CHAT ${bad ? 'FAILED' : 'PASSED'}: ${n} checks, ${bad} bad`)
 process.exit(bad ? 1 : 0)
