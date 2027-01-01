@@ -70,3 +70,7 @@
 -dontwarn jdk.dynalink.**
 -dontwarn com.google.re2j.**
 -dontwarn org.jspecify.**
+
+# the sheet with the Google accounts of the phone finds its provider by name
+-keep class androidx.credentials.playservices.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }

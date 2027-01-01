@@ -50,6 +50,9 @@ List<_Pick> _picks() {
   if (again.length > 3) out.add(_Pick(tx('On repeat'), again, _mixes()[2].$4));
   final old = Taste.I.forgotten();
   if (old.length > 3) out.add(_Pick(tx('Rediscover'), old, _mixes()[3].$4));
+  // nobody was heard yet and there are no rows: what everybody plays now
+  final top = _Fresh.top.value ?? const <Song>[];
+  if (out.isEmpty && top.isNotEmpty) out.add(_Pick(tx('Trending'), top, () async => top));
   return out;
 }
 
@@ -259,7 +262,8 @@ class _HomeLight extends StatelessWidget {
   const _HomeLight(this.lit, this.sc);
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.viewPaddingOf(context).top, h = (top + MediaQuery.sizeOf(context).width * 1.25).clamp(300.0, 620.0).floorToDouble();
+    // asked from above the safe area: inside it the page is told that there is no bar
+    final top = MediaQuery.viewPaddingOf(Scaffold.of(context).context).top, h = (top + MediaQuery.sizeOf(context).width * 1.25).clamp(300.0, 620.0).floorToDouble();
     return Positioned(
       left: 0,
       right: 0,

@@ -10,7 +10,7 @@ import path from 'node:path'
 import config from './config.js'
 import { createFails, credOf } from './fails.js'
 import { deskRoute } from './helpers-desk.js'
-import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
+import { noteNow, initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
@@ -1213,7 +1213,7 @@ server.requestTimeout = 5 * 60_000   // a 30 MB video over a slow phone line sti
 server.maxHeadersCount = 60
 const SAFE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Strict-Transport-Security': 'max-age=31536000' }
 /** Open without an account: logging in, what the login page shows, and what a stopped or blocked phone needs. */
-const NO_LOGIN = /^\/api\/(account\/|ios\/|support\/|platforms(\/|$)|web\/tools$|info$|offers$|language$|notice\/img$|tgu?\/(file|photo)$)/
+const NO_LOGIN = /^\/api\/(account\/|ios\/|support\/|platforms(\/|$)|web\/tools$|info$|offers$|language$|notice\/img$|note$|tgu?\/(file|photo)$)/
 const sendingNow = new Map()   // who -> big files on their way at this moment
 async function handle(req, res) {
   let url
@@ -1836,6 +1836,8 @@ async function handle(req, res) {
       }
 
       // the question "what should come next": one vote for each account, phone and email
+      case '/api/note':
+        return send(res, 200, { ok: true, note: noteNow() })
       case '/api/poll':
         return send(res, 200, pollStatus(body[ACC] || '', String(body.phone || ''), mail))
       case '/api/poll/vote': {

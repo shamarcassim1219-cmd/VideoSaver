@@ -584,6 +584,9 @@ class BotApi {
   Future<Map<String, dynamic>> dropStatus() => _call('/api/drop/status');
   Future<Map<String, dynamic>> dropClaim(String id) => _call('/api/drop/claim', body: {'gift': id});
   Future<Map<String, dynamic>> poll() => _call('/api/poll');
+  /// The newest message of Shamar for everybody: {note: {id, title, text, img, act, url, btn} | null}.
+  Future<Map<String, dynamic>> note() => _call('/api/note');
+  String noteUrl(String name) => '${Config.botServer}/api/notice/img?name=${Uri.encodeQueryComponent(name)}';
   Future<Map<String, dynamic>> v2ray() => _call('/api/v2ray');
   Future<Map<String, dynamic>> v2rayMake(String package, String sim, String name) => _call('/api/v2ray/make', body: {'package': package, 'sim': sim, 'name': name});
   Future<Map<String, dynamic>> pollVote(String id, String k, String text) => _call('/api/poll/vote', body: {'poll': id, 'k': k, 'text': text});

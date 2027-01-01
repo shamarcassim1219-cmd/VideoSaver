@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:videosaver/core/account_circle.dart';
 import 'package:videosaver/core/chat_keep.dart';
+import 'package:videosaver/core/drafts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
@@ -37,6 +38,7 @@ import 'package:videosaver/screens/tg_chat.dart';
 import 'package:videosaver/screens/tg_tools.dart';
 import 'package:videosaver/screens/contact_screen.dart';
 import 'package:videosaver/screens/welcome_page.dart';
+import 'package:videosaver/screens/profile_page.dart';
 import 'package:videosaver/screens/whats_new.dart';
 import 'package:videosaver/screens/bot_pages.dart';
 import 'package:videosaver/screens/buy_screen.dart';
@@ -71,6 +73,8 @@ import 'package:videosaver/core/wa_push.dart';
 import 'package:videosaver/screens/chat_video_page.dart';
 import 'package:videosaver/screens/voice_page.dart';
 import 'package:videosaver/screens/chat_links.dart';
+import 'package:videosaver/core/note_ask.dart';
+import 'package:videosaver/widgets/note_view.dart';
 import 'package:videosaver/music/music.dart';
 import 'package:videosaver/music/music_api.dart';
 import 'package:videosaver/music/music_page.dart';
@@ -156,6 +160,7 @@ String _answered = '';
 int _waits = 0;
 http.Response _j(Object o) => http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
 var _skips = 0;
+int _nameNext = 0; // when my name can be changed again
 bool _zenNew = false; // not in Zen Chat yet
 final _zenSent = <Map>[];
 bool _linkedNow = false; // the number under the pairing code is linked now
@@ -182,11 +187,12 @@ Future<Map> _friendOpens(String box) async {
 Map<String, Object?> _s1(int i) => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()))[i].toJson();
 bool _jamOn = false;
 bool _comIn = true;
+int _comAll = 0, _comNew = 0; // a channel was asked for whole / only what is new
 final _comSent = <Map>[];
 Future<http.Response> _social(http.Request r, int now) async {
   final p = r.url.path.split('/').skip(2).join('/');
   Map u(String id, String n, [bool on = true]) => {'id': id, 'name': n, 'pv': 0, 'online': on};
-  final me = {...u('me1', 'shamar'), 'pub': Lock.I.pub};
+  final me = {...u('me1', 'shamar'), 'pub': Lock.I.pub, 'nameNext': _nameNext};
   if (p == 'friends/me') return _j({'ok': true, 'me': _zenNew ? null : me});
   if (p == 'friends/join') return r.body.contains('kasun') ? http.Response(jsonEncode({'error': 'taken', 'message': 'That name is taken.', 'names': ['kasun1', 'kasun_lk']}), 409) : _j({'ok': true, 'free': true, 'me': me});
   if (p == 'friends/list') return _j({'ok': true, 'me': me, 'pairs': [{...u('a1', 'nimali'), 'at': now, 'new': 2, 'last': {'id': 'l1', 'k': 'box', 'me': false, 'box': await _friendBox({'t': 'song', 's': _s1(1)})}}, {...u('a2', 'ravi_', false), 'at': now - 90000, 'new': 0, 'last': {'id': 'l2', 'k': 'box', 'me': false, 'box': 'x'}}]});
@@ -222,6 +228,8 @@ Future<http.Response> _social(http.Request r, int now) async {
     if (p.endsWith('/chat')) {
       final news = r.url.queryParameters['ch'] == 'news';
       final st = {'ok': true, 'sig': 's', 'online': 36, 'member': _comIn, 'write': _comIn && !news, 'role': '', 'typing': [], 'pin': {'id': '1', 'name': 'Shamzzz', 'text': 'Be kind. No links to other groups.'}};
+      if (r.url.queryParameters['after'] != null && r.url.queryParameters['sig'] != 's') { _comNew++; return _j({...st, 'msgs': [], 'people': {}}); }
+      if (r.url.queryParameters['after'] == null) _comAll++;
       if (r.url.queryParameters['after'] != null) { await Future.delayed(const Duration(seconds: 15)); return _j({...st, 'msgs': [], 'people': {}}); }
       Map m(String id, String from, int min, Map more) => {'id': id, 'at': now - min * 60000, 'seq': now - min * 60000, 'from': from, 'me': from == 'me1', ...more};
       return _j({...st, 'more': false, 'people': {'team': {'id': 'team', 'name': 'Shamzzz', 'role': 'team'}, for (final (i, n) in const [('a1', 'nimali'), ('a2', 'ravi_'), ('a4', 'sahan99')]) i: {...u(i, n), 'role': role[i] ?? ''}, 'me1': me}, 'msgs': [
@@ -424,7 +432,7 @@ final _mock = MockClient((r) async {
   }
   if (p == '/api/statuses') {
     if (_likes) return _j({'ok': true, 'rev': 'lk', 'statuses': [
-      {'id': 'm1', 'jid': '94711234567@s.whatsapp.net', 'name': 'x', 'at': now - 3600000, 'kind': 'text', 'text': 'My status', 'me': true, 'likes': [{'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 't': '💚'}, {'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 't': '💚'}]},
+      {'id': 'm1', 'jid': '94711234567@s.whatsapp.net', 'name': 'x', 'at': now - 3600000, 'kind': 'text', 'text': 'My status', 'me': true, 'likes': [{'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 't': '💚'}, {'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 't': '💚'}], 'views': [{'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'at': now - 60000, 't': '💚'}, {'jid': '94770000007@s.whatsapp.net', 'name': 'Nethmi', 'at': now - 900000}, {'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 'at': now - 1800000, 't': '💚'}]},
     ]});
     return _j({'ok': true, 'rev': 's1', 'statuses': [
       {'id': 's1', 'jid': '94771234567@s.whatsapp.net', 'name': 'Nimali', 'at': now - 60000, 'kind': 'text', 'text': 'Good morning'},
@@ -451,6 +459,7 @@ final _mock = MockClient((r) async {
     if (r.url.queryParameters['id'] == 'stk' || r.url.queryParameters['thumb'] == '1') return http.Response.bytes(File('assets/google.png').readAsBytesSync(), 200, headers: {'content-type': 'image/png'});
     return http.Response('', 404);
   }
+  if (p == '/api/note') return _j({'ok': true, 'note': _note});
   if (p == '/api/numinfo') return _j({'ok': true, 'valid': true, 'e164': '+94771234567', 'whatsapp': {'onWa': true, 'business': false}});
   if (p == '/api/chat/invite') {
     final b = jsonDecode(r.body) as Map;
@@ -600,6 +609,7 @@ Map<String, Object?> _steady = {'on': false, 'state': 'off', 'ping': -1, 'speed'
 final _steadySet = <String, Object?>{}, _steadyDid = <String>[];
 List<Song> songsNow() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
 Map _ran = const {};
+Map<String, Object?>? _note;
 
 Future<List<Song>> _none() => MusicApi.songs('x');
 
@@ -722,8 +732,66 @@ void main() {
     await t.tap(find.text('Log out').first);
     await _wait(t, 3);
   });
+  shot('pf_page', () => const Scaffold(body: SettingsScreen()), then: (t) async {
+    await _wait(t, 4);
+    await t.tap(find.text('@shamar')); // the name alone opens nothing
+    await _wait(t, 3);
+    expect(find.text('Delete account'), findsNothing);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pf_set.png'));
+    await t.tap(find.byKey(const ValueKey('pf-edit')));
+    await _wait(t, 8);
+    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Change username'), findsOneWidget);
+    expect(find.text('Delete account'), findsOneWidget);
+  });
+  shot('pf_name', () => const Scaffold(body: SettingsScreen()), then: (t) async {
+    await _wait(t, 4);
+    await t.tap(find.byKey(const ValueKey('pf-edit')));
+    await _wait(t, 8);
+    await t.tap(find.byKey(const ValueKey('pf-name')));
+    await _wait(t, 6);
+    await t.enterText(find.byKey(const ValueKey('pf-field')), 'kasun');
+    await _wait(t, 8);
+    expect(find.text('@kasun_lk'), findsOneWidget); // taken: other names
+    await t.enterText(find.byKey(const ValueKey('pf-field')), 'shamar_lk');
+    await _wait(t, 8);
+    expect(find.text('You can change it once in 7 days.'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pf_free.png'));
+    await t.tap(find.byKey(const ValueKey('pf-save')));
+    await _wait(t, 8);
+    expect(find.byKey(const ValueKey('pf-field')), findsNothing);
+  });
+  shot('pf_locked', () { _nameNext = DateTime.now().millisecondsSinceEpoch + 5 * 86400000 - 60000; return const Scaffold(body: SettingsScreen()); }, then: (t) async {
+    addTearDown(() => _nameNext = 0);
+    await _wait(t, 4);
+    await t.tap(find.byKey(const ValueKey('pf-edit')));
+    await _wait(t, 8);
+    expect(find.text('You can change it again in 5 days'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pf_lockrow.png'));
+    await t.tap(find.byKey(const ValueKey('pf-name')));
+    await _wait(t, 6);
+    expect(find.byKey(const ValueKey('pf-field')), findsNothing);
+  });
+  shot('pf_ways', () => const Scaffold(body: SettingsScreen()), then: (t) async {
+    await _wait(t, 4);
+    await t.tap(find.byKey(const ValueKey('pf-edit')));
+    await _wait(t, 8);
+    await t.tap(find.byKey(const ValueKey('pf-photo')));
+    await _wait(t, 6);
+    expect(find.byKey(const ValueKey('pf-way-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pf-way-2')), findsOneWidget);
+  });
+  shot('pf_crop', () => RoundCrop(File('tools/preview/pics/note_wide.jpg').readAsBytesSync()), then: (t) async {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 600)));
+    await _wait(t, 6);
+    await t.tap(find.byIcon(Icons.rotate_right_rounded));
+    await _wait(t, 4);
+    await t.tap(find.byIcon(Icons.rotate_right_rounded));
+    await _wait(t, 4);
+    expect(find.byType(RawImage), findsWidgets);
+  });
   shot('7_delete', () => const Scaffold(body: SettingsScreen()), then: (t) async {
-    await t.tap(find.text('Zonara').first);
+    await t.tap(find.byKey(const ValueKey('pf-edit')));
     await _wait(t, 8);
     await t.ensureVisible(find.text('Delete account').first);
     await _wait(t, 2);
@@ -1152,7 +1220,7 @@ void main() {
     BotApi.platformCache = {'tg': {'on': false}};
     return const WhatsNewPage();
   }, then: (t) async {
-    for (var i = 1; i < 4; i++) {
+    for (var i = 1; i < 6; i++) {
       expect(find.text('All of Telegram'), findsNothing);
       expect(find.text('Pro and Premium'), findsNothing);
       await t.tap(find.text('Next'));
@@ -1164,7 +1232,7 @@ void main() {
     BotApi.platformCache = {'tg': {'on': true}};
     return const WhatsNewPage();
   }, then: (t) async {
-    for (var i = 1; i < 4; i++) {
+    for (var i = 1; i < 6; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));
@@ -1337,6 +1405,8 @@ void main() {
     await _wait(t, 5);
     expect(find.text('Sahan'), findsOneWidget);
     expect(find.text('Dilini'), findsOneWidget);
+    expect(find.text('Nethmi'), findsOneWidget); // saw it without a heart
+    expect(find.text('Viewed by 3'), findsOneWidget);
   });
   shot('rt_story_end', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);
@@ -1792,6 +1862,34 @@ void main() {
   });
   shot('m1_home', () { Music.I.test(songs(), position: 61000); return const MusicPageHome(); });
   shot('m1_home_light', () { VC.apply(false); Music.I.test(songs(), i: 1, position: 61000); return const MusicPageHome(); });
+  for (final k in const ['none', 'wide', 'tall']) {
+    shot('nt_$k', () => Scaffold(body: Builder(builder: (c) => Center(child: TextButton(child: const Text('go'), onPressed: () => NoteAsk.show(c, {'id': 'a', 'title': 'අලුත් update එක ආවා! 🎉', 'text': k == 'wide' ? 'A long message. ' * 31 : 'අලුත් music player එක, mix cards, WhatsApp link photos... ඔක්කොම දැන් Zonara එකේ.', 'act': k == 'tall' ? 'update' : ''}, k == 'none' ? null : MemoryImage(File('tools/preview/pics/note_$k.jpg').readAsBytesSync())))))), then: (t) async {
+      await t.tap(find.text('go'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 180));
+      if (k == 'tall') await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/nt_opens.png'));
+      await _wait(t, 16);
+      expect(find.byType(NoteView), findsOneWidget);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/nt_${k}_open.png'));
+      await t.tap(find.byTooltip('Close'));
+      await _wait(t, 4);
+      expect(find.byType(NoteView), findsNothing);
+    });
+  }
+  shot('nt_once', () { _note = {'id': 'n1', 'title': 'Hello all', 'text': 'Words', 'act': '', 'img': ''}; return const Scaffold(body: SizedBox.expand()); }, then: (t) async {
+    addTearDown(() => _note = null);
+    final c = t.element(find.byType(SizedBox).last);
+    (await SharedPreferences.getInstance()).remove('noteSeen');
+    NoteAsk.check(() => c, () => true, tapped: true).ignore();
+    await _wait(t, 14);
+    expect(find.byType(NoteView), findsOneWidget);
+    await t.tap(find.text('OK'));
+    await _wait(t, 4);
+    expect(find.byType(NoteView), findsNothing);
+    NoteAsk.check(() => c, () => true).ignore(); // seen already
+    await _wait(t, 8);
+    expect(find.byType(NoteView), findsNothing);
+  });
   for (final dark in [true, false]) {
     final n = dark ? '' : '_light';
     shot('mx_mix$n', () { VC.apply(dark); Music.I.test(songs(), position: 61000); return const MusicPageHome(); }, then: (t) async {
@@ -1894,6 +1992,14 @@ void main() {
     expect(find.text('Daily mix 1'), findsNothing); // the next one is in the middle now
     expect(find.text('Play'), findsOneWidget);
   });
+  shot('m1_notch', () { Music.I.test(songs(), position: 61000); return const MusicPageHome(); }, then: (t) async {
+    final r = t.view.devicePixelRatio;
+    t.view.padding = t.view.viewPadding = FakeViewPadding(top: 47 * r, bottom: 34 * r);
+    addTearDown(() { t.view.resetPadding(); t.view.resetViewPadding(); });
+    await _wait(t, 10);
+    final glow = find.descendant(of: find.byType(MusicPageHome), matching: find.byType(SongGlow)).first;
+    expect(t.getTopLeft(glow).dy, lessThanOrEqualTo(0.5)); // the colours go up behind the clock, without an edge
+  });
   shot('m3_next', () { Music.I..test(songs(), position: 84000)..setLook(PlayerLook.vinyl); return const PlayerPage(); }, then: (t) async {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m3_pile.png'));
     Music.I.test(songs(), i: 1);
@@ -1950,6 +2056,49 @@ void main() {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/k2_friends.png'));
     await t.tap(find.text('Community').at(1));
     await _wait(t, 6);
+  });
+  shot('dr_channel', () => const ChannelPage('general'), then: (t) async {
+    await _wait(t, 12);
+    await t.enterText(find.byType(TextField), 'මම පස්සේ මේක');
+    await _wait(t, 8);
+    final all = _comAll;
+    await t.pumpWidget(const SizedBox());
+    await _wait(t, 12);
+    // back in the channel: the words and the messages are there, and only the new ones are asked for
+    await t.pumpWidget(_app(const ChannelPage('general')));
+    await _wait(t, 2);
+    expect(find.text('මම පස්සේ මේක'), findsOneWidget);
+    expect(find.textContaining('this one is so good', findRichText: true), findsOneWidget);
+    await _wait(t, 8);
+    expect(_comAll, all);
+    expect(_comNew, greaterThan(0));
+    // in the list the channel stands on top with its draft
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(_app(const MusicPageHome(tab: 3)));
+    await _wait(t, 30);
+    expect(find.textContaining('Draft: මම පස්සේ මේක', findRichText: true), findsOneWidget);
+    addTearDown(() => Drafts.set('com', 'general', ''));
+  });
+  shot('dr_chats', () { _rt = true; return const ChatPage(jid: '94770000007@s.whatsapp.net', name: 'Ruwan'); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    await _wait(t, 8);
+    await t.enterText(find.byType(TextField).first, 'හෙට එනවා කියලා');
+    await _wait(t, 3);
+    await t.pumpWidget(const SizedBox()); // gone back before anything was sent
+    await _wait(t, 3);
+    expect(Drafts.of(BotApi.I.number, '94770000007@s.whatsapp.net'), 'හෙට එනවා කියලා');
+    await t.pumpWidget(_app(const ChatsPage()));
+    await _wait(t, 10);
+    expect(find.text('Draft:'), findsOneWidget);
+    expect(t.getTopLeft(find.textContaining('Ruwan Silva').last).dy, lessThan(t.getTopLeft(find.text('Sahan').last).dy)); // above the newest chat
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/dr_list.png'));
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(_app(const ChatPage(jid: '94770000007@s.whatsapp.net', name: 'Ruwan')));
+    await _wait(t, 8);
+    expect(find.text('හෙට එනවා කියලා'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, '');
+    await _wait(t, 8);
+    expect(Drafts.of(BotApi.I.number, '94770000007@s.whatsapp.net'), '');
   });
   shot('k1_community_dark', () { VC.apply(true); return const MusicPageHome(tab: 3); }, then: (t) async => _wait(t, 30));
   shot('k3_channel', () => const ChannelPage('general'), then: (t) async {

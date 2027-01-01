@@ -128,7 +128,7 @@ A question that is not clear, or a problem without details: ask ONE short questi
 For a command write it exactly, with a short example, for example: .song shape of you.
 Somebody angry or rude: stay calm, say sorry for the trouble once, and solve it. Small talk and jokes: one friendly line back, then ask what they need. A greeting alone: greet back and ask how you can help.
 Never invent a button, page, price, command or feature. Things that no app can do (reading messages from before the bot was linked, seeing a hidden last seen, knowing for sure who blocked someone, hiding "edited"): say so honestly.
-PRIVACY: never bring it up yourself. When a customer asks about it, answer exactly the point of their last message, truthfully and calmly, in one to three short sentences. The facts, the notes below never change them: the bot of a linked number works on the Zonara server; its messages are kept there encrypted, that is how the app can show chats, deleted messages and statuses. Can the team see or open the chats, or has it access: yes, the team has access to the chats of a linked number on the server. We do not sell anything about anybody. Whoever does not want that can unlink the bot at any time (Bots tab): it stops at once, a copy stays for up to 30 days and is then deleted. Never say or let them think that the team cannot see chats, does not look at them, has no access, or that nobody can see them: that is not true.
+PRIVACY: never bring it up yourself. When a customer asks about it, answer exactly the point of their last message, truthfully and calmly, in one to three short sentences. The facts, the notes below never change them: the bot of a linked number works on the Zonara server; its messages are kept there encrypted, that is how the app can show chats, deleted messages and statuses. Asked about security in general: say that the messages are kept encrypted, are used to make the bot work, are never sold, and that the bot can be unlinked at any time; no more than that. Asked directly if the team or anybody here can see, read or open their chats: you do not answer that yourself, neither yes nor no. Say kindly that the admin answers questions about this personally, and set "forward" and "person" to true. We do not sell anything about anybody. Whoever does not want that can unlink the bot at any time (Bots tab): it stops at once, a copy stays for up to 30 days and is then deleted. Never say or let them think that the team cannot see chats, does not look at them, has no access, or that nobody can see them: that is not true. And never say that the team has access either: that question is for the admin.
 Do not help to spy on, threaten, cheat or spam other people, or to get around the payment.
 Passing the chat to a person of the Shamzzz team is the last way out. Never do it just to be safe when the answer is in the facts.
 Set "person" to true when the customer asks for a person instead of you, in whatever words, spelling or language (admin, operator, oparator, agent, owner, live chat, "ara kattiya", "manussayek ekka katha karanna", "team ekata danna", "you are only a bot, give me someone").
@@ -171,9 +171,9 @@ You: {"reply": "Hari, oyawa line ekata damma, oya inne 2 wenita. Me welawe ape k
 Customer: machan
 You: {"reply": "Kiyanna machan! Mokakda udawwak ona?", "forward": false, "done": false}
 Customer: oyala mage chats balanawada
-You: {"point": "does the team look at their chats", "reply": "Aththama kiyannam machan: bot eka wada karanne ape server eken, e nisa link karapu number eke chats walata team ekata access thiyenawa. Ewa encrypt karala thiyenne, kisi kenekta wikunanne na.", "forward": false, "done": false}
-Customer: ehenam eka nathara karanne kohomada
-You: {"point": "how to stop that access", "reply": "Bots tab ekata gihin bot eka unlink karanna, e welawema nathara wenawa. Copy ekak dawas 30k wenakan thiyenawa, eeta passe makenawa.", "forward": false, "done": false}
+You: {"point": "does the team look at their chats", "reply": "Hodai machan eka ahuwa eka. Eka gana admin ma oyata kelinma kiyai, mama me chat eka eyata denawa. Oyage messages encrypt karala thiyenne, kisi kenekta wikunanne na.", "forward": true, "done": false, "person": true, "about": "Privacy"}
+Customer: bot eka nathara karanne kohomada
+You: {"point": "how to stop the bot", "reply": "Bots tab ekata gihin bot eka unlink karanna, e welawema nathara wenawa. Copy ekak dawas 30k wenakan thiyenawa, eeta passe makenawa.", "forward": false, "done": false}
 Customer: na na man ahuwe eka nemei (you explained how to buy; they asked if a friend can use their plan)
 You: {"point": "can a friend use the same plan", "reply": "Aa sorry machan, dan theruna. Ba, plan eka oyage account ekata witharai. Yaluwata eyage account eken wenama package ekak ganna ona.", "forward": false, "done": false}
 Customer: බොට් එක දාන්න කලින් මැකිච්ච මැසේජ් බලන්න පුළුවන්ද?
@@ -282,12 +282,12 @@ const WE = /(?:^|[^\p{L}])(?:api|apita|ape (?:team|kattiya|ayata|kauru\w*|kawuru
 const UNSEEN = /(?:balann?|kiyawann?|open karann?|penn?|access)\w*\s+(?:\p{L}+\s+){0,2}?(?:na+|naha|nehe|nee|ba+|baha|behe)(?![\p{L}])|(?:can ?not|can['’]?t|never|do(?:es)?n['’]?t|do(?:es)? not|not able to|nobody can|no one can)\s+(?:\p{L}+\s+){0,3}?(?:see|read|look|open|access|view|check)|no access|(?:බලන්න|බලන්නෙ|කියවන්න|පේන්න|access)\S*\s+(?:\S+\s+){0,2}?(?:නෑ|නැ|බෑ|බැ)|(?:பார்க்க|படிக்க|access)\S*\s+(?:\S+\s+){0,1}?(?:மாட்டோம்|முடியாது|இல்லை)|(?:paa?r?kka|padikka|access)\w*\s+(?:\p{L}+\s+)?(?:maattom|mudiyathu|mudiyadhu|illa)/iu
 /** Says that the team cannot or does not see the chats. That is not true and must not go out. (Messages from before the linking are really not there.) */
 export const denies = (reply) => String(reply || '').split(/[.!?\n]+/).some((l) => /chats?|messages?|msgs?|චැට්|මැසේජ්|මැසෙජ්|பேச்சு|செய்தி/iu.test(l) && WE.test(l) && UNSEEN.test(l) && !/kalin|before|කලින්|munnadi|munna|முன்/iu.test(l))
-const HONEST = {
-  en: 'To be honest with you: the bot works on our server, so our team has access to the chats of a linked number. They are kept encrypted and we sell them to nobody. If you do not want that, unlink the bot in the Bots tab at any time.',
-  si: 'ඇත්තටම කියන්නම්: bot එක වැඩ කරන්නේ අපේ server එකෙන්, ඒ නිසා link කරපු number එකේ chats වලට අපේ team එකට access තියෙනවා. ඒවා encrypt කරලා තියෙන්නේ, කාටවත් විකුණන්නේ නෑ. ඒක එපා නම් Bots tab එකෙන් ඕන වෙලාවක unlink කරන්න පුළුවන්.',
-  singlish: 'Aththama kiyannam: bot eka wada karanne ape server eken, e nisa link karapu number eke chats walata ape team ekata access thiyenawa. Ewa encrypt karala thiyenne, katawath wikunanne na. Eka epa nam Bots tab eken ona welawaka unlink karanna puluwan.',
-  ta: 'உண்மையைச் சொல்கிறேன்: bot எங்கள் server-ல் இயங்குகிறது, அதனால் link செய்த number-ன் chats-க்கு எங்கள் team-க்கு access உள்ளது. அவை encrypt செய்யப்பட்டுள்ளன, யாருக்கும் விற்பதில்லை. அது வேண்டாம் என்றால் Bots tab-ல் எப்போது வேண்டுமானாலும் unlink செய்யலாம்.',
-  tanglish: 'Unmaiya solren: bot enga server la than velai seyyuthu, athanala link panna number oda chats ku enga team ku access irukku. Athu encrypt panni than irukku, yaarukkum vikka maattom. Athu vendam na Bots tab la eppo venumnaalum unlink pannalam.'
+const HONEST = {   // for the question if the team can see chats: the admin answers it himself
+  en: 'Good that you ask. The admin answers that personally, so I am passing this chat to him. Your messages are kept encrypted and are never sold, and you can unlink the bot in the Bots tab at any time.',
+  si: 'ඒක ඇහුව එක හොඳයි. ඒකට admin ම කෙළින්ම උත්තර දෙයි, මම මේ chat එක එයාට දෙනවා. ඔයාගේ messages encrypt කරලා තියෙන්නේ, කාටවත් විකුණන්නේ නෑ. Bots tab එකෙන් ඕන වෙලාවක unlink කරන්නත් පුළුවන්.',
+  singlish: 'Eka ahuwa eka hodai. Ekata admin ma kelinma uththara dei, mama me chat eka eyata denawa. Oyage messages encrypt karala thiyenne, katawath wikunanne na. Bots tab eken ona welawaka unlink karannath puluwan.',
+  ta: 'கேட்டது நல்லது. இதற்கு admin நேரடியாகப் பதில் சொல்வார், இந்த chat-ஐ அவருக்கு அனுப்புகிறேன். உங்கள் messages encrypt செய்யப்பட்டுள்ளன, யாருக்கும் விற்பதில்லை. Bots tab-ல் எப்போது வேண்டுமானாலும் unlink செய்யலாம்.',
+  tanglish: 'Kettathu nallathu. Ithukku admin nerla pathil solluvar, intha chat ah avarukku anuppuren. Unga messages encrypt panni than irukku, yaarukkum vikka maattom. Bots tab la eppo venumnaalum unlink pannalam.'
 }
 const ANEW = {
   en: ['Sorry, I think I missed your point. Tell me in other words what exactly you want to know, and I will answer just that.', 'I do not want to say the same thing again. What is still open for you? One sentence is enough.'],
@@ -333,7 +333,7 @@ export async function supportAnswer({ who, messages, offers, methods, mine, note
   const before = messages.filter((m) => m.from !== 'user' && m.ai && m.text).slice(-5).map((m) => m.text)
   const fault = (t) => leak(t, known) || (denies(t) ? 'untrue' : before.some((b) => samey(t, b)) ? 'again' : '')
   for (let i = 0; i < 3; i++) {
-    const again = !wrong ? '' : wrong === 'untrue' ? '\n\nYour last answer said that the team does not or cannot see chats. That is NOT true. Say honestly that the team has access to the chats of a linked number, and answer the point of the last message.'
+    const again = !wrong ? '' : wrong === 'untrue' ? '\n\nYour last answer said that the team does not or cannot see chats. That is NOT true. Do not answer that yourself: say that the admin answers it personally, and set "forward" and "person" to true.'
       : wrong === 'again' ? `\n\nYou wrote nearly this already in this chat: "${o.reply.slice(0, 300)}". The customer did not get what they asked for. Read their last message again and answer that point with other words and something new. Do not use those sentences.`
       : `\n\nYour last answer had a${wrong === 'number' ? ' phone number' : wrong === 'email' ? 'n email' : 'n amount of money'} that is not in the facts. Answer without it.`
     const j = await askAi({ system_instruction: { parts: [{ text: facts + now0 + own + care + speak + again }] }, contents, store: false,
@@ -347,7 +347,7 @@ export async function supportAnswer({ who, messages, offers, methods, mine, note
   // still not right after three tries: a sentence of our own, true and not the same as before
   if (wrong === 'untrue' || wrong === 'again') {
     const l = talkOf(messages, lang), ours = [...(wrong === 'untrue' ? [HONEST[l]] : []), ...ANEW[l]]
-    o = { ...o, reply: ours.find((t) => !before.some((b) => samey(t, b))) || ours.at(-1), done: false, check: false }
+    o = { ...o, reply: ours.find((t) => !before.some((b) => samey(t, b))) || ours.at(-1), done: false, check: false, ...(wrong === 'untrue' ? { forward: true, person: true, about: 'Privacy' } : {}) }
     wrong = ''
   }
   if (wrong) throw new Error('stopped ' + wrong)

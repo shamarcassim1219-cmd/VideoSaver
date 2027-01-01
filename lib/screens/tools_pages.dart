@@ -31,6 +31,7 @@ import '../core/chat_keep.dart';
 import '../core/christmas.dart';
 import '../core/chat_lang.dart';
 import '../core/downloads.dart';
+import '../core/drafts.dart';
 import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/native.dart';
@@ -1113,6 +1114,8 @@ class _ChatsPageState extends State<ChatsPage> {
         if (st == null || st == AppLifecycleState.resumed) _loadStories();
       });
     }
+    Drafts.load();
+    Drafts.tick.addListener(_draftSoon);
     _StorySeen.tick.addListener(_seenChanged);
     ChatsPage.fresh.addListener(_seenChanged);
   }
@@ -1120,6 +1123,7 @@ class _ChatsPageState extends State<ChatsPage> {
   @override
   void dispose() {
     _storyT?.cancel();
+    Drafts.tick.removeListener(_draftSoon);
     _StorySeen.tick.removeListener(_seenChanged);
     ChatsPage.fresh.removeListener(_seenChanged);
     super.dispose();
@@ -1128,6 +1132,9 @@ class _ChatsPageState extends State<ChatsPage> {
   void _seenChanged() {
     if (mounted) setState(() {});
   }
+
+  // a draft is also written while a chat closes, in the middle of a frame
+  void _draftSoon() => scheduleMicrotask(_seenChanged);
 
   Future<void> _loadStories() async {
     try {
@@ -1176,6 +1183,8 @@ class _ChatsPageState extends State<ChatsPage> {
   Map<String, String> get _q => {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0'};
 
   bool _fav(Map m) => _favs.contains(m['jid'].toString());
+
+  String _draftOf(Map m) => Drafts.of(BotApi.I.number, '${m['jid']}').replaceAll('\n', ' ');
 
   String _typingOf(Map m) => switch ((m['typing'] ?? '').toString()) {
         'composing' => tx('typing…'),
@@ -1280,6 +1289,7 @@ class _ChatsPageState extends State<ChatsPage> {
     if (ok != true) return;
     try {
       await BotApi.I.removeChat(m['jid'].toString());
+      Drafts.set(BotApi.I.number, m['jid'].toString(), '');
       ChatKeep.drop(BotApi.I.number, m['jid'].toString());
       reload();
     } catch (e) {
@@ -1387,7 +1397,8 @@ class _ChatsPageState extends State<ChatsPage> {
               if (_shutOff.add('${BotApi.I.number} ${m['jid']}')) ChatKeep.drop(BotApi.I.number, m['jid'].toString());
             }
           }
-          final l = all.where((m) => switch (_f) {
+          // a chat with a draft stands on top, like in WhatsApp
+          final l = Drafts.sort(all, BotApi.I.number, (m) => '${m['jid']}', (m) => ((m['at'] as num?) ?? 0).toInt()).where((m) => switch (_f) {
                 1 => ((m['unread'] as num?) ?? 0) > 0,
                 2 => _fav(m),
                 3 => m['group'] == true,
@@ -1406,10 +1417,10 @@ class _ChatsPageState extends State<ChatsPage> {
               child: _StoryRing(at: _storyAtOf(m), jid: m['jid'].toString(), child: _Avatar(m['name'].toString(), size: _storyAtOf(m) > 0 ? 46 : 54, group: m['group'] == true, jid: m['jid']?.toString())),
             ),
             title: '${_fav(m) ? '★ ' : ''}${m['name']}',
-            subLead: _typingOf(m).isEmpty && m['fromMe'] == true && (m['last'] ?? '').toString().isNotEmpty ? _ticks(m['st'], VC.sub) : null,
-            sub: _typingOf(m).isNotEmpty ? _typingOf(m) : (m['last'] ?? '').toString(),
+            subLead: _typingOf(m).isEmpty && _draftOf(m).isNotEmpty ? Text(tx('Draft:'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: VC.green)) : _typingOf(m).isEmpty && m['fromMe'] == true && (m['last'] ?? '').toString().isNotEmpty ? _ticks(m['st'], VC.sub) : null,
+            sub: _typingOf(m).isNotEmpty ? _typingOf(m) : _draftOf(m).isNotEmpty ? _draftOf(m) : (m['last'] ?? '').toString(),
             subColor: _typingOf(m).isNotEmpty ? VC.green : null,
-            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            trail: _ago(c, math.max(((m['at'] as num?) ?? 0).toInt(), Drafts.at(BotApi.I.number, '${m['jid']}'))),
             badge: ((m['unread'] as num?) ?? 0).toInt(),
             onTap: () async {
               await Navigator.of(c).push(MaterialPageRoute(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString(), locked: widget.locked)));
@@ -1779,7 +1790,11 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     Wake.tick.addListener(_wake);
     _loadSeen();
     WaPush.here(widget.jid, this);
-    _text.text = widget.draft;
+    _text.text = widget.draft.isNotEmpty ? widget.draft : Drafts.of(_acc, widget.jid);
+    _typedText = _text.text;
+    Drafts.load().then((_) {
+      if (mounted && !_wrote && _text.text.isEmpty) _text.text = _typedText = Drafts.of(_acc, widget.jid); // the app was just opened
+    });
     _text.addListener(_onTyped);
     _text.addListener(_onTr);
     ChatLang.tick.addListener(_trCame);
@@ -1798,6 +1813,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     WaPush.gone(this);
     Wake.tick.removeListener(_wake);
     ChatLang.tick.removeListener(_trCame);
+    _keepDraft();
     _trT?.cancel();
     _typingStop?.cancel();
     _actEnd?.cancel();
@@ -3390,11 +3406,22 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     BotApi.I.chatTyping(widget.jid, kind).catchError((_) {}); // only a hint: never an error on screen
   }
 
+  bool _wrote = false; // something was typed since the chat was opened
+  Timer? _draftT;
+  void _keepDraft() {
+    _draftT?.cancel();
+    if (_wrote && _editing == null) Drafts.set(_acc, widget.jid, _text.text, disk: !widget.locked);
+  }
+
   void _onTyped() {
     final t = _text.text;
     if (t == _typedText) return; // only the cursor moved
     _typedText = t;
+    _wrote = true;
     _typingStop?.cancel();
+    // what is not sent stays as a draft; an edited message is no draft
+    _draftT?.cancel();
+    if (_editing == null) _draftT = Timer(const Duration(milliseconds: 500), _keepDraft);
     if (t.trim().isEmpty || _editing != null) {
       _sendTyping('paused');
       return;
@@ -5555,7 +5582,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
       for (final m in widget.items) {
         final s = now[m['id']], id = m['id'].toString();
         if (s == null || identical(s, m) && _tapped[id] == null || (_tapped[id]?.isAfter(from) ?? false)) continue;
-        for (final k in const ['like', 'unl', 'likes']) {
+        for (final k in const ['like', 'unl', 'likes', 'views']) {
           if ('${m[k]}' == '${s[k]}') continue;
           s[k] == null ? m.remove(k) : m[k] = s[k];
           other = true;
@@ -5756,6 +5783,9 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
   }
 
   /// Who put a heart on my status.
+  /// Who saw my status (an older server only knows who liked it).
+  List<Map> get _seenBy => (_m['views'] is List ? _m['views'] as List : _m['likes'] is List ? _m['likes'] as List : const []).whereType<Map>().toList();
+
   Future<void> _likedBy(List<Map> l) async {
     _more = true; // the status waits
     _pause();
@@ -5765,12 +5795,13 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
       showDragHandle: true,
       builder: (c) => SafeArea(
         child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
-          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(tx('Liked by {n}', {'n': '${l.length}'}), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(tx(_m['views'] is List ? 'Viewed by {n}' : 'Liked by {n}', {'n': '${l.length}'}), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
           for (final x in l)
             ListTile(
               leading: _Avatar('${x['name']}', jid: '${x['jid']}'),
               title: Text('${x['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-              trailing: Text('${x['t']}', style: const TextStyle(fontSize: 22)),
+              subtitle: ((x['at'] as num?) ?? 0) > 0 ? Text(_when(c, (x['at'] as num).toInt()).replaceAll('\n', ', '), style: TextStyle(color: VC.sub, fontSize: 13)) : null,
+              trailing: x['t'] == null ? null : Text('${x['t']}', style: const TextStyle(fontSize: 22)),
             ),
         ]),
       ),
@@ -6028,7 +6059,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
                     ),
                   ]),
                 ),
-              if (_m['me'] == true && _m['likes'] is List && (_m['likes'] as List).isNotEmpty)
+              if (_m['me'] == true && _seenBy.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 6, 12, 14),
                   child: Material(
@@ -6037,13 +6068,13 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
                     child: InkWell(
                       key: const ValueKey('st-likes'),
                       borderRadius: BorderRadius.circular(24),
-                      onTap: () => _likedBy((_m['likes'] as List).whereType<Map>().toList()),
+                      onTap: () => _likedBy(_seenBy),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          const Icon(Icons.favorite_rounded, size: 22, color: Color(0xFF25D366)),
+                          Icon(_m['views'] is List ? Icons.visibility_rounded : Icons.favorite_rounded, size: 22, color: _m['views'] is List ? Colors.white : const Color(0xFF25D366)),
                           const SizedBox(width: 9),
-                          Text('${(_m['likes'] as List).length}', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                          Text('${_seenBy.length}', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
                         ]),
                       ),
                     ),

@@ -3,7 +3,7 @@ description: Zonara. Made by Shamzzz.
 publish_to: 'none'
 
 # versionName+versionCode. Old Kotlin app ended at 1.4.3 / 265, so the Flutter app starts above it.
-version: 1.5.3+698
+version: 1.5.3+701
 environment:
   sdk: '>=3.4.0 <4.0.0'
 
@@ -28,7 +28,7 @@ dependencies:
   # Google sign-in for the new email/account login screen. Needs a real Firebase/Google Cloud
   # project (OAuth client id + SHA-1 fingerprint registered) before it will actually work —
   # see the setup notes sent with this build.
-  google_sign_in: ^6.2.1
+  google_sign_in: ^7.2.0
   # private messages of Zane Music are locked on the phone (X25519, AES-256-GCM)
   cryptography: ^2.7.0
 

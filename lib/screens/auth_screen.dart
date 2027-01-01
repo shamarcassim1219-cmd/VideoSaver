@@ -93,7 +93,11 @@ class _AuthScreenState extends State<AuthScreen> {
       loginNote = '';
     }
     final w = AccountApi.I.openWait;
-    if (w != null) WidgetsBinding.instance.addPostFrameCallback((_) => _waitFor(w));
+    if (w != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _waitFor(w));
+    } else if (_err == null) {
+      _offer();
+    }
   }
 
   /// Another device has to accept (or the link in the email): a page of its own, which comes back with the reason when it did not work.
@@ -144,7 +148,41 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
-  Future<void> _google() async {
+  static Future<void>? _ready; // the plugin is started once
+  static bool _offered = false; // the sheet came up by itself: once while the app runs
+
+  /// The accounts of the phone in a sheet from below. Null = the person closed it, or there is nothing to choose.
+  Future<GoogleSignInAccount?> _pickGoogle(bool byItself) async {
+    final g = GoogleSignIn.instance;
+    await (_ready ??= g.initialize(serverClientId: Config.googleClientId));
+    final t = DateTime.now();
+    try {
+      final acc = await g.attemptLightweightAuthentication(reportAllExceptions: true);
+      if (acc != null) return acc;
+    } on GoogleSignInException catch (e) {
+      // closed by the person. Google also answers so at once, without showing anything, when it was closed a few times before.
+      if (e.code == GoogleSignInExceptionCode.canceled && DateTime.now().difference(t).inMilliseconds > 900) return null;
+    }
+    if (byItself) return null;
+    // no account on the phone yet, or the sheet does not come: Google's own page
+    try {
+      return await g.authenticate(scopeHint: const ['email']);
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) return null;
+      rethrow;
+    }
+  }
+
+  /// The sheet comes up by itself when the log in page opens.
+  Future<void> _offer() async {
+    if (isIos || _offered || AccountApi.quietLogin || Config.googleClientId.isEmpty) return;
+    _offered = true;
+    await Future.delayed(const Duration(milliseconds: 900));
+    if (!mounted || _busy || _googleBusy || _email.text.isNotEmpty || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    await _google(byItself: true);
+  }
+
+  Future<void> _google({bool byItself = false}) async {
     setState(() { _googleBusy = true; _err = null; });
     try {
       if (isIos) {
@@ -155,17 +193,9 @@ class _AuthScreenState extends State<AuthScreen> {
         widget.onDone();
         return;
       }
-      final g = GoogleSignIn(
-        scopes: ['email'],
-        serverClientId: Config.googleClientId,
-      );
-      // forget the previous Google choice, otherwise after a log out the phone silently re-uses the same Google
-      // account and the person can never pick another one
-      try { await g.signOut(); } catch (_) {}
-      final acc = await g.signIn();
-      if (acc == null) { if (mounted) setState(() => _googleBusy = false); return; } // user cancelled
-      final auth = await acc.authentication;
-      final idToken = auth.idToken;
+      final acc = await _pickGoogle(byItself);
+      if (acc == null) return; // closed (finally switches the button back on)
+      final idToken = acc.authentication.idToken;
       if (idToken == null) throw AccountError('no_token', tx("Couldn't get a Google sign-in token. Try again."));
       final trial = await AccountApi.I.loginWithGoogle(idToken);
       if (trial && mounted) _toast(context, tx('🎉 1 day of Pro activated on this account — enjoy!'));
@@ -178,7 +208,7 @@ class _AuthScreenState extends State<AuthScreen> {
     } catch (e) {
       // Show the real error code so the cause is visible (ApiException: 10 = SHA-1 / package not registered
       // in Google Cloud, 12500 = consent screen / support email, 7 = network, 12501 = cancelled).
-      if (mounted) setState(() => _err = '${tx('Google sign-in failed')}: ${e.toString().split('\n').first}');
+      if (mounted && !byItself) setState(() => _err = '${tx('Google sign-in failed')}: ${e.toString().split('\n').first}');
     } finally {
       if (mounted) setState(() => _googleBusy = false);
     }
@@ -301,7 +331,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           shape: CircleBorder(side: BorderSide(color: VC.line)),
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
-                            onTap: _googleBusy ? null : _google,
+                            onTap: _googleBusy ? null : () => _google(),
                             child: SizedBox(
                               width: 54,
                               height: 54,

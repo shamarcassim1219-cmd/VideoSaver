@@ -654,6 +654,18 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     }
     try {
       if (mounted) setState(() => _progress = 1);
+      // Android 12 and newer: it installs by itself and the app closes. What the phone does not allow goes the usual way.
+      var self = false;
+      try {
+        self = await ch.invokeMethod<bool>('installSelf', {'path': _apk, 'code': _code}) ?? false;
+      } catch (_) {} // an older build
+      if (self) {
+        for (var i = 0; i < 90 && mounted; i++) {
+          await Future.delayed(const Duration(milliseconds: 700));
+          if (await ch.invokeMethod<String>('installState') != 'run') break;
+        }
+        if (!mounted) return;
+      }
       // download is done and verified -> go straight to the installer, no extra tap needed
       await ch.invokeMethod('install', {'path': _apk});
       // the installer is open; if it was closed without installing, "Install now" opens it again (no new download)
@@ -723,6 +735,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
                         textAlign: TextAlign.center,
                         style: TextStyle(color: sub),
                       ),
+                      if (_progress! >= 1) Text(tx('Zonara closes for a moment'), textAlign: TextAlign.center, style: TextStyle(color: sub, fontSize: 13)),
                       if (_bg && _wait.isNotEmpty)
                         Text(t('updWait', 'Waiting for the internet…'), textAlign: TextAlign.center, style: TextStyle(color: red, fontSize: 13)),
                     ])

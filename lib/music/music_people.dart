@@ -133,7 +133,11 @@ class _FriendsTabState extends State<_FriendsTab> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _load();
+    Drafts.load();
+    Drafts.tick.addListener(_drafted);
+    _kept().then((_) {
+      if (mounted) _load();
+    });
     _t = Timer.periodic(const Duration(seconds: 12), (_) {
       if (mounted && TickerMode.of(context) && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) _load();
     });
@@ -141,14 +145,36 @@ class _FriendsTabState extends State<_FriendsTab> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    Drafts.tick.removeListener(_drafted);
     WidgetsBinding.instance.removeObserver(this);
     _t?.cancel();
     super.dispose();
   }
 
-  Future<void> _load() async {
+  void _drafted() => scheduleMicrotask(() {
+        if (mounted) setState(() {});
+      });
+
+  /// What stood here the last time, from this phone: the tab is there at once, and the server's answer takes its place.
+  Future<void> _kept() async {
+    final k = await PageKeep.get('friends');
+    if (k == null || !mounted || _ready) return;
     try {
-      if (Social.I.me == null) await Social.I.who();
+      Social.I.keep((k['me'] as Map).cast<String, dynamic>());
+      _com = k['com'] as Map?;
+      _friends = (k['friends'] as List).cast<Map>();
+      _pairs = (k['pairs'] as List).cast<Map>();
+      for (final p in _pairs) {
+        _last['${p['id']}'] = await wordsOf((p['last'] as Map?) ?? const {}, '${p['id']}');
+      }
+      if (mounted) setState(() => _ready = true);
+    } catch (_) {}
+  }
+
+  Future<void> _load() async {
+    final acc = AccountApi.I.email;
+    try {
+      if (Social.I.me == null || Social.I.old) await Social.I.who();
       if (Social.I.me == null) {
         if (mounted) setState(() => (_ready = true, _err = ''));
         return;
@@ -169,6 +195,7 @@ class _FriendsTabState extends State<_FriendsTab> with WidgetsBindingObserver {
         _last['${p['id']}'] = await wordsOf(m, '${p['id']}');
       }
       _err = '';
+      PageKeep.put('friends', {'me': {...?Social.I.me}, 'com': _com, 'friends': _friends, 'pairs': _pairs}, acc: acc);
     } catch (e) {
       _err = Social.why(e);
     }
@@ -436,7 +463,10 @@ Future<bool> reportPerson(BuildContext context, String user, String name, {Strin
   if (ok != true) return false;
   try {
     await Social.post('report', {'user': user, 'why': why, if (mid != null) 'mid': mid, if (said != null) 'said': said});
-    if (block) await Social.post('block', {'user': user});
+    if (block) {
+      await Social.post('block', {'user': user});
+      dropCommunity();
+    }
     if (context.mounted) _say(context, tx('Report sent'));
     return block;
   } catch (e) {
@@ -487,13 +517,11 @@ class _PersonPageState extends State<PersonPage> {
   }
 
   Future<void> _photo() async {
-    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1024, maxHeight: 1024, imageQuality: 85);
-    if (x == null) return;
-    final b = await x.readAsBytes();
-    await _do(() async {
-      final d = await Social.post('photo', {'image': base64Encode(b)});
-      Social.I.me = {...?Social.I.me, ...?(d['me'] as Map?)?.cast<String, dynamic>()};
-    });
+    try {
+      if (await changeMyPhoto(context, busy: (b) => mounted ? setState(() => _busy = b) : null)) await _load();
+    } catch (e) {
+      if (mounted) _say(context, Social.why(e));
+    }
   }
 
   @override
@@ -514,6 +542,7 @@ class _PersonPageState extends State<PersonPage> {
                   const MethodChannel('zane/media').invokeMethod('shareText', {'text': 'https://bot.zanebot.online/u/${p['link']}'}).catchError((_) => null);
                 } else if (v == 1) {
                   await _do(() => Social.post('block', {'user': widget.id, 'on': p['blocked'] != true}));
+                  dropCommunity();
                 } else if (v == 2) {
                   await reportPerson(context, widget.id, '${u['name']}');
                   _load();
