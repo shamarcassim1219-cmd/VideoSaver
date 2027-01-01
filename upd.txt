@@ -1,0 +1,63 @@
+45680533ad67ec82cbf05faa2155d7d459213e0c118bd2712f50e110d7525ae3  /tmp/upd/whole.apk
+fits: after 6 s, told to install: 2
+GET /api
+GET /dl/msbot-v9.9.9-99999/97b47a90f0c4bc05.patch
+total 12396
+-rw-rw---- 1 u0_a192 ext_data_rw 12688570 2027-01-01 17:27 update-99999.apk
+45680533ad67ec82cbf05faa2155d7d459213e0c118bd2712f50e110d7525ae3  /sdcard/Android/data/com.shamar.videosaver/files/update-99999.apk
+01-01 17:27:38.081  2221  4900 D DownloadManager: [1] Starting
+01-01 17:27:38.191  2221  4900 D DownloadManager: [1] Finished with status SUCCESS
+broken: after 12 s, told to install: 2
+GET /api
+GET /dl/msbot-v9.9.9-99999/97b47a90f0c4bc05.patch
+GET /whole.apk?Zanebot-9.9.9-99999.apk
+GET /whole.apk?Zanebot-9.9.9-99999.apk
+GET /whole.apk
+total 12396
+-rwxrws--- 1 u0_a192 ext_data_rw 12688570 2027-01-01 17:28 update-99999.apk
+45680533ad67ec82cbf05faa2155d7d459213e0c118bd2712f50e110d7525ae3  /sdcard/Android/data/com.shamar.videosaver/files/update-99999.apk
+01-01 17:28:02.337  2221  5476 D DownloadManager: [12] Finished with status SUCCESS
+01-01 17:28:02.550  2221  5480 D DownloadManager: [13] Finished with status SUCCESS
+01-01 17:28:02.644  2221  5485 D DownloadManager: [15] Starting
+01-01 17:28:02.761  2221  5487 D DownloadManager: [16] Starting
+01-01 17:28:02.969  2221  5489 D DownloadManager: [17] Starting
+01-01 17:28:03.276  2221  5485 D DownloadManager: [15] Finished with status SUCCESS
+01-01 17:28:03.368  2221  5177 V DownloadManager: Deleting /data/data/com.android.providers.downloads/cache/model.smfb.metadata via provider delete
+01-01 17:28:03.389  2221  5177 V DownloadManager: Deleting /data/data/com.android.providers.downloads/cache/model.smfb via provider delete
+01-01 17:28:04.051  2221  5487 D DownloadManager: [16] Finished with status SUCCESS
+01-01 17:28:04.112  2221  5489 D DownloadManager: [17] Finished with status SUCCESS
+01-01 17:28:04.247  2221  5213 V DownloadManager: Deleting /data/data/com.android.providers.downloads/cache/en.fb.metadata via provider delete
+01-01 17:28:04.252  2221  5213 V DownloadManager: Deleting /data/data/com.android.providers.downloads/cache/en.fb via provider delete
+01-01 17:28:04.276  2221  5482 D DownloadManager: [14] Finished with status SUCCESS
+01-01 17:28:04.361  2221  5213 V DownloadManager: Deleting /data/data/com.android.providers.downloads/cache/en.model.metadata via provider delete
+01-01 17:28:04.418  2221  5213 V DownloadManager: Deleting /data/data/com.android.providers.downloads/cache/en.model via provider delete
+none: after 3 s, told to install: 2
+GET /api
+GET /dl/msbot-v9.9.9-99999/97b47a90f0c4bc05.patch
+GET /whole.apk?Zanebot-9.9.9-99999.apk
+GET /whole.apk?Zanebot-9.9.9-99999.apk
+GET /whole.apk
+total 12396
+-rwxrws--- 1 u0_a192 ext_data_rw 12688570 2027-01-01 17:28 update-99999.apk
+45680533ad67ec82cbf05faa2155d7d459213e0c118bd2712f50e110d7525ae3  /sdcard/Android/data/com.shamar.videosaver/files/update-99999.apk
+01-01 17:28:13.349  2221  5764 D DownloadManager: [18] Starting
+01-01 17:28:13.506  2221  5764 W DownloadManager: [18] Stop requested with status 404: Unhandled HTTP response: 404 Not Found
+01-01 17:28:13.506  2221  5764 D DownloadManager: [18] Finished with status 404
+01-01 17:28:13.555  2221  2221 D DownloadManager: onStopJob id=18, reason=cancel() called by app, callingUid=10086 uid=10086 jobId=18
+01-01 17:28:13.556   528  2358 W JobScheduler: Job didn't exist in JobStore: edcc06a #u0a86/18 DownloadManager:com.android.providers.downloads
+01-01 17:28:13.771  2221  5821 D DownloadManager: [19] Starting
+01-01 17:28:14.035  2221  5821 W DownloadManager: [19] Stop requested with status 404: Unhandled HTTP response: 404 Not Found
+01-01 17:28:14.035  2221  5821 D DownloadManager: [19] Finished with status 404
+01-01 17:28:14.057  2221  5859 D DownloadManager: [20] Starting
+01-01 17:28:14.094  2221  5859 W DownloadManager: [20] Stop requested with status 404: Unhandled HTTP response: 404 Not Found
+01-01 17:28:14.094  2221  5859 D DownloadManager: [20] Finished with status 404
+01-01 17:28:14.101  2221  2221 D DownloadManager: onStopJob id=20, reason=cancel() called by app, callingUid=10086 uid=10086 jobId=20
+01-01 17:28:14.103   528  2359 W JobScheduler: Job didn't exist in JobStore: 7e27fe #u0a86/20 DownloadManager:com.android.providers.downloads
+01-01 17:28:14.135  2221  5876 D DownloadManager: [21] Starting
+01-01 17:28:15.036  2221  5876 D DownloadManager: [21] Finished with status SUCCESS
+by itself after 2 s:     versionCode=99999 minSdk=24 targetSdk=36
+told: 1 asks: 0
+01-01 17:28:34.360  6342  6399 W ZonaraUpdate: selftest true
+01-01 17:28:36.883   528   583 D PackageInstallerSession: Marking session 1858869439 as applied
+01-01 17:28:36.924   528   600 W BroadcastLoopers: Found previously unknown looper Thread[PackageInstaller,5,main]
+install: Success

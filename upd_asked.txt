@@ -1,0 +1,5 @@
+GET /api
+GET /dl/msbot-v9.9.9-99999/97b47a90f0c4bc05.patch
+GET /whole.apk?Zanebot-9.9.9-99999.apk
+GET /whole.apk?Zanebot-9.9.9-99999.apk
+GET /whole.apk
