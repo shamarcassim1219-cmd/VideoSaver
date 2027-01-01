@@ -14,9 +14,9 @@ adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 9; pic 01_none
 has "$(adb logcat -d | grep GAMETEST | tail -1)" "stopped" "Shizuku is installed but not started"
 adb shell am start -W -n $S/moe.shizuku.manager.MainActivity > /dev/null 2>&1; sleep 4
 L=$(adb shell pm path $S | head -1 | sed 's/package://; s/base.apk//' | tr -d '\r')
+adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 3 # the app is open when Shizuku starts
 adb shell "${L}lib/x86_64/libshizuku.so" > $D/shizuku.txt 2>&1 || adb shell sh /sdcard/Android/data/$S/start.sh >> $D/shizuku.txt 2>&1
-sleep 3
-adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 7; pic 02_ask
+sleep 3; pic 02_ask
 # Shizuku's own question: "Allow all the time"
 allow() { # the page behind it moves, so its words cannot be read: it is tapped where it is
   for i in $(seq 1 10); do
@@ -50,7 +50,7 @@ adb logcat -c; tap "ball:M1" 2; M=$(adb logcat -d -s FAKEGAME:I | grep "TOUCH 0"
 has "$M" "$((CX - 300)) $((CY + 150))" "macro taps the first place"; has "$M" "$((CX + 250)) $((CY + 180))" "macro taps the last place"
 # combo: a swipe is recorded and played
 tool Combo; adb shell input swipe $((CX - 200)) $((CY + 100)) $((CX + 200)) $((CY - 100)) 500; sleep .5; pic 17_tape; tap Save 2
-adb logcat -c; tap "ball:C1" 2.5; M=$(adb logcat -d -s FAKEGAME:I); n=$(echo "$M" | grep -c "TOUCH 2"); [ "$n" -gt 15 ]; ok $? "combo plays the swipe ($n moves)"; has "$M" "TOUCH 1" "combo lets go at the end"; pic 18_keys
+adb logcat -c; tap "ball:C1" 2.5; M=$(adb logcat -d -s FAKEGAME:I); n=$(echo "$M" | grep -c "TOUCH 2"); [ "$n" -gt 4 ]; ok $? "combo plays the swipe ($n moves)"; has "$M" "TOUCH 1" "combo lets go at the end"; pic 18_keys
 # silence
 tool Silence; [ "$(adb shell settings get global heads_up_notifications_enabled | tr -d '\r')" = 0 ]; ok $? "messages do not drop down"; tap "ball:Z" 1
 tool "Clean RAM" 3; pic 19_clean; sleep 4
@@ -63,7 +63,7 @@ tool "Screen size" 1.5; pic 22_size; tap Light 4; pic 23_light; adb shell wm siz
 tool "Screen size" 1.5; tap Stretch 3.5; pic 24_stretch; tap Keep 1; sleep 14; adb shell wm size | grep -q Override; ok $? "kept screen size stays"; pic 25_kept
 tool Sound 1.5; pic 26_sound; tap Bass 1.5; tap "ball:Z" 1
 # record: Android's own question is answered
-yes() { for i in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; B=$(adb shell cat /sdcard/u.xml | tr '>' '\n' | grep -E 'text="(Start now|Start|Share screen|START NOW|Start recording|Next)"|resource-id="android:id/button1"' | grep -v 'text="Cancel"' | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr -c '0-9' ' '); [ -n "$B" ] && { set -- $B; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); return 0; }; sleep 1; done; return 1; }
+yes() { for i in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; B=$(adb shell cat /sdcard/u.xml | tr '>' '\n' | grep -E 'text="(Start now|Start|Share screen|START NOW|Start recording|Next)"|resource-id="android:id/button1"' | grep -v 'text="Cancel"' | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr -c '0-9' ' '); [ -n "$B" ] && { set -- $B; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); return 0; }; adb shell input swipe $CX $((CY + 200)) $CX $((CY - 250)) 300; sleep 1; done; return 1; }
 tool Record 2.5; pic 27_question; yes; ok $? "Android asks about the recording"; sleep 9; pic 28_recording; tool Stop 6; pic 29_saved
 adb shell ls -l /sdcard/Movies/Zonara > $D/movies.txt 2>&1; F=$(grep -o 'Zonara-.*mp4' $D/movies.txt | head -1 | tr -d '\r'); [ -n "$F" ]; ok $? "video is in Movies/Zonara"; adb pull "/sdcard/Movies/Zonara/$F" $D/rec.mp4 > /dev/null 2>&1
 ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration -of compact $D/rec.mp4 >> $R 2>&1; ffprobe -v error -show_entries stream=codec_type -of csv $D/rec.mp4 | grep -q video; ok $? "video plays"

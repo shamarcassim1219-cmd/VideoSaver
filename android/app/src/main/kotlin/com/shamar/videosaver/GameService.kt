@@ -286,11 +286,12 @@ class GameService : Service() {
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = GameLook.round(GameLook.BG, dp(24).toFloat()); setPadding(dp(14), dp(12), dp(16), dp(12))
             addView(FrameLayout(context).apply { background = GameLook.pearl(dp(14).toFloat()); addView(GameIcon(context, icon, GameLook.INK), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)) }, LinearLayout.LayoutParams(dp(38), dp(38)))
-            addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0); addView(GameLook.words(context, title, 14f, GameLook.TEXT, true)); if (text.isNotEmpty()) addView(GameLook.words(context, text, 12f, GameLook.SUB).apply { maxWidth = dp(230); setPadding(0, dp(3), 0, 0); tag = "text" }) })
-            for ((n, f) in buttons) addView(GameLook.words(context, n, 13f, GameLook.INK, true).apply { background = GameLook.pearl(dp(16).toFloat()); setPadding(dp(14), dp(9), dp(14), dp(9)); setOnClickListener { off(card); card = null; f() } }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+            addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0); addView(GameLook.words(context, title, 14f, GameLook.TEXT, true)); if (text.isNotEmpty()) addView(GameLook.words(context, text, 12f, GameLook.SUB).apply { maxWidth = dp(230); setPadding(0, dp(3), 0, 0); tag = "text" }) }, LinearLayout.LayoutParams(-2, -2, 1f))
+            for ((n, f) in buttons) addView(GameLook.words(context, n, 13f, GameLook.INK, true).apply { background = GameLook.pearl(dp(16).toFloat()); setPadding(dp(14), dp(9), dp(14), dp(9)); maxLines = 1; setOnClickListener { off(card); card = null; f() } }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
         }
         card = v
-        on(v, -2, -2, 0, dp(40), true) { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; if (buttons.isEmpty()) { flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; if (Build.VERSION.SDK_INT >= 31) alpha = .78f } }
+        v.measure(0, 0) // Android makes a window of its own width too narrow for words and a button
+        on(v, minOf(v.measuredWidth + dp(2), size().x - dp(24)), -2, 0, dp(40), true) { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; if (buttons.isEmpty()) { flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; if (Build.VERSION.SDK_INT >= 31) alpha = .78f } }
         v.alpha = 0f; v.translationY = -dp(20).toFloat(); v.animate().alpha(1f).translationY(0f).setDuration(220).start()
         main.postDelayed({ if (card === v) { off(v); card = null } }, ms)
     }
@@ -367,7 +368,7 @@ class GameService : Service() {
         }
         val more = l.size % n; if (more != 0) repeat(n - more) { row!!.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(8) }) }
     }
-    private fun slide(v: LinearLayout, now: Int, max: Int, f: (Int) -> Unit) = v.addView(SeekBar(this).apply { this.max = max; progress = now; progressTintList = android.content.res.ColorStateList.valueOf(GameLook.PEARL); thumbTintList = android.content.res.ColorStateList.valueOf(GameLook.PEARL); setPadding(dp(14), dp(8), dp(14), dp(12)); setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar?, n: Int, u: Boolean) { if (u) f(n) }; override fun onStartTrackingTouch(s: SeekBar?) {}; override fun onStopTrackingTouch(s: SeekBar?) {} }) }, LinearLayout.LayoutParams(-1, -2))
+    private fun slide(v: LinearLayout, now: Int, max: Int, f: (Int) -> Unit) = v.addView(SeekBar(this).apply { this.max = max; progress = now; progressTintList = android.content.res.ColorStateList.valueOf(GameLook.PEARL); progressBackgroundTintList = android.content.res.ColorStateList.valueOf(GameLook.SUB); thumbTintList = android.content.res.ColorStateList.valueOf(GameLook.PEARL); setPadding(dp(14), dp(8), dp(14), dp(12)); setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar?, n: Int, u: Boolean) { if (u) f(n) }; override fun onStartTrackingTouch(s: SeekBar?) {}; override fun onStopTrackingTouch(s: SeekBar?) {} }) }, LinearLayout.LayoutParams(-1, -2))
 
     // ---------------- the tools ----------------
     private fun sound(v: LinearLayout) {
@@ -439,7 +440,7 @@ class GameService : Service() {
             val undo = "wm size reset; wm density reset"
             sizeKind = k; sized = true
             // goes back by itself when nobody says that it is good, also when the app is gone
-            change("size", "$cmd; touch /data/local/tmp/zgame_ask; (sleep 14; if [ -f /data/local/tmp/zgame_ask ]; then rm -f /data/local/tmp/zgame_ask; $undo; fi) >/dev/null 2>&1 &", undo) {
+            change("size", "$cmd; touch /data/local/tmp/zgame_ask; setsid sh -c 'sleep 14; if [ -f /data/local/tmp/zgame_ask ]; then rm -f /data/local/tmp/zgame_ask; $undo; fi' >/dev/null 2>&1 &", undo) {
                 main.postDelayed({ var ok = false
                     say("size", t("Is it good like this?", "මේ විදිහ හොඳද?", "இது சரியா?"), t("It goes back by itself in 10 seconds.", "තත්පර 10කින් ඉබේම ආපහු යනවා.", "10 வினாடியில் தானாகவே திரும்பும்."), 11_000, listOf(t("Keep", "තියන්න", "வை") to { ok = true; GameAccess.sh("rm -f /data/local/tmp/zgame_ask") { } }))
                     main.postDelayed({ if (!ok) { sizeKind = 0; sized = false; GameStore.undo(this, "size", null) } }, 12_500) }, 1200)
