@@ -1,0 +1,6 @@
+01-02 02:49:59.029   553   585 I ActivityManager: Start proc 5817:com.shamar.videosaver/u0a192 for content provider {com.shamar.videosaver/rikka.shizuku.ShizukuProvider}
+01-02 02:49:59.334  5817  5817 D ShizukuProvider: Initialize Sui: false
+01-02 02:49:59.338  5817  5832 D ShizukuProvider: binder received
+01-02 02:49:59.338  5817  5832 I ShizukuApplication: attachApplication
+01-02 02:49:59.338  5817  5832 D ShizukuProvider: sendBinder is called when already a living binder
+01-02 02:49:59.410  5817  5838 D ShizukuProvider: sendBinder is called when already a living binder

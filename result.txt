@@ -1,0 +1,13 @@
+OK   Shizuku is installed but not started
+FAIL Shizuku asks while the app was already open
+FAIL Shizuku said yes: 01-02 02:49:56.062  4500  4500 I flutter : GAMETEST ask connected false overlay false on  temp 25.0 dev false sessions []
+01-02 02:49:58.065  4500  4500 I flutter : GAMETEST ask connected false overlay false on  temp 25.0 dev false sessions []
+01-02 02:51:12.040  5817  5817 I flutter : GAMETEST ask connected false overlay true on  temp 25.0 dev false sessions []
+01-02 02:51:14.043  5817  5817 I flutter : GAMETEST ask connected false overlay true on  temp 25.0 dev false sessions []
+01-02 02:51:16.046  5817  5817 I flutter : GAMETEST ask connected false overlay true on  temp 25.0 dev false sessions []
+01-02 02:51:18.049  5817  5817 I flutter : GAMETEST ask connected false overlay true on  temp 25.0 dev false sessions []
+01-02 02:51:20.052  5817  5817 I flutter : GAMETEST ask connected false overlay true on  temp 25.0 dev false sessions []
+FAIL the game was found by itself: 01-02 02:51:16.046  5817  5817 I flutter : GAMETEST ask connected false overlay true on  temp 25.0 dev false sessions []
+01-02 02:51:18.049  5817  5817 I flutter : GAMETEST ask connected false overlay true on  temp 25.0 dev false sessions []
+01-02 02:51:20.052  5817  5817 I flutter : GAMETEST ask connected false overlay true on  temp 25.0 dev false sessions []
+the game never started
