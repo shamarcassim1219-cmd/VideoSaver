@@ -13,16 +13,17 @@ class Face extends StatelessWidget {
     final id = '${u['id']}', name = '${u['name'] ?? '?'}', pv = (u['pv'] as num?)?.toInt() ?? 0;
     final (bg, ink) = _faceTones[id.codeUnits.fold<int>(0, (a, b) => (a * 31 + b) & 0xffff) % _faceTones.length];
     final letter = Container(color: bg, alignment: Alignment.center, child: Text(name.isEmpty ? '?' : name[0].toUpperCase(), style: TextStyle(fontSize: size * .4, fontWeight: FontWeight.w800, color: ink)));
+    final plan = '${u['pl'] ?? ''}';
     return SizedBox(
       width: size,
       height: size,
       child: Stack(clipBehavior: Clip.none, children: [
         Positioned.fill(
-          child: ClipOval(
+          child: PlanRing(plan: plan, size: size, turn: size >= 70, child: ClipOval(
             child: pv <= 0
                 ? letter
                 : CachedNetworkImage(imageUrl: Social.url('photo', {'u': id, 'v': '$pv'}), cacheKey: 'zenface-$id-$pv', httpHeaders: BotApi.I.headers, fit: BoxFit.cover, memCacheWidth: size > 60 ? 512 : 160, placeholder: (_, __) => letter, errorWidget: (_, __, ___) => letter),
-          ),
+          )),
         ),
         if (dot && u['online'] == true) Positioned(right: 0, bottom: 0, child: Container(width: size * .27, height: size * .27, decoration: BoxDecoration(color: const Color(0xFF2FB07C), shape: BoxShape.circle, border: Border.all(color: VC.dialog, width: 2)))),
       ]),
@@ -31,6 +32,22 @@ class Face extends StatelessWidget {
 }
 
 String _nameOf(Map u) => '${u['nick'] ?? u['name'] ?? ''}';
+
+/// The name in the colour of the plan, and its mark.
+Widget _named(Map u, TextStyle style, {double mark = 19, String? as}) {
+  final pl = '${u['pl'] ?? ''}';
+  return Row(mainAxisSize: MainAxisSize.min, children: [
+    Flexible(child: Text(as ?? _nameOf(u), maxLines: 1, overflow: TextOverflow.ellipsis, style: style.copyWith(color: _planInk(pl)))),
+    PlanMark(pl, size: mark),
+  ]);
+}
+
+/// null = the usual colour.
+Color? _planInk(String pl) => switch (pl) {
+      'premium' => VC.dark ? const Color(0xFFF2C76A) : const Color(0xFF8F6208),
+      'pro' => VC.dark ? const Color(0xFFA9C4FF) : const Color(0xFF2F5FC0),
+      _ => null,
+    };
 
 /// Shown instead of a page that needs a name or a login.
 class _NeedMe extends StatefulWidget {
@@ -307,7 +324,7 @@ class _FriendsTabState extends State<_FriendsTab> with WidgetsBindingObserver {
   Widget _row(Map u, String line, int n) => ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 1),
         leading: Face(u, size: 50),
-        title: Text(_nameOf(u), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)),
+        title: _named(u, TextStyle(fontWeight: FontWeight.w700, color: VC.text)),
         subtitle: Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: n > 0 ? VC.text : VC.sub, fontWeight: n > 0 ? FontWeight.w600 : null)),
         trailing: n > 0 ? _Count(n) : null,
         onTap: () => _go(FriendChat(u.cast<String, dynamic>())),
@@ -566,11 +583,12 @@ class _PersonPageState extends State<PersonPage> {
           Center(
             child: GestureDetector(
               onTap: _own ? _photo : null,
-              child: Stack(children: [Face(u, size: 108), if (_own) Positioned(right: 0, bottom: 0, child: Container(padding: EdgeInsets.all(8), decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle), child: Icon(Icons.photo_camera_rounded, color: VC.on, size: 18)))]),
+              child: Stack(clipBehavior: Clip.none, children: [Face(u, size: 108), if (_own) Positioned(right: 0, bottom: 0, child: Container(padding: EdgeInsets.all(8), decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle), child: Icon(Icons.photo_camera_rounded, color: VC.on, size: 18)))]),
             ),
           ),
-          const SizedBox(height: 10),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [Flexible(child: Text('@${u['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: VC.text))), if (p['priv'] == true) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(Icons.lock_rounded, size: 18, color: VC.sub))]),
+          SizedBox(height: '${u['pl'] ?? ''}'.isEmpty ? 10 : 18),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [Flexible(child: Text('@${u['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: _planInk('${u['pl'] ?? ''}') ?? VC.text))), if (p['priv'] == true) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(Icons.lock_rounded, size: 18, color: VC.sub))]),
+          if ('${u['pl'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 9), child: Center(child: PlanBadge(premium: u['pl'] == 'premium', size: 28))),
           if (rank > 0) Center(child: Container(margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6), decoration: BoxDecoration(color: const Color(0xFFF2B33D), borderRadius: BorderRadius.circular(16)), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.emoji_events_rounded, size: 17, color: Color(0xFF3A2600)), const SizedBox(width: 6), Text(tx('Rank {n}', {'n': '$rank'}), style: const TextStyle(color: Color(0xFF3A2600), fontWeight: FontWeight.w800))]))),
           Padding(padding: const EdgeInsets.fromLTRB(13, 18, 13, 0), child: Row(children: [stat('$min', tx('min this week')), stat('${p['followers'] ?? 0}', tx('Followers')), stat('${p['following'] ?? 0}', tx('Following'))])),
           if (!_own && p['blocked'] != true)
@@ -1046,7 +1064,7 @@ class _ChatPageState extends State<FriendChat> with WidgetsBindingObserver {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(24),
                     onTap: () => _open(context, PersonPage(_id)),
-                    child: Row(children: [Face({..._o, 'online': _st['online'] == true}, size: 44), const SizedBox(width: 11), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_nameOf(_o), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: VC.text)), if (line.isNotEmpty) Text(line, style: TextStyle(fontSize: 13, color: VC.green, fontWeight: FontWeight.w600))]))]),
+                    child: Row(children: [Face({..._o, 'online': _st['online'] == true}, size: 44), const SizedBox(width: 11), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [_named(_o, TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: VC.text)), if (line.isNotEmpty) Text(line, style: TextStyle(fontSize: 13, color: VC.green, fontWeight: FontWeight.w600))]))]),
                   ),
                 ),
                 _Round(Icons.lock_rounded, tx('Safe'), _safe, size: 20, color: VC.green),
@@ -1311,7 +1329,7 @@ class _PickFriendState extends State<PickFriend> {
         Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: Glass(radius: 22, padding: const EdgeInsets.all(10), child: Row(children: [Cover(widget.song, size: 50), const SizedBox(width: 12), Expanded(child: Text(widget.song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)))]))),
         ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: AppIcon(_chans['music']!.$2, VC.icon, size: 48), title: Text(tx('Community'), style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)), trailing: Icon(Icons.send_rounded, color: VC.green), onTap: () => Navigator.of(context).pushReplacement(smoothRoute(ChannelPage('music', song: widget.song)))),
         if (_l == null) const _Wait(height: 200) else if (_l!.isEmpty) Padding(padding: const EdgeInsets.all(40), child: Center(child: TextButton(onPressed: () => _open(context, const FindPeople()), child: Text(tx('Find people'))))),
-        for (final u in _l ?? const <Map>[]) ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: Face(u), title: Text(_nameOf(u), style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)), trailing: Icon(Icons.send_rounded, color: VC.green), onTap: () => Navigator.of(context).pushReplacement(smoothRoute(FriendChat(u.cast<String, dynamic>(), song: widget.song)))),
+        for (final u in _l ?? const <Map>[]) ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: Face(u), title: _named(u, TextStyle(fontWeight: FontWeight.w700, color: VC.text)), trailing: Icon(Icons.send_rounded, color: VC.green), onTap: () => Navigator.of(context).pushReplacement(smoothRoute(FriendChat(u.cast<String, dynamic>(), song: widget.song)))),
       ]));
 }
 
@@ -1522,7 +1540,7 @@ class _BoardsTabState extends State<_BoardsTab> {
           child: InkWell(
             borderRadius: BorderRadius.circular(22),
             onTap: () => _open(context, PersonPage('${u['id']}')),
-            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), child: Row(children: [SizedBox(width: 34, child: Text('${x['rank']}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink))), Face(u, size: 40, dot: false), const SizedBox(width: 12), Expanded(child: Text(own ? tx('You') : _nameOf(u), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: ink))), Text(_min(x['ms'] as num), style: TextStyle(fontWeight: FontWeight.w700, color: ink))])),
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), child: Row(children: [SizedBox(width: 34, child: Text('${x['rank']}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink))), Face(u, size: 40, dot: false), const SizedBox(width: 12), Expanded(child: Row(children: [Flexible(child: Text(own ? tx('You') : _nameOf(u), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: ink))), PlanMark('${u['pl'] ?? ''}', size: 18)])), Text(_min(x['ms'] as num), style: TextStyle(fontWeight: FontWeight.w700, color: ink))])),
           ),
         ),
       );

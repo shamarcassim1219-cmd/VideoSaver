@@ -19,6 +19,7 @@ import '../core/theme.dart';
 import '../core/v2ray_state.dart';
 import 'pro_page.dart';
 import 'days_card.dart';
+import '../widgets/plan_party.dart';
 import 'pay_parts.dart';
 import 'wallet_screen.dart';
 
@@ -450,7 +451,7 @@ class _BuyScreenState extends State<BuyScreen> {
     try {
       final r = await BotApi.I.walletBuy(_offer, offerId: (o['id'] ?? '').toString(), promo: _promoCode, days: _daysOf(_offer), price: _finalOf(_offer));
       _bal = ((r['balance'] as num?) ?? _bal).toDouble();
-      _last = {'days': r['days'], 'wallet': true, 'all': o['feats'] == null};
+      _last = {'days': r['days'], 'wallet': true, 'gold': _kind(_offer) == 'both'};
       await BotApi.I.refreshDevicePro();
       WalletInfo.I.refresh();
       if (mounted) setState(() => _step = _Step.approved);
@@ -610,7 +611,8 @@ class _BuyScreenState extends State<BuyScreen> {
             Navigator.of(context).pop(true);
           },
           child: Scaffold(
-          appBar: AppBar(title: Text(_step == _Step.pay ? tx('Pay') : tr('buyPlan'), style: const TextStyle(fontWeight: FontWeight.w700))),
+          // the whole page belongs to the moment when a plan goes on
+          appBar: _step == _Step.approved ? null : AppBar(title: Text(_step == _Step.pay ? tx('Pay') : tr('buyPlan'), style: const TextStyle(fontWeight: FontWeight.w700))),
           body: Column(children: [
             if (_waiting) LinearProgressIndicator(minHeight: 2, color: VC.green, backgroundColor: Colors.transparent),
             Expanded(
@@ -631,8 +633,8 @@ class _BuyScreenState extends State<BuyScreen> {
         _Step.plans => _plans(),
         _Step.pay => _pay(),
         _Step.pending => _pending(),
-        _Step.approved => _result(true),
-        _Step.rejected => _result(false),
+        _Step.approved => _party(),
+        _Step.rejected => _rejected(),
       };
 
   Widget _plans() {
@@ -869,24 +871,35 @@ class _BuyScreenState extends State<BuyScreen> {
         ]),
       );
 
-  Widget _result(bool ok) => Padding(
+  /// Premium or Pro? What was just bought, or the package with the name the payment was for.
+  bool get _boughtGold {
+    if (_last?['gold'] is bool) return _last!['gold'] as bool;
+    final i = _offers.indexWhere((o) => '${o['name']}' == '${_last?['offer'] ?? ''}');
+    return i >= 0 ? _kind(i) == 'both' : planKind == 'premium';
+  }
+
+  Widget _party() {
+    final gold = _boughtGold, n = ((_last?['days'] as num?) ?? 0).toInt();
+    return PlanParty(
+      key: ValueKey('party-$gold'),
+      premium: gold,
+      title: tx('{p} is on!', {'p': gold ? 'Premium' : 'Pro'}),
+      sub: n > 0 ? '+ ${_dayText(n)}' : '',
+      button: tr('done'),
+      onDone: () => Navigator.of(context).pop(true), // true = a plan was turned on: the caller carries on
+    );
+  }
+
+  Widget _rejected() => Padding(
         padding: const EdgeInsets.all(28),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          IconBubble(ok ? Icons.check_circle_rounded : Icons.cancel_rounded, size: 96,
-              bg: ok ? VC.greenSoft : VC.red.withAlpha(30), fg: ok ? VC.green : VC.red),
+          IconBubble(Icons.cancel_rounded, size: 96, bg: VC.red.withAlpha(30), fg: VC.red),
           const SizedBox(height: 22),
-          Text(ok && _last?['wallet'] == true ? (_last?['all'] == false ? tx('Your package is on') : tr('proOnNow')) : tr(ok ? 'approved' : 'rejected'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          Text(tr('rejected'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
-          Text(
-            ok ? (_last?['wallet'] == true ? tr('proOnNowSub', {'n': '${_last?['days'] ?? ''}'}) : tr('approvedSub', {'days': '${_last?['days'] ?? ''}'})) : (_last?['reason'] ?? '').toString(),
-            textAlign: TextAlign.center,
-            style: TextStyle(color: VC.sub),
-          ),
+          Text((_last?['reason'] ?? '').toString(), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
           const SizedBox(height: 28),
-          if (ok)
-            GreenButton(tr('done'), onPressed: () => Navigator.of(context).pop(true)) // true = Pro was turned on: the caller carries on
-          else
-            GreenButton(tr('submitAgain'), onPressed: () => setState(() => _step = _Step.plans)),
+          GreenButton(tr('submitAgain'), onPressed: () => setState(() => _step = _Step.plans)),
         ]),
       );
 }

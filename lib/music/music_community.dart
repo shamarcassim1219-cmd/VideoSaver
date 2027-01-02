@@ -35,7 +35,7 @@ class _Role extends StatelessWidget {
           margin: const EdgeInsets.only(left: 7),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           decoration: BoxDecoration(color: role == 'team' ? VC.green : const Color(0xFFD8F3E4), borderRadius: BorderRadius.circular(9)),
-          child: Text(tx(role == 'team' ? 'Team' : 'Helper'), style: TextStyle(fontSize: 11.5, height: 1.2, fontWeight: FontWeight.w700, color: role == 'team' ? _white : const Color(0xFF0F5A3C))),
+          child: Text(tx(role == 'team' ? 'Team' : 'Helper'), style: TextStyle(fontSize: 11.5, height: 1.2, fontWeight: FontWeight.w700, color: role == 'team' ? VC.on : const Color(0xFF0F5A3C))),
         );
 }
 
@@ -772,7 +772,7 @@ class _ComBubble extends StatelessWidget {
         if (!me && first)
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: Text('${by['nick'] ?? by['name'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: role == 'team' ? VC.green : _nameInk('${m['from']}')))), _Role(role)]),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: Text('${by['nick'] ?? by['name'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: role == 'team' ? VC.green : _planInk('${by['pl'] ?? ''}') ?? _nameInk('${m['from']}')))), PlanMark('${by['pl'] ?? ''}', size: 18), _Role(role)]),
           ),
         if (m['re'] is Map)
           GestureDetector(
@@ -1083,16 +1083,25 @@ class _MembersPageState extends State<MembersPage> {
       ]));
 
   Widget _row(Map u) {
-    final friends = u['follows'] == true && u['back'] == true, sent = u['asked'] == true || u['follows'] == true || _sent.contains('${u['id']}');
+    final pl = '${u['pl'] ?? ''}', friends = u['follows'] == true && u['back'] == true, sent = u['asked'] == true || u['follows'] == true || _sent.contains('${u['id']}');
     return InkWell(
       borderRadius: BorderRadius.circular(22),
       onTap: () => _open(context, PersonPage('${u['id']}')),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+      child: Container(
+        margin: EdgeInsets.symmetric(vertical: pl.isEmpty ? 0 : 5),
+        padding: pl.isEmpty ? const EdgeInsets.symmetric(horizontal: 6, vertical: 8) : const EdgeInsets.fromLTRB(13, 15, 11, 12),
+        // who has Pro or Premium stands on a card of its own
+        decoration: pl.isEmpty
+            ? null
+            : BoxDecoration(
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: (pl == 'premium' ? const Color(0xFFE2A32B) : const Color(0xFF7FA2FF)).withAlpha(120)),
+                gradient: LinearGradient(colors: pl == 'premium' ? (VC.dark ? const [Color(0xFF3F2F13), Color(0xFF16140F)] : const [Color(0xFFFFEFC6), Color(0xFFFFFBF2)]) : (VC.dark ? const [Color(0xFF1F3152), Color(0xFF10141C)] : const [Color(0xFFDFEAFF), Color(0xFFFAFCFF)])),
+              ),
         child: Row(children: [
           Face(u, size: 50),
           const SizedBox(width: 13),
-          Expanded(child: Row(children: [Flexible(child: Text(_nameOf(u), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: VC.text))), _Role('${u['role'] ?? ''}')])),
+          Expanded(child: Row(children: [Flexible(child: _named(u, TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: VC.text), mark: 21)), _Role('${u['role'] ?? ''}')])),
           const SizedBox(width: 8),
           if (u['me'] != true)
             Material(

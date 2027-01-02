@@ -74,6 +74,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     });
     activeTab.value = _tabKey();
     if (changed) _anim.forward(from: 0);
+    if (changed && i == 0) _offer();
   }
 
   @override
@@ -117,6 +118,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       _offers = true;
       _offer();
     });
+    // a slow net, or a message of the start that went wrong, never holds the update back
+    Future.delayed(const Duration(seconds: 15), () {
+      if (!mounted || _offers) return;
+      _offers = true;
+      _offer();
+    });
     _offerT = Timer.periodic(const Duration(minutes: 1), (_) => _offer());
   }
 
@@ -124,9 +131,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
   bool _offers = false; // not before the messages of a start are over
 
   /// A new version: asked on the home page only, again 30 minutes after "Later".
-  void _offer() {
+  void _offer({Duration every = const Duration(minutes: 3)}) {
     if (!mounted || !_offers || _tab != 0 || appBlocked || WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) return;
-    appUpdater.probe().then((_) {
+    appUpdater.probe(every: every).then((_) {
       if (mounted && _tab == 0) appUpdater.offer(context);
     });
   }
@@ -274,7 +281,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       Remote.I.refresh();
       Remote.I.startPolling();
       LoginAsks.I.start(Navigator.of(context));
-      appUpdater.probe();
+      // back in the app: a version that came out meanwhile is asked about now
+      _offers && _tab == 0 ? _offer(every: const Duration(seconds: 30)) : appUpdater.probe(every: const Duration(seconds: 30)).ignore();
       WaPush.I.sync();
       _handleRoute().then((_) => _handleShare()).then((_) => mounted ? NoteAsk.check(() => context, () => mounted) : null).then((_) => mounted ? DropGift.I.check(() => context, () => mounted) : null).then((_) => mounted ? PollAsk.check(() => context, () => mounted) : null);
     } else if (s == AppLifecycleState.paused) {
