@@ -1,0 +1,220 @@
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicStreams.look(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:18)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicStreams.find(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:104)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicPieces.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:25)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at ql2.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:3)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at ci.A(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:275)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at ci.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:128)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicLine.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:168)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at j20.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:159)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at hh2.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:11)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at gz1$c.b(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:28)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at rd1$d.run(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:35)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+01-02 03:27:03.915  3115  3115 W ZaneMusic: 	at java.lang.Thread.run(Thread.java:1012)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: song hTWKbfoikeg: ERROR_CODE_IO_UNSPECIFIED
+01-02 03:27:07.494  3115  3115 W ZaneMusic: af0: Source error
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at tf0.Z(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:17)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at tf0.handleMessage(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:425)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at android.os.Handler.dispatchMessage(Handler.java:102)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at android.os.Looper.loopOnce(Looper.java:205)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at android.os.Looper.loop(Looper.java:294)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at android.os.HandlerThread.run(HandlerThread.java:67)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicStreams.ask(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:149)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicStreams.look(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:18)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicStreams.find(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:104)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicPieces.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:25)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at ql2.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:3)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at ci.A(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:275)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at ci.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:128)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicLine.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:168)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at j20.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:159)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at hh2.open(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:11)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at gz1$c.b(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:28)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at rd1$d.run(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:35)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+01-02 03:27:07.494  3115  3115 W ZaneMusic: 	at java.lang.Thread.run(Thread.java:1012)
+01-02 03:27:08.180  3115  3115 I flutter : MUSICTEST NEXT 1 9bZkp7q19f0 -1 note null
+01-02 03:27:38.240  3115  3115 I flutter : MUSICTEST NEXT by itself hTWKbfoikeg -> hTWKbfoikeg, longest stop 15918 ms
+01-02 03:27:40.257  3115  3115 I flutter : MUSICTEST at 0 play true load true pos 0 dur 0 list 4 note null
+01-02 03:27:42.425  3115  3115 I flutter : MUSICTEST at 0 play true load true pos 0 dur 213040 list 4 note null
+01-02 03:27:44.440  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 1 dur 213040 list 4 note null
+01-02 03:27:46.446  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 2013 dur 213040 list 4 note null
+01-02 03:27:48.449  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 3667 dur 213040 list 4 note null
+01-02 03:27:50.451  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 5664 dur 213040 list 4 note null
+01-02 03:27:52.465  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 7680 dur 213040 list 4 note null
+01-02 03:27:54.470  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 9229 dur 213040 list 4 note null
+01-02 03:27:56.476  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 11104 dur 213040 list 4 note null
+01-02 03:27:58.497  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 12890 dur 213040 list 4 note null
+01-02 03:28:00.519  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 61677 dur 213040 list 4 note null
+01-02 03:28:02.531  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 63413 dur 213040 list 4 note null
+01-02 03:28:04.976  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 65401 dur 213040 list 4 note null
+01-02 03:28:06.980  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 66845 dur 213040 list 4 note null
+01-02 03:28:08.992  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 68813 dur 213040 list 4 note null
+01-02 03:28:11.027  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 70800 dur 213040 list 4 note null
+01-02 03:28:13.153  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 72811 dur 213040 list 4 note null
+01-02 03:28:15.168  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 74362 dur 213040 list 4 note null
+01-02 03:28:17.723  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 76823 dur 213040 list 4 note null
+01-02 03:28:19.791  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 78107 dur 213040 list 4 note null
+01-02 03:28:21.797  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 80066 dur 213040 list 4 note null
+01-02 03:28:23.805  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 82399 dur 213040 list 4 note null
+01-02 03:28:25.818  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 83671 dur 213040 list 4 note null
+01-02 03:28:27.824  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 84444 dur 213040 list 4 note null
+01-02 03:28:29.829  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 86889 dur 213040 list 4 note null
+01-02 03:28:31.845  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 88768 dur 213040 list 4 note null
+01-02 03:28:33.852  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 90114 dur 213040 list 4 note null
+01-02 03:28:35.865  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 197862 dur 213040 list 4 note null
+01-02 03:28:38.211  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 200308 dur 213040 list 4 note null
+01-02 03:28:40.216  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 201360 dur 213040 list 4 note null
+01-02 03:28:42.285  3115  3115 I flutter : MUSICTEST at 0 play true load true pos 203155 dur 213040 list 4 note null
+01-02 03:28:44.286  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 204961 dur 213040 list 4 note null
+01-02 03:28:46.288  3115  3115 I flutter : MUSICTEST at 0 play true load false pos 206757 dur 213040 list 4 note null
+01-02 03:28:48.298  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 903 dur 213040 list 4 note null
+01-02 03:28:50.305  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 2912 dur 213040 list 4 note null
+01-02 03:28:52.322  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 4858 dur 213040 list 4 note null
+01-02 03:28:54.387  3115  3115 I flutter : MUSICTEST at 1 play true load true pos 5967 dur 213040 list 4 note null
+01-02 03:28:56.389  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 7394 dur 213040 list 4 note null
+01-02 03:28:58.864  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 9978 dur 213040 list 4 note null
+01-02 03:29:01.052  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 11766 dur 213040 list 4 note null
+01-02 03:29:03.081  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 194040 dur 213040 list 4 note null
+01-02 03:29:05.361  3115  3115 I flutter : MUSICTEST at 1 play true load true pos 195263 dur 213040 list 4 note null
+01-02 03:29:07.372  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 197096 dur 213040 list 4 note null
+01-02 03:29:09.874  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 199668 dur 213040 list 4 note null
+01-02 03:29:11.875  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 200204 dur 213040 list 4 note null
+01-02 03:29:14.158  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 202531 dur 213040 list 4 note null
+01-02 03:29:16.179  3115  3115 I flutter : MUSICTEST at 1 play true load false pos 204167 dur 213040 list 4 note null
+01-02 03:29:18.322  3115  3115 I flutter : MUSICTEST at 2 play true load true pos 0 dur 213040 list 4 note null
+01-02 03:29:20.340  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 1792 dur 213040 list 4 note null
+01-02 03:29:22.404  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 3756 dur 213040 list 4 note null
+01-02 03:29:24.408  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 5837 dur 213040 list 4 note null
+01-02 03:29:26.408  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 7791 dur 213040 list 4 note null
+01-02 03:29:28.415  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 9716 dur 213040 list 4 note null
+01-02 03:29:28.423  3115  3115 I flutter : MUSICTEST kept 393216
+01-02 03:29:30.436  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 11701 dur 213040 list 4 note null
+01-02 03:29:32.442  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 13456 dur 213040 list 4 note null
+01-02 03:29:34.453  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 15467 dur 213040 list 4 note null
+01-02 03:29:36.474  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 17625 dur 213040 list 4 note null
+01-02 03:29:38.597  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 19769 dur 213040 list 4 note null
+01-02 03:29:40.621  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 21486 dur 213040 list 4 note null
+01-02 03:29:42.631  3115  3115 I flutter : MUSICTEST at 2 play true load false pos 22867 dur 213040 list 4 note null
+01-02 03:29:59.124  3115  3115 I flutter : MUSICTEST SLEEP end: play false at 0 left -24 (was 2)
+01-02 03:30:04.257  3115  3115 I flutter : MUSICTEST SLEEP goes on: play true at 1 pos 3786
+01-02 03:30:04.289  3115  3115 I flutter : MUSICTEST SLEEP state [1, 59985]
+01-02 03:30:59.295  3115  3115 I flutter : MUSICTEST SLEEP before: play true
+01-02 03:31:07.296  3115  3115 I flutter : MUSICTEST SLEEP after: play false
+01-02 03:31:07.346  3115  3115 I flutter : MUSICTEST PICTURE failed Unable to load asset: "assets/logo.png".
+01-02 03:31:07.346  3115  3115 I flutter : MUSICTEST LINE cut
+01-02 03:31:14.595  3115  3115 W ZaneMusic: song dQw4w9WgXcQ: ERROR_CODE_IO_UNSPECIFIED
+01-02 03:31:15.070  3115  3115 I flutter : MUSICTEST line 0 play true load true pos 0
+01-02 03:31:17.563  3115  3115 I flutter : MUSICTEST line 1 play false load false pos 0
+01-02 03:31:18.892  3115  3115 W ZaneMusic: song dQw4w9WgXcQ: ERROR_CODE_IO_UNSPECIFIED
+01-02 03:31:19.564  3115  3115 I flutter : MUSICTEST line 2 play false load false pos 0
+01-02 03:31:21.573  3115  3115 I flutter : MUSICTEST line 3 play false load false pos 0
+01-02 03:31:23.580  3115  3115 I flutter : MUSICTEST line 4 play true load true pos 0
+01-02 03:31:24.239  3115  3115 W ZaneMusic: song dQw4w9WgXcQ: ERROR_CODE_IO_UNSPECIFIED
+01-02 03:31:25.581  3115  3115 I flutter : MUSICTEST line 5 play false load false pos 0
+01-02 03:31:27.582  3115  3115 I flutter : MUSICTEST line 6 play false load false pos 0
+01-02 03:31:29.583  3115  3115 I flutter : MUSICTEST line 7 play false load false pos 0
+01-02 03:31:31.585  3115  3115 I flutter : MUSICTEST line 8 play true load true pos 0
+01-02 03:31:33.630  3115  3115 I flutter : MUSICTEST line 9 play true load true pos 0
+01-02 03:31:35.935  3115  3115 I flutter : MUSICTEST line 10 play true load true pos 0
+01-02 03:31:36.085  3115  6987 W ZaneMusic: piece dQw4w9WgXcQ 393216: Response code: 403
+01-02 03:31:36.834  3115  6987 W ZaneMusic: piece dQw4w9WgXcQ 393216: Response code: 403
+01-02 03:31:37.951  3115  3115 I flutter : MUSICTEST line 11 play true load false pos 526
+01-02 03:31:39.952  3115  3115 I flutter : MUSICTEST line 12 play true load false pos 2529
+01-02 03:31:41.953  3115  3115 I flutter : MUSICTEST line 13 play true load false pos 4515
+01-02 03:31:44.099  3115  3115 I flutter : MUSICTEST line 14 play true load false pos 6522
+01-02 03:31:46.103  3115  3115 I flutter : MUSICTEST line 15 play true load false pos 8755
+01-02 03:31:48.619  3115  3115 I flutter : MUSICTEST line 16 play true load false pos 11274
+01-02 03:31:48.995  3115  3115 W ZaneMusic: song dQw4w9WgXcQ: ERROR_CODE_IO_UNSPECIFIED
+01-02 03:31:48.995  3115  3115 W ZaneMusic: af0: Source error
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at tf0.Z(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:17)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at tf0.handleMessage(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:425)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at android.os.Handler.dispatchMessage(Handler.java:102)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at android.os.Looper.loopOnce(Looper.java:205)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at android.os.Looper.loop(Looper.java:294)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at android.os.HandlerThread.run(HandlerThread.java:67)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicPieces.again(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:141)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicPieces.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:100)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at ql2.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:13)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at ci.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:53)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicLine.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:8)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at j20.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:6)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at hh2.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:3)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at x20.s(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:11)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at x20.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:13)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at b82.p(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:17)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at d82.f(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:3)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at ur2.d(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:2)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at gz1$b.d(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:5)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at zg1.M(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:20)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at zg1.K(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:599)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at zg1.n(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:708)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at zg1$b.f(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:3)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at p20.a(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:197)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at zg1.d(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:14)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at dh.e(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:11)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at gz1$c.b(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:234)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at rd1$d.run(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:35)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at java.lang.Thread.run(Thread.java:1012)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicPieces.piece(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:172)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicPieces.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:88)
+01-02 03:31:48.995  3115  3115 W ZaneMusic: 	... 23 more
+01-02 03:31:48.995  3115  3115 W ZaneMusic: song dQw4w9WgXcQ goes on in parts at 10815
+01-02 03:31:50.620  3115  3115 I flutter : MUSICTEST line 17 play true load true pos 10815
+01-02 03:31:52.621  3115  3115 I flutter : MUSICTEST line 18 play true load false pos 11432
+01-02 03:31:54.634  3115  3115 I flutter : MUSICTEST line 19 play true load false pos 13434
+01-02 03:31:56.744  3115  3115 I flutter : MUSICTEST line 20 play true load false pos 15499
+01-02 03:31:58.752  3115  3115 I flutter : MUSICTEST line 21 play true load false pos 17508
+01-02 03:32:00.761  3115  3115 I flutter : MUSICTEST line 22 play true load false pos 19248
+01-02 03:32:02.761  3115  3115 I flutter : MUSICTEST line 23 play true load false pos 21257
+01-02 03:32:04.765  3115  3115 I flutter : MUSICTEST line 24 play true load false pos 23041
+01-02 03:32:06.783  3115  3115 I flutter : MUSICTEST line 25 play true load false pos 24739
+01-02 03:32:10.054  3115  7428 W ZaneMusic: piece dQw4w9WgXcQ 393216: Response code: 403
+01-02 03:32:10.936  3115  7428 W ZaneMusic: piece dQw4w9WgXcQ 393216: Response code: 403
+01-02 03:32:13.374  3115  3115 I flutter : MUSICTEST STALE now
+01-02 03:32:13.466  3115  3115 W ZaneMusic: song dQw4w9WgXcQ: ERROR_CODE_IO_UNSPECIFIED
+01-02 03:32:13.466  3115  3115 W ZaneMusic: af0: Source error
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at tf0.Z(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:17)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at tf0.handleMessage(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:425)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at android.os.Handler.dispatchMessage(Handler.java:102)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at android.os.Looper.loopOnce(Looper.java:205)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at android.os.Looper.loop(Looper.java:294)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at android.os.HandlerThread.run(HandlerThread.java:67)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicPieces.again(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:141)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicPieces.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:100)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at ql2.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:13)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at ci.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:53)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicLine.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:8)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at j20.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:6)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at hh2.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:3)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at x20.s(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:11)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at x20.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:13)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at b82.p(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:17)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at d82.f(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:3)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at ur2.d(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:2)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at gz1$b.d(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:5)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at zg1.M(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:20)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at zg1.K(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:599)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at zg1.n(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:708)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at zg1$b.f(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:3)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at p20.a(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:197)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at zg1.d(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:14)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at dh.e(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:11)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at gz1$c.b(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:234)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at rd1$d.run(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:35)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at java.lang.Thread.run(Thread.java:1012)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicPieces.piece(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:172)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	at com.shamar.videosaver.MusicPieces.read(r8-map-id-4ffea8c20ae7c2bb9100f18293490494cc7e1afc7654e0efe144b44fd8f58537:88)
+01-02 03:32:13.466  3115  3115 W ZaneMusic: 	... 23 more
+01-02 03:32:13.466  3115  3115 W ZaneMusic: song dQw4w9WgXcQ goes on in parts at 1726
+01-02 03:32:24.593  3115  3115 I flutter : MUSICTEST stale: plays after 3881 ms, pos 346, load false, note null
+01-02 03:32:42.535  3115  3115 I flutter : MUSICTEST TOUR 0
+01-02 03:33:10.544  3115  3115 I flutter : MUSICTEST TOUR 1
+01-02 03:33:38.724  3115  3115 I flutter : MUSICTEST TOUR 2
+01-02 03:33:54.732  3115  3115 I flutter : MUSICTEST END

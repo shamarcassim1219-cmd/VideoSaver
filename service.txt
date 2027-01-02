@@ -1,0 +1,3 @@
+  * ServiceRecord{5b2813f u0 com.shamar.videosaver/.MusicService}
+    isForeground=true foregroundId=1001 types=00000002 foregroundNoti=Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x68 color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC)
+  * ServiceRecord{69b112c u0 com.shamar.videosaver/com.baseflow.geolocator.GeolocatorLocationService}
