@@ -284,7 +284,7 @@ class _BuyScreenState extends State<BuyScreen> {
   Widget _tile(int i, bool best) {
     final on = i == _open, days = _ownDays(i), now = priceAfter(_listPrice(i), _percent), cut = now < _listPrice(i);
     final text = '${_offers[i]['price'] ?? ''}';
-    return Semantics(
+    final card = Semantics(
       button: true,
       selected: on,
       child: GestureDetector(
@@ -301,13 +301,7 @@ class _BuyScreenState extends State<BuyScreen> {
             gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: on ? _soft : [VC.card, VC.card]),
           ),
           child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            best
-                ? Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                    decoration: BoxDecoration(color: _tone, borderRadius: BorderRadius.circular(10)),
-                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(tx('Best price'), maxLines: 1, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: VC.dark ? const Color(0xFF1C1914) : Colors.white))),
-                  )
-                : Padding(padding: const EdgeInsets.only(top: 3), child: Text('${_offers[i]['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VC.sub))),
+            Padding(padding: const EdgeInsets.only(top: 4), child: Text('${_offers[i]['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VC.sub))),
             Column(children: [
               Text('$days', style: TextStyle(fontSize: 34, height: 1, letterSpacing: -1, fontWeight: FontWeight.w800, color: VC.text)),
               Text(days == 1 ? tx('day') : tx('days'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
@@ -320,6 +314,18 @@ class _BuyScreenState extends State<BuyScreen> {
         ),
       ),
     );
+    if (!best) return card;
+    return Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+      card,
+      Positioned(
+        top: -9,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(color: _tone, borderRadius: BorderRadius.circular(10)),
+          child: Text(tx('Best price'), maxLines: 1, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: VC.dark ? const Color(0xFF1C1914) : Colors.white)),
+        ),
+      ),
+    ]);
   }
 
   /// Claims the offer for everybody: the prices go down at once.
@@ -648,7 +654,7 @@ class _BuyScreenState extends State<BuyScreen> {
           if (ticket) Padding(padding: const EdgeInsets.only(bottom: 14), child: _promoCard()),
           if (i >= 0) ...[
             _inside(),
-            const SizedBox(height: 14),
+            const SizedBox(height: 20),
             _tiles(),
             _special(i),
             if (_maxDays(i) > _ownDays(i)) ...[const SizedBox(height: 14), VCard(child: DaysPicker(days: _daysOf(i), min: _ownDays(i), max: _maxDays(i), onChanged: (d) => setState(() => _days = d)))],
