@@ -10,6 +10,8 @@ s=s.replace(a,'''    private fun tell(v: View) {
     }
 '''+a+'''        if (i?.action == "tell") { front(false); android.util.Log.i("GAMEPOS", "---"); for (v in places.keys) tell(v); return START_NOT_STICKY }
 ''')
+b="    override fun onCreate() { super.onCreate(); me = this;"; assert s.count(b)==1
+s=s.replace(b,b+""" run { var at = 0L; var cpu = 0L; var w = ""; Looper.getMainLooper().setMessageLogging { l -> if (l.startsWith(">")) { at = android.os.SystemClock.uptimeMillis(); cpu = android.os.SystemClock.currentThreadTimeMillis(); w = l } else { val d = android.os.SystemClock.uptimeMillis() - at; if (d > 250) android.util.Log.w("GAMESLOW", "$d ms, work ${android.os.SystemClock.currentThreadTimeMillis() - cpu} ms: " + w.take(170)) } } };""")
 assert s.count('FLAG_SECURE')==1; s=s.replace('WindowManager.LayoutParams.FLAG_SECURE','0')  # so that the magnifier is on the test's picture
 open(p,'w').write(s)
 

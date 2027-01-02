@@ -32,7 +32,7 @@ adb logcat -d | grep GAMETEST | tail -5 >> $R
 pic 10_game
 has "$(adb logcat -d | grep GAMETEST)" "Fake Game" "the game was found by itself"
 adb logcat -d | grep -q 'GAMETEST play true' || { echo 'the game never started' >> $R; pic 10_stuck; adb logcat -d | grep -E 'ZonaraGame|Shizuku|AndroidRuntime' | tail -60 > $D/log.txt; exit 0; }
-T() { adb logcat -c; adb shell am startservice -a tell -n $P/.GameService > /dev/null 2>&1 || adb shell am start-foreground-service -a tell -n $P/.GameService > /dev/null; sleep 1.2; adb logcat -d -s GAMEPOS:I | sed 's/^.*GAMEPOS *: //' | tr -d '\r'; }
+T() { adb logcat -d -s GAMESLOW:W | grep GAMESLOW >> $D/slow.txt; adb logcat -c; adb shell am startservice -a tell -n $P/.GameService > /dev/null 2>&1 || adb shell am start-foreground-service -a tell -n $P/.GameService > /dev/null; for q in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep .5; adb logcat -d -s GAMEPOS:I | grep -q -- "---" && break; done; sleep .7; adb logcat -d -s GAMEPOS:I | sed 's/^.*GAMEPOS *: //' | tr -d '\r'; }
 # tap NAME: taps the word where it is
 tap() { local l; l=$(T | grep -F -- "$1|" | head -1); [ -n "$l" ] || { echo "     (not on the screen: $1)" >> $R; return 1; }; adb shell input tap $(echo "$l" | cut -d'|' -f2) $(echo "$l" | cut -d'|' -f3); sleep ${2:-1}; }
 tool() { tap "ball:Z" 1.2; tap "$1" ${2:-1.5}; }
