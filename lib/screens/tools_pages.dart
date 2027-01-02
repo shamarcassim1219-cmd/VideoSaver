@@ -1136,11 +1136,16 @@ class _ChatsPageState extends State<ChatsPage> {
   // a draft is also written while a chat closes, in the middle of a frame
   void _draftSoon() => scheduleMicrotask(_seenChanged);
 
+  bool _canPost = false; // the Statuses tool is open
+
   Future<void> _loadStories() async {
     try {
       final l = await _Again.list('/api/statuses', 'statuses');
-      if (!mounted || identical(l, _stories)) return;
-      setState(() => _stories = l);
+      if (!mounted || (_canPost && identical(l, _stories))) return;
+      setState(() {
+        _stories = l;
+        _canPost = true;
+      });
       // the first picture of the newest few is made ready
       final from = DateTime.now().subtract(const Duration(hours: 24)).millisecondsSinceEpoch;
       int at(Map m) => ((m['at'] as num?) ?? 0).toInt();
@@ -1173,11 +1178,54 @@ class _ChatsPageState extends State<ChatsPage> {
         name: mine ? tx('My status') : g['name'].toString(),
         seen: [for (final x in items.reversed) !mine && at(x) <= got],
         face: (size) => _Avatar(g['name'].toString(), size: size, jid: g['jid']?.toString()),
+        add: mine,
+        onAdd: mine ? () => _addStatus(c) : null,
         onTap: () => mine ? _openStories(c, tx('My status'), items) : _playStories(c, g['jid'].toString(), g['name'].toString()),
       );
     }
 
-    return [for (final g in groups.where((g) => g['me'] == true)) item(g), for (final g in others) item(g)];
+    final mine = groups.where((g) => g['me'] == true).toList();
+    return [
+      for (final g in mine) item(g),
+      // nothing up yet: the circle is there all the same, to post the first one
+      if (mine.isEmpty && _canPost)
+        StripItem(name: tx('My status'), seen: const [], add: true, face: (size) => _Avatar(tx('My status'), size: size), onTap: () => _addStatus(c)),
+      for (final g in others) item(g),
+    ];
+  }
+
+  Future<void> _addStatus(BuildContext c) async {
+    final kind = await showStatusSheet(c);
+    if (kind == null || !c.mounted) return;
+    final body = <String, dynamic>{'kind': kind};
+    if (kind == 'text') {
+      final t = await _askStatusText(c, tx('Text status'));
+      if (t == null || t.trim().isEmpty) return;
+      body['text'] = t.trim();
+    } else {
+      final picker = ImagePicker();
+      final x = kind == 'video'
+          ? await picker.pickVideo(source: ImageSource.gallery, maxDuration: const Duration(seconds: 60))
+          : await picker.pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 82);
+      if (x == null || !c.mounted) return;
+      final bytes = await x.readAsBytes();
+      if (!c.mounted) return;
+      if (bytes.length > 6500000) return _toast(c, tx('That video is too big.'));
+      final cap = await _askStatusText(c, tx('Add a caption'));
+      if (cap == null) return;
+      body['data'] = base64Encode(bytes);
+      body['caption'] = cap.trim();
+    }
+    if (!c.mounted) return;
+    _toast(c, tx('Posting…'));
+    try {
+      final r = await BotApi.I.api('/api/status/post', body: body);
+      if (!c.mounted) return;
+      _toast(c, tx('Sent to {n} contacts').replaceAll('{n}', '${r['sent'] ?? 0}'));
+      Future.delayed(const Duration(seconds: 3), _loadStories);
+    } catch (e) {
+      if (c.mounted) _toast(c, e is BotError ? e.message : tx('Something went wrong. Please try again.'));
+    }
   }
 
   Map<String, String> get _q => {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0'};
@@ -5425,6 +5473,37 @@ List<(String, String, List<Map>, bool)> _storyPeople(List<Map> all) {
 }
 
 /// The same for statuses that are here already (mine, the list of all, the deleted ones).
+/// What goes to the own status: a photo, a video or words.
+Future<String?> showStatusSheet(BuildContext c) => showModalBottomSheet<String>(
+      context: c,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (s) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          for (final (icon, name, kind) in [(Icons.photo_rounded, 'Photo', 'image'), (Icons.videocam_rounded, 'Video', 'video'), (Icons.text_fields_rounded, 'Text', 'text')])
+            ListTile(leading: Icon(icon, color: VC.green), title: Text(tx(name), style: TextStyle(color: VC.text)), onTap: () => Navigator.pop(s, kind)),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+
+/// A few words for a status; null = closed without posting.
+Future<String?> _askStatusText(BuildContext c, String title) {
+  final t = TextEditingController();
+  return showDialog<String>(
+    context: c,
+    builder: (d) => AlertDialog(
+      title: Text(title),
+      content: TextField(controller: t, autofocus: true, maxLength: 700, maxLines: 4, minLines: 1),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d), child: Text(tx('Cancel'))),
+        TextButton(onPressed: () => Navigator.pop(d, t.text), child: Text(tx('Post'))),
+      ],
+    ),
+  );
+}
+
 void _openStories(BuildContext c, String name, List<Map> items) {
   if (items.isEmpty) return;
   final l = [...items]..sort((a, b) => ((a['at'] as num?) ?? 0).compareTo((b['at'] as num?) ?? 0));

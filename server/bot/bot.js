@@ -1,4 +1,5 @@
 import { isText } from './safemedia.js'
+import { audienceOf, privacyOf, COLLECTIONS } from './statusaud.js'
 import { groupGate } from './groupgate.js'
 import { stickerBox, stickerName, packOf } from './stickerbox.js'
 import makeWASocket, {
@@ -478,7 +479,7 @@ const extraTimer = setInterval(async () => {
             if (now - x.at > 6 * 60 * 60_000) throw new Error('late')
             const content = x.kind === 'text' ? { text: x.text }
               : { [x.kind]: fs.readFileSync(path.join(dir, 'statusq', x.file)), caption: x.caption || '' }
-            await sock.sendMessage('status@broadcast', content, { statusJidList: [...new Set([myJid, ...(settings.audience || [])])], backgroundColor: '#128C7E', font: 2 })
+            await sendStatus(sock, content)
             await sock.sendMessage(myJid, { text: `✅ Scheduled status posted (${fmtAt(x.at)})` }).catch(() => {})
           } catch (e) { console.log(`[${id}] status job failed: ${e?.name || 'Error'}`) }
           if (x.file) fs.rmSync(path.join(dir, 'statusq', x.file), { force: true })
@@ -1014,6 +1015,35 @@ const spamTrack = new Map()
 
   // who has a status from the last 24 hours, and when the newest came (the ring around the photo: green = new, grey = watched)
   const freshStatusFrom = () => { const cut = Date.now() - 24 * 3600_000; const r = new Map(); for (const x of statusLog) if (!x.me && !x.del && x.at > cut && x.at > (r.get(x.jid) || 0)) r.set(x.jid, x.at); return r }
+  /** The status privacy is read once from all synced settings (later changes come by themselves). false = not sure of it. */
+  let reading = null
+  let canSeePrivacy = false
+  try { canSeePrivacy = fs.readFileSync(new URL('./node_modules/@whiskeysockets/baileys/lib/Utils/chat-utils.js', import.meta.url), 'utf8').includes('ZANE_STATUS_PRIVACY') } catch {}
+  const readPrivacy = (sock) => {
+    if (!canSeePrivacy) return false
+    if (settings.privacyRead) return true
+    return (reading ||= (async () => {
+      try {
+        const keys = sock.authState.keys
+        await keys.set({ 'app-state-sync-version': Object.fromEntries(COLLECTIONS.map((c) => [c, null])) })
+        // never longer than this: the status must not hang on it (it is tried again with the next one)
+        await Promise.race([sock.resyncAppState(COLLECTIONS, true), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 25_000).unref?.())])
+        const got = await keys.get('app-state-sync-version', COLLECTIONS)
+        if (!COLLECTIONS.every((c) => got?.[c])) return false
+        settings.privacyRead = true; save()
+        return true
+      } catch { return false } finally { reading = null }
+    })())
+  }
+  /** Posts to the owner's status for all saved contacts. While the privacy setting could not be read, only the people who
+   *  write with this number get it, as before: never somebody it may be hidden from. */
+  const sendStatus = async (sock, content) => {
+    const me = jidNormalizedUser(sock.user.id), sure = await readPrivacy(sock)
+    const all = sure ? audienceOf(contactStore, settings.statusPriv, (j) => lidToPn.get(j) || j) : settings.audience || []
+    const list = [...new Set([me, ...all])]
+    await sock.sendMessage('status@broadcast', content, { statusJidList: list, backgroundColor: '#128C7E', font: 2 })
+    return { sent: list.length - 1, all: !!sure }
+  }
   const dropMyStatus = (sid) => { const n = statusLog.length; statusLog = statusLog.filter((x) => !(x.me && x.id === sid)); if (statusLog.length !== n) saveLogs() }
 
   // The app keeps one request open while a chat is on the screen; it is answered the moment something changed
@@ -2647,6 +2677,22 @@ const spamTrack = new Map()
         return { synced: true }
       } catch { return { synced: false } } finally { clearTimeout(timer) }
     },
+    // A photo, video or text from the app to the owner's own status.
+    postStatus: async ({ kind, data, text, caption }) => {
+      const sock = session.sock
+      if (!sock || session.status !== 'connected') throw new Error('not_running')
+      let content
+      if (kind === 'text') {
+        const t = String(text || '').trim().slice(0, 700)
+        if (!t) throw new Error('empty')
+        content = { text: t }
+      } else {
+        const buf = Buffer.from(String(data || ''), 'base64')
+        if (!['image', 'video'].includes(kind) || buf.length < 100 || buf.length > 6_600_000) throw new Error('bad_media')
+        content = { [kind]: buf, caption: String(caption || '').slice(0, 700) }
+      }
+      return sendStatus(sock, content)
+    },
     // The heart of WhatsApp under a status: the other person sees it at the status, no message is written.
     likeStatus: async (jid, statusId, on) => {
       const sock = session.sock
@@ -3270,6 +3316,7 @@ async function startBot() {
     for (const j of jids) if (typeof j === 'string' && j.endsWith('@s.whatsapp.net')) set.add(j)
     if (set.size !== n) { settings.audience = [...set].slice(-3000); try { save() } catch {} }
   }
+  sock.ev.on('status.privacy', (a) => { settings.statusPriv = privacyOf(a); save() })
   sock.ev.on('contacts.upsert', (cs) => { addAudience(cs.map((c) => c.id)); cs.forEach(addContact); schedulePresenceSubscriptions(sock) })
   sock.ev.on('contacts.set', (d) => { addAudience((d?.contacts || []).map((c) => c.id)); (d?.contacts || []).forEach(addContact); schedulePresenceSubscriptions(sock) })
   sock.ev.on('contacts.update', (cs) => {
@@ -4325,13 +4372,9 @@ async function handle(sock, m) {
         }
         content = { text }
       }
-      const list = [...new Set([myJid, ...(settings.audience || [])])]
-      await sock.sendMessage('status@broadcast', content, {
-        statusJidList: list,
-        backgroundColor: '#128C7E', font: 2
-      })
+      const did = await sendStatus(sock, content)
       await react('✅')
-      return reply(`✅ Status ekata dammā (${list.length - 1} kenekta pennanawa).`)
+      return reply(`✅ Status ekata dammā (${did.sent} kenekta pennanawa).`)
     }
 
     case 'tts': {

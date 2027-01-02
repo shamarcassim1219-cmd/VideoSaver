@@ -1434,7 +1434,7 @@ async function handle(req, res) {
 
   // how much this address may send; whoever is not logged in may not make the server keep megabytes for them
   const isFile = url.pathname === '/api/videocall/file'
-  const most = isFile ? 30 * 1024 * 1024 : url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/chat/save-sticker' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : (url.pathname === '/api/tgu/media' || url.pathname === '/api/tgu/voice') ? 24_000_000 : url.pathname === '/api/tgu/auto' ? 80_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)
+  const most = isFile ? 30 * 1024 * 1024 : url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/chat/save-sticker' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname === '/api/status/post' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : (url.pathname === '/api/tgu/media' || url.pathname === '/api/tgu/voice') ? 24_000_000 : url.pathname === '/api/tgu/auto' ? 80_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)
   let doneSending = () => {}
   if (req.method === 'POST' && most > 100_000) {
     const hn = cleanNumber(req.headers['x-number'])
@@ -1456,7 +1456,7 @@ async function handle(req, res) {
   // number checker: "number" there is the number to look up, so the login number comes from the header (or "target" is used)
   if (url.pathname.startsWith('/api/numinfo') && req.headers['x-number'] && body.target == null) { body.target = body.number; body.number = String(req.headers['x-number']).slice(0, 20) }
   // uploads that go to ffmpeg must be real pictures / videos / sounds
-  if (!mediaOk(...({ '/api/soundsticker': [body.media, body.audio], '/api/meme': [body.sticker, body.audio], '/api/stego/hide': [body.photo], '/api/stego/read': [body.photo], '/api/videocall': [body.video], '/api/status/reply': [body.audio], '/api/voice/try': [body.audio],
+  if (!mediaOk(...({ '/api/soundsticker': [body.media, body.audio], '/api/meme': [body.sticker, body.audio], '/api/stego/hide': [body.photo], '/api/stego/read': [body.photo], '/api/videocall': [body.video], '/api/status/reply': [body.audio], '/api/status/post': body.kind === 'text' ? [] : [body.data], '/api/voice/try': [body.audio],
     '/api/chat/send-media': body.kind === 'document' ? [] : [body.data], '/api/chat/save-sticker': [body.data] }[url.pathname] || []))) return send(res, 400, { error: 'bad_file', message: 'That file is not a photo, video or sound this tool can use.' })
   // the phone id of a web user is made on this server; nobody may send one from outside
   if (!web && !ios && [body.device, body.did, req.headers['x-id']].some((d) => /^\s*(web|ios|acc)-/i.test(String(d || '')))) return send(res, 403, { error: 'bad_device', message: 'Device not accepted.' })
@@ -1582,7 +1582,7 @@ async function handle(req, res) {
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
       : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/tr' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/sticker-info' || p === '/api/chat/sticker-pack' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/forward' || p === '/api/search' || p === '/api/chat/invite' || p === '/api/chat/link' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
-      : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply' || p === '/api/status/like') ? 'statuses' : p === '/api/report' ? 'report'
+      : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply' || p === '/api/status/like' || p === '/api/status/post') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
       : p === '/api/numinfo' ? 'numcheck' : p === '/api/chatvideo' ? 'chatvideo' : p === '/api/voice/try' ? 'voice'
       : p.startsWith('/api/spy/') ? 'spy' : p.startsWith('/api/stego/') ? 'stego' : p === '/api/boom' ? 'boom' : p === '/api/prank' ? 'prank' : p === '/api/bulk' ? 'bulk' : p.startsWith('/api/videocall') ? 'vcall'
@@ -2598,6 +2598,18 @@ async function handle(req, res) {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         try { (await s.clearChats()) } catch { return send(res, 500, { error: 'failed', message: 'Could not clear the chats.' }) }
         return send(res, 200, { ok: true })
+      }
+      case '/api/status/post': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try { return send(res, 200, { ok: true, ...(await s.postStatus({ kind: String(body.kind || ''), data: body.data, text: body.text, caption: body.caption })) }) }
+        catch (e) {
+          const m = e.message === 'empty' ? 'Write something first.' : e.message === 'bad_media' ? 'That file is empty or too big.' : e.message === 'not_running' ? 'Your bot is not connected right now.' : 'Could not post this. Please try again.'
+          return send(res, 500, { error: 'send_failed', message: m })
+        }
       }
       case '/api/status/like': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })

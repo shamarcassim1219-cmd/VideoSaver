@@ -379,7 +379,7 @@ class BotApi {
               ? http.get(u, headers: _headers)
               : (path == '/api/chat/tr' ? _line ??= http.Client() : null)?.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})) ??
                   http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/chat/tr' ? 12 : path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/chat/send-media' || path == '/api/chat/forward' || path == '/api/status/reply' ? 120 : path == '/api/voice/try' || path == '/api/friends/send' ? 60 : path == '/api/chat/send' && _once ? 12 : quick ? 10 : 30));
+          .timeout(Duration(seconds: path == '/api/chat/tr' ? 12 : path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/chat/send-media' || path == '/api/chat/forward' || path == '/api/status/reply' || path == '/api/status/post' ? 120 : path == '/api/voice/try' || path == '/api/friends/send' ? 60 : path == '/api/chat/send' && _once ? 12 : quick ? 10 : 30));
       if (r.headers['x-once'] == '1') _once = true;
     } catch (e) {
       if (path == '/api/chat/tr') {

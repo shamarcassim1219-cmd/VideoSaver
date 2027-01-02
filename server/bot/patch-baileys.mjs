@@ -37,6 +37,15 @@ export function patchCaller(src) {
 /** The line for picture and sound of a call goes over WhatsApp's relays. Two mistakes in the library left it at "connecting" for ever:
  *  - it took the first login it was given even when WebRTC refuses it (too long, empty, a line break in it);
  *  - after one refused try the relay stayed marked "connecting", so the right login that came a moment later was never used. */
+/** The status privacy of the owner ("My contacts except...") comes with the synced settings, and Baileys drops it. */
+export function patchPrivacy(src) {
+  if (src.includes('ZANE_STATUS_PRIVACY')) return { src, state: 'already' }
+  const at = src.indexOf('processSyncAction = (')
+  const m = at < 0 ? null : /\}\s*=\s*syncAction;/.exec(src.slice(at))
+  if (!m) return { src, state: 'missing' }
+  const cut = at + m.index + m[0].length
+  return { src: src.slice(0, cut) + "\n    if (action?.statusPrivacy) ev.emit('status.privacy', action.statusPrivacy); /* ZANE_STATUS_PRIVACY */" + src.slice(cut), state: 'patched' }
+}
 export function patchRelay(src) {
   if (src.includes('ZANE_RELAY')) return src
   const cred = 'answerSdp = replaceIceCredentials(answerSdp, info.authToken ?? info.token, info.key);'
@@ -153,4 +162,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (r.state === 'patched') fs.writeFileSync(file, r.src)
     console.log(`[patch-baileys] ${r.state === 'patched' ? 'no double tick before the phone has it' : r.state === 'already' ? 'already patched' : 'delivery-receipt code not found, left alone'}`)
   } catch (e) { console.log(`[patch-baileys] skipped: ${e.message}`) }
+  try {
+    const utils = path.join(dir, 'node_modules', '@whiskeysockets', 'baileys', 'lib', 'Utils', 'chat-utils.js')
+    const r = patchPrivacy(fs.readFileSync(utils, 'utf8'))
+    if (r.state === 'patched') fs.writeFileSync(utils, r.src)
+    console.log(`[patch-baileys] status privacy ${r.state === 'missing' ? 'not found in the library, statuses stay with the people who write' : 'is read'}`)
+  } catch (e) { console.log(`[patch-baileys] status privacy skipped: ${e.message}`) }
 }

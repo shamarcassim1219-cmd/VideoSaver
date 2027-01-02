@@ -1654,6 +1654,30 @@ void main() {
     expect(find.text('Nethmi'), findsOneWidget); // saw it without a heart
     expect(find.text('Viewed by 3'), findsOneWidget);
   });
+  shot('sw_strip', () => const ChatsPage(), then: (t) async {
+    await _wait(t, 6);
+    expect(find.byIcon(Icons.add_rounded), findsWidgets);
+  });
+  shot('sw_plus', () => const ChatsPage(), then: (t) async {
+    await _wait(t, 6);
+    await t.tap(find.byIcon(Icons.add_rounded).first);
+    await _wait(t, 6);
+    expect(find.text('Photo'), findsOneWidget);
+    expect(find.text('Video'), findsOneWidget);
+  });
+  shot('sw_text', () => const ChatsPage(), then: (t) async {
+    await _wait(t, 6);
+    await t.tap(find.byIcon(Icons.add_rounded).first);
+    await _wait(t, 6);
+    await t.tap(find.text('Text'));
+    await _wait(t, 6);
+    await t.enterText(find.byType(TextField).last, 'Hello Zonara');
+    await t.tap(find.text('Post'));
+    await _wait(t, 3);
+    expect(find.text('Sent to 342 contacts'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/sw_sent.png'));
+    await _wait(t, 40); // the row is read again
+  });
   shot('rt_story_end', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);
     await t.tapAt(t.getTopLeft(find.text('Sahan').last) + const Offset(-40, 14));
