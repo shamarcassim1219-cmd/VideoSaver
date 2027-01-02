@@ -48,6 +48,7 @@ import 'package:videosaver/screens/profile_page.dart';
 import 'package:videosaver/screens/whats_new.dart';
 import 'package:videosaver/screens/bot_pages.dart';
 import 'package:videosaver/screens/buy_screen.dart';
+import 'package:videosaver/screens/pay_parts.dart';
 import 'package:videosaver/screens/forgot_password_screen.dart';
 import 'package:videosaver/screens/invite_screen.dart';
 import 'package:videosaver/screens/offline_screen.dart';
@@ -285,6 +286,7 @@ final _mock = MockClient((r) async {
   if (r.url.host == 'translate.googleapis.com') return _j([[['හෙට උදේ 7ට වැඩට ', ''], ['එන්න පුළුවන්ද?', '']], null, 'en']);
   final p = r.url.path, now = DateTime.now().millisecondsSinceEpoch;
   _seen.add(p);
+  if (p == '/api/device/plan' && _onePack) return _j({'ok': true, 'account': true, 'pro': false, 'feats': ['wa'], 'packages': {'wa': now + 9 * 86400000}, 'plan': {'type': 'new', 'until': 0, 'now': now, 'active': true, 'tier': null}});
   if (p == '/api/device/plan') {
     return _j({'ok': true, 'account': true, 'pro': !_loggedOut, 'feats': [], 'packages': {}, if (!_loggedOut) 'bots': {'wa': {'number': '94711234567', 'token': 't'}},
       'plan': {'type': _loggedOut ? 'new' : 'paid', 'until': _loggedOut ? 0 : now + (16 * 24 + 4) * 3600000 + 60000, 'now': now, 'active': true, 'tier': _loggedOut ? null : 'pro'}});
@@ -297,6 +299,14 @@ final _mock = MockClient((r) async {
     return _j({'ok': true, 'code': 'KASUN10', 'percent': 10, 'until': now + 7 * 86400000});
   }
   if (p == '/api/videocall') return _j({'ok': true, 'jobs': [], 'history': [{'to': '94771234567', 'at': now - 900000, 'ok': true, 'why': ''}, {'to': '94771234567', 'at': now - 4000000, 'ok': false, 'why': 'no_answer'}], 'call': {'to': '94771234567', 'state': 'playing'}, 'last': null});
+  if (p == '/api/wallet' && _rich) {
+    return _j({'ok': true, 'balance': 1252, 'currency': 'Rs.', 'minTopup': 100, 'maxTopup': 100000, 'offers': [], 'methods': _richWays, 'pendingTopup': false, 'plan': {}, 'history': [
+      {'id': 'a', 'at': now - 600000, 'type': 'topup', 'amount': 1000, 'days': 0, 'balance': 1252, 'status': 'done'},
+      {'id': 'b', 'at': now - 26 * 3600000, 'type': 'purchase', 'title': 'WhatsApp', 'amount': -350, 'days': 30, 'balance': 252, 'status': 'done'},
+      {'id': 'c', 'at': now - 26 * 3600000 - 60000, 'type': 'topup', 'amount': 500, 'days': 0, 'balance': 602, 'status': 'done'},
+      {'id': 'd', 'at': now - 9 * 86400000, 'type': 'gift', 'amount': 0, 'days': 7, 'status': 'done'},
+    ]});
+  }
   if (p == '/api/wallet') {
     return _j({'ok': true, 'balance': 1300, 'currency': 'Rs.', 'minTopup': 100, 'maxTopup': 100000, 'offers': [], 'methods': [], 'pendingTopup': false, 'plan': {}, 'history': [
       {'id': 'a', 'at': now - 3600000, 'type': 'topup', 'title': 'Wallet top-up', 'amount': 1500, 'days': 0, 'balance': 1300, 'status': 'done', 'ref': 'FT2239981'},
@@ -523,6 +533,11 @@ final _mock = MockClient((r) async {
   if (p == '/api/account/exists') return _j({'ok': true, 'exists': r.body.contains('kasun'), 'google': false});
   if (p == '/api/support/new') { return _j({'ok': true, 'thread': {'id': 'r1', 'no': '482915', 'type': 'report', 'subject': 'Bot not working', 'status': 'open', 'updated': now, 'messages': [{'from': 'user', 'text': 'Song & video stops', 'at': now}]}}); }
   if (p == '/api/support/send') { _sent++; return http.Response(jsonEncode({'error': 'x', 'message': 'No line'}), 500); }
+  if (p == '/api/pay/info' && _rich) {
+    Map o(String id, String n, int d, int a, [List<String>? f]) => {'id': id, 'name': n, 'days': d, 'price': 'Rs. $a', 'amount': a, 'tier': 'pro', if (f != null) 'feats': f};
+    final wa = ['wa', ...proKnown];
+    return _j({'offers': [o('a', 'Weekly', 7, 150, wa), o('b', 'Monthly', 30, 350, wa), o('c', '3 months', 90, 900, wa), o('t', 'Monthly', 30, 300, ['tg']), o('d', 'Weekly', 7, 220), o('e', 'Monthly', 30, 500), o('f', '3 months', 90, 1300)], 'methods': _richWays, 'bank': {}});
+  }
   if (p == '/api/pay/info') {
     if (_kinds3) return _j({'offers': [{'id': 'k1', 'name': 'WhatsApp', 'days': 30, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'feats': ['wa', 'chats', 'busy']}, {'id': 'k2', 'name': 'Telegram', 'days': 30, 'price': 'Rs. 300', 'amount': 300, 'tier': 'pro', 'feats': ['tg']}, {'id': 'k3', 'name': 'Everything', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'premium'}], 'methods': [], 'bank': {}});
     return _j({'offers': [{'id': 'd1', 'name': 'DAILY', 'days': 1, 'price': 'Rs. 50', 'amount': 50, 'tier': 'pro', 'maxDays': 6}, {'id': 'w1', 'name': 'WEEKLY', 'days': 7, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'maxDays': 29}, {'id': 'o1', 'name': 'MONTHLY', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro', 'maxDays': 90}], 'bank': {}, 'methods': [
@@ -565,7 +580,11 @@ final _trAsk = <Map>[];
 bool _trDown = false, _likes = false;
 String _tgIn = '';
 final _tgSaid = <String, dynamic>{};
-bool _kinds3 = false, _ways = false, _claimed = false;
+const _richWays = [
+  {'id': 'bank', 'name': 'Bank transfer', 'kind': 'bank', 'needSlip': true, 'fields': [{'label': 'Name', 'value': 'Example name'}, {'label': 'Account number', 'value': '0000 0000 000'}, {'label': 'Bank', 'value': 'Example bank'}]},
+  {'id': 'ez', 'name': 'eZ Cash', 'kind': 'wallet', 'needSlip': false, 'fields': [{'label': 'Number', 'value': '077 000 0000'}]},
+];
+bool _onePack = false, _rich = false, _kinds3 = false, _ways = false, _claimed = false;
 int _sent = 0;
 const _known = ['schedule', 'replies', 'vcall', 'auto', 'numcheck']; // the risk popups that were answered
 Future<void> _start(WidgetTester t, {bool login = true}) async {
@@ -1204,20 +1223,45 @@ void main() {
       expect(find.byKey(const ValueKey('go-premium')), k == 'pro' ? findsOneWidget : findsNothing);
     });
   }
+  for (final (n, light) in const [('d', false), ('l', true)]) {
+    shot('nw_$n', () {
+      _rich = true;
+      if (light) VC.apply(false);
+      return const BuyScreen();
+    }, then: (t) async {
+      addTearDown(() => _rich = false);
+      Future<void> pic(String k) => expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/nw_${n}_$k.png'));
+      await pic('premium');
+      await t.tap(find.byKey(const ValueKey('side-pro')));
+      await _wait(t, 4);
+      await pic('pro');
+      await t.tap(find.text('Continue'));
+      await _wait(t, 5);
+      await pic('pay');
+      await t.tap(find.text('Bank transfer'));
+      await _wait(t, 4);
+      await pic('bank');
+      await t.pumpWidget(_app(const WalletScreen()));
+      await _wait(t, 6);
+      await pic('wallet');
+      await t.tap(find.byKey(const ValueKey('add-1000')));
+      await _wait(t, 8);
+      expect(find.textContaining('2,252'), findsOneWidget); // 1,252 and the 1,000
+      await pic('add');
+    });
+  }
   shot('p4_kinds', () {
     _kinds3 = true;
     return const BuyScreen();
   }, then: (t) async {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p4_two.png'));
-    expect(find.textContaining('Rs. 500'), findsOneWidget);
-    expect(find.byKey(const ValueKey('kind-wa')), findsNothing);
+    expect(find.text('Rs. 500'), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('kind-wa')), findsNothing); // Premium stands first
     for (final k in const ['wa', 'tg', 'both']) {
       if (k == 'wa') {
         await t.tap(find.byKey(const ValueKey('side-pro')));
         await _wait(t, 4);
       } else if (k == 'both') {
-        await t.binding.handlePopRoute(); // back: the two cards again, the page stays
-        await _wait(t, 4);
         await t.ensureVisible(find.byKey(const ValueKey('side-both')));
         await t.tap(find.byKey(const ValueKey('side-both')));
         await _wait(t, 4);
@@ -1225,7 +1269,7 @@ void main() {
       if (k != 'both') await t.tap(find.byKey(ValueKey('kind-$k')));
       await _wait(t, 4);
       expect(find.byType(PlanBadge), findsWidgets);
-      expect(find.text(k == 'wa' ? 'Rs. 350' : k == 'tg' ? 'Rs. 300' : 'Rs. 500'), findsOneWidget);
+      expect(find.text(k == 'wa' ? 'Rs. 350' : k == 'tg' ? 'Rs. 300' : 'Rs. 500'), findsNWidgets(2)); // its card, and the line below
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p4_$k.png'));
     }
     _kinds3 = false;
@@ -1641,7 +1685,7 @@ void main() {
   for (final l in const ['en', 'si', 'ta']) {
     shot('p3_buy_$l', () { Lang.I.code = l; return const BuyScreen(); }, then: (t) async {
       addTearDown(() => Lang.I.code = 'en');
-      expect(find.byKey(const ValueKey('side-both')), findsOneWidget); // only Premium is sold here: what is in it
+      expect(find.byKey(const ValueKey('side-both')), findsNothing); // only Premium is sold here: no switch
       expect(find.byType(PlanBadge), findsWidgets);
       if (l != 'en') expect(find.text('No double tick'), findsNothing);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p3_buy_${l}_1.png'));
@@ -1891,6 +1935,31 @@ void main() {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/ac_open.png'));
     await t.tapAt(const Offset(20, 600));
     await _wait(t, 4);
+    // with Pro (or nothing) one more number leads to Premium; with Premium to the place where it is typed
+    for (final premium in const [false, true]) {
+      _onePack = !premium;
+      await t.runAsync(() async {
+        final p = await SharedPreferences.getInstance();
+        await p.remove('accountTier');
+        await BotApi.I.setProCached(premium);
+        await p.setStringList('botPacks', const ['wa']);
+      });
+      await t.pumpWidget(const SizedBox()); // the page that was opened goes too
+      await t.pumpWidget(_app(Scaffold(body: ChatsTab(key: ValueKey('acc$premium')))));
+      await _wait(t, 8);
+      await t.tap(find.byType(AccountCircle));
+      await _wait(t, 5);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/ac_plus_$premium.png'));
+      await t.tap(find.byTooltip('Add account'));
+      await _wait(t, 10);
+      expect(find.byType(BuyScreen), premium ? findsNothing : findsOneWidget);
+      expect(BotApi.I.waList.length, 2);
+      await t.runAsync(() => BotApi.I.switchWa('94770000011'));
+    }
+    _onePack = false;
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(_app(const Scaffold(body: ChatsTab(key: ValueKey('acc2')))));
+    await _wait(t, 8);
     // the other account comes to the screen
     await t.runAsync(() => BotApi.I.switchWa('94770000022'));
     await _wait(t, 8);
@@ -2905,31 +2974,31 @@ void main() {
           t.view.devicePixelRatio = 2;
           await t.pumpWidget(_app(const BuyScreen()));
           await _wait(t, 5);
-          expect(find.byType(DaysPicker), findsNothing); // nothing on top, nothing open
+          String total() => (t.widget(find.byKey(const ValueKey('total'))) as Text).data!;
+          expect(total(), 'Rs. 50'); // the first package is chosen
+          expect(find.byType(DaysPicker), findsOneWidget);
           await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pk_${l}0.png'));
-          await t.tap(find.text('DAILY'));
-          await _wait(t, 3);
           for (var k = 0; k < 2; k++) {
             await t.tap(find.byIcon(Icons.add_rounded));
             await _wait(t, 1);
           }
-          expect(find.text('Rs. 150'), findsOneWidget); // 3 days x 50
+          expect(total(), 'Rs. 150'); // 3 days x 50
           await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pk_${l}1.png'));
-          await t.tap(find.text('WEEKLY'));
+          await t.tap(find.byKey(const ValueKey('pack-1')));
           await _wait(t, 3);
-          expect(find.byType(DaysPicker), findsOneWidget); // the first one closed
-          expect(find.text('Rs. 50'), findsOneWidget); // and went back to its own price
+          expect(find.byType(DaysPicker), findsOneWidget);
+          expect(total(), 'Rs. 350'); // it starts at its own days
           for (var k = 0; k < 3; k++) {
             await t.tap(find.byIcon(Icons.add_rounded));
             await _wait(t, 1);
           }
-          expect(find.text('Rs. 500'), findsNWidgets(2)); // 10 days x 50, and MONTHLY
+          expect(total(), 'Rs. 500'); // 10 days x 50
+          expect(find.textContaining('MONTHLY gives you'), findsOneWidget);
           await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pk_${l}2.png'));
-          await t.tap(find.text('MONTHLY'));
+          await t.tap(find.textContaining('MONTHLY gives you')); // a tap on it takes that one
           await _wait(t, 3);
-          await t.tap(find.text('MONTHLY'));
-          await _wait(t, 3);
-          expect(find.byType(DaysPicker), findsNothing); // a second tap closes it
+          expect(total(), 'Rs. 500');
+          expect(find.text('30 days'), findsOneWidget);
           await t.pumpWidget(const SizedBox());
           await _wait(t, 1);
         }
@@ -2940,16 +3009,16 @@ void main() {
         t.view.devicePixelRatio = 2;
         await t.pumpWidget(_app(const BuyScreen()));
         await _wait(t, 5);
-        await t.tap(find.text('WEEKLY'));
+        await t.tap(find.byKey(const ValueKey('pack-1')));
         await _wait(t, 3);
         await t.tap(find.byIcon(Icons.add_rounded));
         await _wait(t, 2);
-        expect(find.text('Rs. 360'), findsOneWidget); // 8 days = 400, minus 10%
+        expect((t.widget(find.byKey(const ValueKey('total'))) as Text).data, 'Rs. 360'); // 8 days = 400, minus 10%
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pk_code.png'));
         await t.tap(find.textContaining('Continue'));
         await _wait(t, 4);
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pk_pay.png'));
-        await t.tap(find.descendant(of: find.byType(GreenButton), matching: find.textContaining('360')));
+        await t.tap(find.descendant(of: find.byType(PlanButton), matching: find.textContaining('360')));
         await _wait(t, 3);
         await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)).last);
         await _wait(t, 4);
@@ -2971,9 +3040,9 @@ void main() {
         await _wait(t, 5);
         expect(find.text('Rs. 280'), findsOneWidget); // 20% off at once
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/py_2.png'));
-        await t.tap(find.text('WEEKLY'));
+        await t.ensureVisible(find.byKey(const ValueKey('pack-1')));
+        await t.tap(find.byKey(const ValueKey('pack-1')));
         await _wait(t, 3);
-        await t.ensureVisible(find.textContaining('Continue'));
         await t.tap(find.textContaining('Continue'));
         await _wait(t, 5);
         await t.tap(find.text('Bank transfer'));

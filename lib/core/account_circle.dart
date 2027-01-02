@@ -7,7 +7,9 @@ import 'accounts.dart';
 import 'bot_api.dart';
 import 'lang.dart';
 import 'nav.dart';
+import 'plan_badge.dart';
 import 'theme.dart';
+import '../screens/buy_screen.dart';
 
 /// The round button in the corner: the account on the screen. It opens the other accounts and the plus.
 class AccountCircle extends StatefulWidget {
@@ -90,6 +92,9 @@ class _AccountCircleState extends State<AccountCircle> {
 
   Widget _marked(Widget w, int n) => n <= 0 ? w : Stack(clipBehavior: Clip.none, children: [w, Positioned(top: -4, right: -4, child: _dot(n))]);
 
+  /// A second and a third account are in Premium; who has them already keeps them.
+  bool _room(List<Acc> l) => l.isEmpty || planKind == 'premium';
+
   Future<void> _open() async {
     final box = context.findRenderObject() as RenderBox?, all = Navigator.of(context).context.findRenderObject() as RenderBox?;
     if (box == null || all == null) return;
@@ -129,7 +134,7 @@ class _AccountCircleState extends State<AccountCircle> {
                 if (list.length < Accounts.max)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: IconButton.outlined(tooltip: tx('Add account'), onPressed: () => Navigator.pop(c, '+'), icon: Icon(Icons.add_rounded, color: VC.text)),
+                    child: IconButton.outlined(tooltip: tx('Add account'), onPressed: () => Navigator.pop(c, '+'), icon: Icon(_room(list) ? Icons.add_rounded : Icons.workspace_premium_rounded, color: _room(list) ? VC.text : const Color(0xFFE2B04A))),
                   ),
               ]),
             ),
@@ -139,6 +144,12 @@ class _AccountCircleState extends State<AccountCircle> {
     );
     if (k == null) return;
     if (k == '+') {
+      if (!_room(list)) await BotApi.I.refreshDevicePro().timeout(const Duration(seconds: 4)).catchError((_) {});
+      if (!mounted) return;
+      if (!_room(list)) {
+        await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const BuyScreen(premium: true)));
+        return;
+      }
       if (widget.app == 'wa') {
         await BotApi.I.newWa();
         // the number is typed where the first one was

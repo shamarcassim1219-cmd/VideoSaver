@@ -394,6 +394,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       if (!mounted) return;
       if (e.code == 'need_key') {
         _openBuy();
+      } else if (e.code == 'need_premium') {
+        setState(() => _err = e.message);
+        await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const BuyScreen(premium: true)));
       } else {
         setState(() {
           _err = e.message;

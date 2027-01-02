@@ -173,6 +173,8 @@ const writeMeta = (n, meta) => {
 // creds.json is now written encrypted by wa-authstate.js (High #2); readSecure() also still
 // reads an old plain-JSON creds.json from before this change, so upgraded deployments keep working.
 const isRegistered = (n) => readSecure(path.join(SESSIONS_DIR, n, 'creds.json'), {})?.registered === true
+/** How many numbers besides n are linked with this account now. */
+const otherNumbers = (acc, n) => fs.readdirSync(SESSIONS_DIR).filter((x) => x !== n && readMeta(x)?.acc === acc && isRegistered(x)).length
 const safeEqual = (a = '', b = '') => {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b))
   return x.length === y.length && crypto.timingSafeEqual(x, y)
@@ -1691,6 +1693,11 @@ async function handle(req, res) {
         if (isRegistered(n)) {
           if (owns) return send(res, 200, { status: existing?.status || 'connected', token: meta.token })
           return send(res, 409, { error: 'already_linked', message: 'A bot is already linked to this number. Unlink it from the phone that linked it first.' })
+        }
+
+        // a second and a third number are in Premium; numbers that are linked already stay as they are
+        if (isAcc(body[ACC]) && !hasProDevice(body[ACC]) && !accountPro(req) && otherNumbers(body[ACC], n)) {
+          return send(res, 402, { error: 'need_premium', message: 'One number is in your plan. Get Premium for up to 3 numbers, or unlink the other one first.' })
         }
 
         // switched off in Shamar, or as many bots as Shamar allows are connected (a new code for the same number is not one more)
