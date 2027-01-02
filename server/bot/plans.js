@@ -796,14 +796,16 @@ const polls = (t) => {
   return db.polls
 }
 const pollHad = (x, acc, phone, email) => !!(x.votes[acc] || (phone && x.marks[phone]) || (email && x.marks[mailKey(email)]))
-/** What the app asks this person now. Never how many voted, or for what. */
+/** What the app asks this person now. Never how many voted, or for what. The app keeps by the id that it asked: a new ending every three
+ *  hours makes it ask again when it is opened, until there is an answer (also the versions that are out already). */
+const POLL_AGAIN = 3 * 3600_000
 export function pollStatus(acc, phone = '', email = '', t = Date.now()) {
   const x = isAcc(acc) ? polls(t).find((v) => v.on && v.to > t) : null
-  return { ok: true, poll: x && !pollHad(x, acc, phone, email) ? { id: x.id, q: x.q, options: x.options, other: x.other } : null }
+  return { ok: true, poll: x && !pollHad(x, acc, phone, email) ? { id: `${x.id}~${Math.floor(t / POLL_AGAIN)}`, q: x.q, options: x.options, other: x.other } : null }
 }
 export function pollVote(id, k, text, acc, phone = '', email = '', t = Date.now()) {
   if (!isAcc(acc)) return { error: 'need_login', message: 'Log in first.' }
-  const x = polls(t).find((v) => v.id === String(id))
+  const x = polls(t).find((v) => v.id === String(id).split('~')[0])
   if (!x || !x.on || x.to <= t) return { error: 'poll_over', message: 'This poll has ended.' }
   if (pollHad(x, acc, phone, email)) return { ok: true, had: true }        // sent twice, or voted on another phone: one vote stays
   const words = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300)
