@@ -1,0 +1,272 @@
+ok    without an extra server all are here
+Big answers
+[94770000000] moves to Big
+[94770000000] connected
+[94770000001] moves to Big
+[94770000002] moves to Big
+[94770000003] moves to Big
+[94770000001] connected
+[94770000002] connected
+[94770000004] moves to Big
+[94770000005] moves to Big
+[94770000003] connected
+[94770000004] connected
+[94770000006] moves to Big
+[94770000007] moves to Big
+[94770000005] connected
+[94770000006] connected
+[94770000008] moves to Big
+[94770000009] moves to Big
+[94770000007] connected
+[94770000008] connected
+[947700000010] moves to Big
+[947700000011] moves to Big
+[94770000009] connected
+[947700000010] connected
+[947700000011] connected
+ok    all moved
+ok    photos came along
+ok    chats
+ok    file
+ok    error keeps its name
+ok    part of a part
+ok    send
+ok    a switch shows at once
+ok    tool shut
+ok    await on it is safe
+ok    unknown name
+ok    a wait can be broken off
+ok    there too
+ok    the copy follows
+ok    meta stays ours
+ok    push comes once
+ok    only once
+[94770000001] stopped (asked)
+ok    switched off there
+ok    stays off
+ok    on again there
+[94770000001] stopped (asked)
+[94770000001] connected
+ok    off and on at once
+[94770000002] logged_out
+ok    logged out: gone here too
+[94770000002] moves to Big
+ok    new login moves again
+[94770000003] logged_out
+ok    unlink tells WhatsApp
+[94770000002] connected
+ok    gone everywhere
+Big answers
+ok    main restart: they go on there
+The main server is quiet: 11 bots stop here
+[94770000000] stopped (no lease)
+[94770000004] stopped (no lease)
+[94770000005] stopped (no lease)
+[94770000006] stopped (no lease)
+[94770000007] stopped (no lease)
+[94770000008] stopped (no lease)
+[94770000009] stopped (no lease)
+[947700000010] stopped (no lease)
+[947700000011] stopped (no lease)
+[94770000001] stopped (no lease)
+[94770000002] stopped (no lease)
+ok    main silent: they stop
+Big answers
+[94770000000] connected
+[94770000001] connected
+[94770000004] connected
+[94770000005] connected
+[94770000006] connected
+[94770000007] connected
+[94770000008] connected
+[94770000009] connected
+ok    and come back
+[947700000010] connected
+[947700000011] connected
+[94770000002] connected
+[94770000000] stopped (closed)
+[94770000001] stopped (closed)
+[94770000004] stopped (closed)
+[94770000005] stopped (closed)
+[94770000006] stopped (closed)
+[94770000007] stopped (closed)
+[94770000008] stopped (closed)
+[94770000009] stopped (closed)
+[947700000010] stopped (closed)
+[947700000011] stopped (closed)
+[94770000002] stopped (closed)
+[94770000000] connected
+[94770000001] connected
+[94770000004] connected
+[94770000005] connected
+[94770000006] connected
+[94770000007] connected
+[94770000008] connected
+[94770000009] connected
+[947700000010] connected
+[947700000011] connected
+[94770000002] connected
+ok    extra server restarts
+ok    nobody was called lost
+[94770000000] stopped (closed)
+[94770000001] stopped (closed)
+[94770000004] stopped (closed)
+[94770000005] stopped (closed)
+[94770000006] stopped (closed)
+[94770000007] stopped (closed)
+[94770000008] stopped (closed)
+[94770000009] stopped (closed)
+[947700000010] stopped (closed)
+[947700000011] stopped (closed)
+[94770000002] stopped (closed)
+Big is quiet
+ok    not too early
+Big does not answer: 11 bots start here
+ok    dead: they start here
+      after 6400 ms, lost 11
+Big answers
+[94770000000] moves to Big
+[94770000001] moves to Big
+[94770000004] moves to Big
+[94770000000] connected
+[94770000005] moves to Big
+[94770000006] moves to Big
+[94770000001] connected
+[94770000004] connected
+[94770000007] moves to Big
+[94770000008] moves to Big
+[94770000005] connected
+[94770000006] connected
+[94770000009] moves to Big
+[947700000010] moves to Big
+[94770000007] connected
+[94770000008] connected
+[947700000011] moves to Big
+[94770000002] moves to Big
+[94770000009] connected
+[947700000010] connected
+ok    back again: they return
+[947700000011] connected
+[94770000002] connected
+Big is quiet
+The main server is quiet: 11 bots stop here
+[94770000000] stopped (no lease)
+[94770000001] stopped (no lease)
+[94770000004] stopped (no lease)
+[94770000005] stopped (no lease)
+[94770000006] stopped (no lease)
+[94770000007] stopped (no lease)
+[94770000008] stopped (no lease)
+[94770000009] stopped (no lease)
+[947700000010] stopped (no lease)
+[947700000011] stopped (no lease)
+[94770000002] stopped (no lease)
+Big does not answer: 11 bots start here
+ok    line cut: here, and not twice
+Big answers
+[94770000000] moves to Big
+[94770000001] moves to Big
+[94770000004] moves to Big
+[94770000000] connected
+[94770000005] moves to Big
+[94770000006] moves to Big
+[94770000001] connected
+[94770000004] connected
+[94770000007] moves to Big
+[94770000008] moves to Big
+[94770000005] connected
+[94770000006] connected
+[94770000009] moves to Big
+[94770000007] connected
+[94770000008] connected
+[947700000010] moves to Big
+[947700000011] moves to Big
+[94770000009] connected
+[947700000010] connected
+[94770000002] moves to Big
+ok    line back
+Two answers
+[947700000011] connected
+[94770000002] connected
+[94770000000] stopped (asked)
+[94770000000] comes back from Big
+[94770000001] stopped (asked)
+[94770000001] comes back from Big
+[94770000000] moves to Two
+[94770000000] connected
+[94770000004] stopped (asked)
+[94770000004] comes back from Big
+[94770000001] moves to Two
+[94770000005] stopped (asked)
+[94770000001] connected
+[94770000005] comes back from Big
+[94770000004] moves to Two
+[94770000006] stopped (asked)
+[94770000004] connected
+[94770000006] comes back from Big
+[94770000005] moves to Two
+[94770000005] connected
+[94770000006] moves to Two
+ok    two share
+[94770000006] connected
+      [["Big",6,6],["Two",5,5]]
+[94770000007] stopped (asked)
+[94770000007] comes back from Big
+[94770000008] stopped (asked)
+[94770000008] comes back from Big
+[94770000009] stopped (asked)
+[94770000009] comes back from Big
+[947700000010] stopped (asked)
+[947700000010] comes back from Big
+[947700000011] stopped (asked)
+[947700000011] comes back from Big
+[94770000002] stopped (asked)
+[94770000002] comes back from Big
+[94770000007] moves to Two
+[94770000008] moves to Two
+[94770000007] connected
+[94770000009] moves to Two
+[947700000010] moves to Two
+[94770000008] connected
+[94770000009] connected
+[947700000011] moves to Two
+[94770000002] moves to Two
+[947700000010] connected
+[947700000011] connected
+ok    taken out: none left there
+ok    may go
+[94770000000] stopped (asked)
+[94770000002] connected
+[94770000000] comes back from Two
+[94770000001] stopped (asked)
+[94770000001] comes back from Two
+[94770000004] stopped (asked)
+[94770000004] comes back from Two
+[94770000005] stopped (asked)
+[94770000005] comes back from Two
+[94770000006] stopped (asked)
+[94770000006] comes back from Two
+[94770000007] stopped (asked)
+[94770000007] comes back from Two
+[94770000008] stopped (asked)
+[94770000008] comes back from Two
+[94770000009] stopped (asked)
+[94770000009] comes back from Two
+[947700000010] stopped (asked)
+[947700000010] comes back from Two
+[947700000011] stopped (asked)
+[947700000011] comes back from Two
+[94770000002] stopped (asked)
+[94770000002] comes back from Two
+ok    all here again
+ok    its files are deleted there
+Bad answers
+[94770000000] moves to Bad
+Bad: the first bot did not connect there, so nothing goes there
+[94770000000] stopped (asked)
+[94770000000] comes back from Bad
+ok    one where WhatsApp refuses: only one bot tries, and it comes back
+ok    no key, no answer
+ok    never twice
+ok    never an old login
+NODES PASSED starts 129

@@ -1,0 +1,6 @@
+2027/01/02 02:47:51 NOTICE: Config file "/home/runner/.config/rclone/rclone.conf" not found - using defaults
+2027/01/02 02:47:51 NOTICE: Local file system at /tmp/s3: Starting s3 server on [http://[::]:9100/]
+2027/01/02 03:32:39 ERROR : zanebot-backup/zanebot/: Dir.Remove not empty
+2027/01/02 03:32:42 ERROR : zanebot-backup/zanebot/: Dir.Remove not empty
+2027/01/02 03:41:19 ERROR : serve s3: readfrom tcp 172.17.0.1:9100->172.17.0.3:49984: write tcp 172.17.0.1:9100->172.17.0.3:49984: write: connection reset by peer
+2027/01/02 03:41:19 http: superfluous response.WriteHeader call from github.com/rclone/gofakes3.(*GoFakeS3).httpError (gofakes3.go:184)
