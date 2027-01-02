@@ -452,6 +452,10 @@ final _mock = MockClient((r) async {
     debugPrint('PHOTO-LOADED ${r.url.queryParameters['v']}');
     return http.Response.bytes(File('assets/google.png').readAsBytesSync(), 200, headers: {'content-type': 'image/png'});
   }
+  if (p == '/api/status/post') {
+    debugPrint('STATUS-POST ${r.body.length}');
+    return _j({'ok': true, 'sent': 342, 'all': true});
+  }
   if (p == '/api/statuses') {
     if (_likes) return _j({'ok': true, 'rev': 'lk', 'statuses': [
       {'id': 'm1', 'jid': '94711234567@s.whatsapp.net', 'name': 'x', 'at': now - 3600000, 'kind': 'text', 'text': 'My status', 'me': true, 'likes': [{'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 't': '💚'}, {'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 't': '💚'}], 'views': [{'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'at': now - 60000, 't': '💚'}, {'jid': '94770000007@s.whatsapp.net', 'name': 'Nethmi', 'at': now - 900000}, {'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 'at': now - 1800000, 't': '💚'}]},
