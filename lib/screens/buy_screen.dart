@@ -315,7 +315,7 @@ class _BuyScreenState extends State<BuyScreen> {
       ),
     );
     if (!best) return card;
-    return Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+    return Stack(clipBehavior: Clip.none, fit: StackFit.passthrough, alignment: Alignment.topCenter, children: [
       card,
       Positioned(
         top: -9,
