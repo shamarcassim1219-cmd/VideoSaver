@@ -27,11 +27,14 @@ ok(P.pollAdmin({ q: '', options: ['a', 'b'], days: 3 }).error && P.pollAdmin({ q
 r = P.pollAdmin({ q: 'Next?', options: ['Music', ' Games ', ''], days: 2, other: false })
 ok(r.polls.length === 2 && r.polls[0].live && !r.polls[1].live && r.polls[1].votes === 3, 'a new one stops the old one, its numbers stay')
 const q = P.pollStatus(a, 'ph1', 'a@x.test').poll
-ok(q?.id === r.polls[0].id && q.options.length === 2 && q.other === false, 'asked anew')
+ok(q?.id.split('~')[0] === r.polls[0].id && q.options.length === 2 && q.other === false, 'asked anew')
 ok(P.pollVote(p.id, 'o0', '', d).error === 'poll_over', 'the old one takes no vote')
 ok(P.pollVote(q.id, 'other', 'hey', d).error === 'bad_vote', 'no own idea there')
 ok(P.pollStatus(a, '', '', Date.now() + 3 * 86400_000).poll === null, 'over by itself')
-P.pollAdmin({ stop: q.id }); ok(P.pollStatus(a).poll === null, 'stopped')
-P.pollAdmin({ remove: p.id }); P.pollAdmin({ remove: q.id }); ok(P.pollAdmin(null).polls.length === 0 && P.pollStatus(a).poll === null, 'all deleted: it does not come back')
+{ const T = Date.now(), H = 3600_000, i1 = P.pollStatus(d, '', '', T).poll.id, i2 = P.pollStatus(d, '', '', T + 3 * H).poll.id
+  ok(i1 !== i2 && P.pollStatus(d, '', '', T).poll.id === i1, 'asked again three hours later, not at once')
+  ok(P.pollVote(i1, P.pollStatus(d).poll.options[0].k, '', d).ok && P.pollStatus(d, '', '', T + 9 * H).poll === null, 'answered with the older name: never asked again') }
+P.pollAdmin({ stop: q.id.split('~')[0] }); ok(P.pollStatus(a).poll === null, 'stopped')
+P.pollAdmin({ remove: p.id.split('~')[0] }); P.pollAdmin({ remove: q.id.split('~')[0] }); ok(P.pollAdmin(null).polls.length === 0 && P.pollStatus(a).poll === null, 'all deleted: it does not come back')
 console.log(`POLL ${bad ? 'FAILED' : 'PASSED'}: ${n} checks, ${bad} bad`)
 process.exit(bad ? 1 : 0)
