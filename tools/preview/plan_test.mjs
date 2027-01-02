@@ -51,5 +51,10 @@ P.setAccountPro((x) => x === B && acc); P.expireNow(B); ok(!P.planOf(B).locked, 
   P.addTime(C, 3600_000, false, 'premium'); ok(P.planOf(C).tier === 'premium', 'up to Premium')
   const u = P.planOf(C).until; P.addTime(C, 3600_000, false, 'pro'); ok(P.planOf(C).tier === 'premium' && P.planOf(C).until === u + 3600_000, 'Premium that is running is not taken away')
   P.addTime(C, 3600_000); ok(P.planOf(C).tier === 'premium', 'nothing chosen: stays') }
+{ const a = 'acc-' + 'b'.repeat(24), H = 3600_000; P.addPart(a, 48 * H); const p = P.planOfDevice(a)
+  ok(P.partsOf(a).join() === 'wa' && !P.hasProDevice(a) && !p.locked && Math.abs(p.until - Date.now() - 48 * H) < 5000, 'Pro by hand is the WhatsApp package ' + JSON.stringify(p))
+  P.addPart(a, 24 * H); ok(Math.abs(P.planOfDevice(a).until - Date.now() - 72 * H) < 5000, 'more of it')
+  const b = 'acc-' + 'c'.repeat(24); P.raiseOwner(b, Date.now() + 10 * H, 'premium'); P.addPart(b, 24 * H)
+  ok(P.hasProDevice(b) && Math.abs(P.packageOfDevice(b).wa - Date.now() - 34 * H) < 5000, 'Premium goes on, Pro starts after it') }
 console.log(bad ? `PLAN FAILED: ${bad} of ${n}` : `PLAN PASSED: ${n} checks, 0 bad`)
 process.exit(bad ? 1 : 0)

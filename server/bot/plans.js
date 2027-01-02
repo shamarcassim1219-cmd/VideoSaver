@@ -549,6 +549,14 @@ export function givePart(acc, what, days, from = 0) {   // from: the account has
   R(devKey(acc)).trialStart ||= Date.now()
   save()
 }
+/** Shamar adds time as "Pro": the WhatsApp package, as it is sold. Who has a package gets more of that one; while Premium runs it starts after it. */
+export function addPart(key, ms) {
+  const r = db.numbers[isAcc(key) ? devKey(key) : keyOf(key)] ||= {}, t = Date.now(), live = Object.keys(liveFeats(r)), full = r.noPro ? 0 : Math.max(t, r.paidUntil || 0)
+  r.feat ||= {}
+  for (const k of live.length ? live : dropFeats('wa')) r.feat[k] = Math.max(t, full, r.feat[k] || 0) + Math.trunc(+ms || 0)
+  r.trialStart ||= t
+  save()
+}
 /** Which of the two apps an account has from packages now. */
 export const partsOf = (acc) => { const p = packageOfDevice(acc); return ['wa', 'tg'].filter((k) => k in p) }
 export function redeem(n, rawKey, device) {
@@ -796,14 +804,16 @@ const polls = (t) => {
   return db.polls
 }
 const pollHad = (x, acc, phone, email) => !!(x.votes[acc] || (phone && x.marks[phone]) || (email && x.marks[mailKey(email)]))
-/** What the app asks this person now. Never how many voted, or for what. */
+/** What the app asks this person now. Never how many voted, or for what. The app keeps by the id that it asked: a new ending every three
+ *  hours makes it ask again when it is opened, until there is an answer (also the versions that are out already). */
+const POLL_AGAIN = 3 * 3600_000
 export function pollStatus(acc, phone = '', email = '', t = Date.now()) {
   const x = isAcc(acc) ? polls(t).find((v) => v.on && v.to > t) : null
-  return { ok: true, poll: x && !pollHad(x, acc, phone, email) ? { id: x.id, q: x.q, options: x.options, other: x.other } : null }
+  return { ok: true, poll: x && !pollHad(x, acc, phone, email) ? { id: `${x.id}~${Math.floor(t / POLL_AGAIN)}`, q: x.q, options: x.options, other: x.other } : null }
 }
 export function pollVote(id, k, text, acc, phone = '', email = '', t = Date.now()) {
   if (!isAcc(acc)) return { error: 'need_login', message: 'Log in first.' }
-  const x = polls(t).find((v) => v.id === String(id))
+  const x = polls(t).find((v) => v.id === String(id).split('~')[0])
   if (!x || !x.on || x.to <= t) return { error: 'poll_over', message: 'This poll has ended.' }
   if (pollHad(x, acc, phone, email)) return { ok: true, had: true }        // sent twice, or voted on another phone: one vote stays
   const words = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300)

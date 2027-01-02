@@ -11,7 +11,7 @@ import { hereNow } from './here.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { givePart, partsOf, raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, lowerOwner, claimNumber, leftOver, walletOf, WALLET_CURRENCY, hasProDevice, packageOfDevice } from './plans.js'
+import { addPart, givePart, partsOf, raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, lowerOwner, claimNumber, leftOver, walletOf, WALLET_CURRENCY, hasProDevice, packageOfDevice } from './plans.js'
 import { zenForget } from './zenchat.js'
 import { musicForget } from './music.js'
 import { mailForget } from './mailer.js'
@@ -149,6 +149,12 @@ export function moveNumberTime(n, acc, ms, tier) {
   }
   save()
   return true
+}
+/** The same as Pro (the package with WhatsApp), not as Premium. */
+export function addNumberPart(n, acc, ms) {
+  const h = holderAcc(n, acc)
+  if (h) { claimNumber(n, h); const a = db.byEmail[accountEmail(h)]; if (a?.proRemoved) { delete a.proRemoved; save() } }
+  addPart(h || n, ms)
 }
 /** The plan of a number as its owner sees it: the account's end when that is later. */
 export function shownPlan(n, acc) {
