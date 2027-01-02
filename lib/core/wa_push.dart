@@ -137,8 +137,10 @@ class WaPush extends ChangeNotifier {
         final r = await BotApi.I.pushPhoneFor(a, {'msg': msg, 'grp': grp, 'txt': txt, 'onl': onl});
         final key = (r['key'] ?? '').toString();
         await _native(a.id, key);
+        final way = r['way'];
         final has = await _ch.invokeMethod<bool>('waHas', {'n': a.id}).catchError((_) => false) ?? false;
         out.add((name: '+${a.id}', ok: has, why: has ? '' : 'no key'));
+        if (way is Map) out.addAll(steps(way));
       } catch (e) {
         out.add((name: '+${a.id}', ok: false, why: said(e)));
       }
@@ -153,6 +155,27 @@ class WaPush extends ChangeNotifier {
     await p.remove('waPush'); // told again in full, with this phone's address
     unawaited(sync());
     return out;
+  }
+
+  /// The way of the last new message to this phone, as the server saw it: where the first cross stands, it stopped there.
+  static List<({String name, bool ok, String why})> steps(Map way) {
+    int num(Object? v) => v is int ? v : v is num ? v.toInt() : 0;
+    final now = num(way['now']), msg = num(way['msg']), woke = num(way['woke']), asked = num(way['asked']), left = way['left'];
+    String ago(int at) {
+      if (at <= 0) return tx('not yet');
+      final s = (now - at) ~/ 1000;
+      return s < 60 ? '${s}s' : s < 3600 ? '${s ~/ 60}m' : '${s ~/ 3600}h';
+    }
+
+    final why = left is Map && num(left['at']) > msg
+        ? switch ('${left['why']}') { 'plan' => tx('plan'), 'muted' => tx('muted'), 'archived' => tx('archived'), 'locked' => tx('locked'), _ => '' }
+        : '';
+    return [
+      (name: tx('Plan allows it'), ok: way['open'] == true, why: ''),
+      (name: tx('Bot got a message'), ok: msg > 0 && why.isEmpty, why: why.isEmpty ? ago(msg) : why),
+      (name: tx('Signal sent to phone'), ok: woke > 0 && way['sent'] != false, why: ago(woke)),
+      (name: tx('Phone asked for it'), ok: asked > 0 && asked >= woke, why: ago(asked)),
+    ];
   }
 
   /// battery: the phone may put the app to sleep, so messages come late; start: this brand has its own list too.

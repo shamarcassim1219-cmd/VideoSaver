@@ -19,8 +19,16 @@ class DropGift {
   /// What can be claimed now (also a row in Settings).
   final now = ValueNotifier<Map<String, dynamic>?>(null);
   Timer? _at;
-  String _shown = ''; // it falls once by itself while the app runs
+  String _shown = ''; // it falls once for each id; the server gives a new one every 30 minutes until it is claimed
+  DateTime _shownAt = DateTime(2000);
   bool _open = false;
+
+  /// Every minute while the app is open: a gift that is still not claimed comes again after 30 minutes.
+  Future<void> again(BuildContext Function() ctx, bool Function() alive) async {
+    if (now.value == null || _open || DateTime.now().difference(_shownAt) < const Duration(minutes: 30)) return;
+    _shownAt = DateTime.now().subtract(const Duration(minutes: 25)); // something else is open, or no net: looked at again in 5
+    await check(ctx, alive);
+  }
 
   Future<void> check(BuildContext Function() ctx, bool Function() alive) async {
     if (!AccountApi.I.loggedIn) return;
@@ -39,6 +47,7 @@ class DropGift {
     final c = ctx();
     if (!c.mounted || !(ModalRoute.of(c)?.isCurrent ?? true)) return; // something else is open: the next look shows it
     _shown = '${d['id']}';
+    _shownAt = DateTime.now();
     await show(c, d);
   }
 

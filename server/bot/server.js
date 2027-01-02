@@ -414,7 +414,7 @@ function startSession(n) {
   const s = createBot(n, {
     vcallMax: () => vcallMax,
     toolOff: (key) => toolShut(n, key),
-    chatsOpen: () => chatsOpen(n),
+    chatsOpen: (phones) => chatsOpenFor(n, phones),
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
       botStatus(n, status)
@@ -470,6 +470,13 @@ const isPro = (n, req, body) => proFor(n, String(body?.device || body?.did || ''
  *  belongs to the account; a package with only some parts, and chats that Shamar made free, count too. */
 const chatsOpen = (n, meta = readMeta(n), dev = '') => !toolsOffFor(n).includes('chats') &&
   (!globalPro.includes('chats') || canUse(n, null, { device: meta?.acc || dev }, 'chats') || emailPro(accountEmail(meta?.acc)) || freeToolsFor(n).includes('chats'))
+/** The same, for notifications: also open when a phone that asked for them holds the chats, by its own plan or by the account
+ *  that is logged in on it (the chat pages count those too). phones: [[phone, account]]. */
+const chatsOpenFor = (n, phones = []) => {
+  if (toolsOffFor(n).includes('chats')) return false
+  const holds = (x) => canUse(n, null, { device: x }, 'chats') || (isAcc(x) && emailPro(accountEmail(x)))
+  return chatsOpen(n) || phones.some(([d, acc]) => holds(d) || (!!acc && accountPhones(acc).includes(d) && holds(acc)))
+}
 const canUse = (n, req, body, key) => isPro(n, req, body) || featsFor(n, String(body?.device || body?.did || '').slice(0, 80)).includes(key)
 // longest video call in minutes (1 to 5), set by the admin
 const cleanMins = (v) => Math.min(5, Math.max(1, Math.round(Number(v)) || 1))
@@ -780,7 +787,10 @@ async function adminRoute(req, res, url, clientIp) {
     }
     // a gift of free days for everybody at a chosen time
     if (url.pathname === '/admin/drops') {
-      const out = dropAdmin(req.method === 'POST' ? await readBody(req) : null)
+      const b = req.method === 'POST' ? await readBody(req) : null
+      if (b && Array.isArray(b.emails)) b.who = b.emails.slice(0, 50).map((e) => String(e || '').trim().toLowerCase()).filter((e) => findAccounts(e).some((a) => a.email === e)).map(accId)
+      const out = dropAdmin(b)
+      for (const x of out.drops || []) if (x.who) x.who = x.who.map((p) => ({ email: accountEmail(p.acc) || '', got: p.got }))
       return send(res, out.error ? 400 : 200, out)
     }
     if (url.pathname === '/admin/poll') {
@@ -1296,7 +1306,8 @@ async function handle(req, res) {
     if (meta.acc && !accountPhones(meta.acc).includes(dev)) return gone()   // this phone was logged out
     if (!s) return send(res, 503, { error: 'not_running' })
     // the plan belongs to the account, and this service sends no login: the account is taken from the number itself
-    if (!chatsOpen(n, meta, dev)) return send(res, 200, { ok: true, items: [] })
+    const who = await Promise.resolve().then(() => s.pushAcc(dev)).catch(() => '')   // an extra server with older code does not know
+    if (!chatsOpen(n, meta, dev) && !chatsOpenFor(n, [[dev, who || '']])) return send(res, 200, { ok: true, items: [] })
     try {
       if (part === 'read') return (await s.pushRead(dev, key, String(b.chat || '').slice(0, 100))) ? send(res, 200, { ok: true }) : gone()
       if (part === 'reply' && /^[\w-]{8,40}$/.test(String(b.cid || ''))) {   // sent again because no answer came
@@ -1989,7 +2000,10 @@ async function handle(req, res) {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         if (!okPhone(dev)) return send(res, 400, { error: 'no_device' })
         if (body.on === false) { await s.pushOff(dev); return send(res, 200, { ok: true }) }
-        return send(res, 200, { ok: true, n, key: await s.pushSet(dev, { msg: body.msg !== false, grp: body.grp !== false, txt: body.txt !== false, onl: body.onl !== false, token: String(body.token2 || '') }) })
+        const key = await s.pushSet(dev, { msg: body.msg !== false, grp: body.grp !== false, txt: body.txt !== false, onl: body.onl !== false, token: String(body.token2 || ''), acc: String(body[ACC] || '') })
+        // for the Test button: how far the last message got on its way to this phone
+        const way = await Promise.resolve().then(() => s.pushState(dev)).catch(() => null)
+        return send(res, 200, { ok: true, n, key, ...(way ? { way: { ...way, open: chatsOpenFor(n, [[dev, body[ACC] || '']]), now: Date.now() } } : {}) })
       }
       case '/api/chat/mute': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -3104,7 +3118,7 @@ function noteAccount(acc, title, text, keyed = []) {
 // Premium = everything, Pro = a package with one of the two apps
 const planKind = (acc) => !acc ? '' : hasProDevice(acc) || emailPro(accountEmail(acc)) ? 'premium' : Object.keys(packageOfDevice(acc)).some((k) => k === 'wa' || k === 'tg') ? 'pro' : ''
 initZen(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAccount, tellAdmins, musicOpen, planKind })
-initMusic(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAccount }, zenPeople)
+initMusic(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAccount, planKind }, zenPeople)
 startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))
@@ -3159,7 +3173,13 @@ function tellAdmins(text, title = 'Shamar', open = '') {
   if (ADMIN_KEY) sendFcmTopic(adminTopic(ADMIN_KEY), data).catch(() => {})
 }
 // a gift that starts now is told to everybody once
-setInterval(() => { for (const x of dropsToTell()) sendFcmTopic('msbot', { type: 'notice', title: '🎁 ' + x.title, body: x.text || `${x.days} free days for you. Open Zonara.`, open: '', at: Date.now() }).catch(() => {}) }, 15_000).unref()
+setInterval(() => {
+  for (const x of dropsToTell()) {
+    if (!x.who) { tellDrop(x); continue }
+    if (fcmReady()) for (const d of new Set(x.who.flatMap((a) => accountPhones(a)))) if (d) sendFcmTopic(`dev_${d}`, { type: 'notice', title: '🎁 ' + x.title, body: x.text || `${x.days} free days for you. Open Zonara.`, open: '', at: Date.now() }).catch(() => {})
+  }
+}, 15_000).unref()
+const tellDrop = (x) => sendFcmTopic('msbot', { type: 'notice', title: '🎁 ' + x.title, body: x.text || `${x.days} free days for you. Open Zonara.`, open: '', at: Date.now() }).catch(() => {})
 // Plan-ending reminders: an app notification 1 day and 1 hour before a plan (or the free trial) ends.
 setInterval(() => {
   if (!fcmReady()) return

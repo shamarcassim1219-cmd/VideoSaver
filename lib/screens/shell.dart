@@ -124,7 +124,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       _offers = true;
       _offer();
     });
-    _offerT = Timer.periodic(const Duration(minutes: 1), (_) => _offer());
+    _offerT = Timer.periodic(const Duration(minutes: 1), (_) {
+      _offer();
+      if (_offers && WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused) DropGift.I.again(() => context, () => mounted);
+    });
   }
 
   Timer? _offerT;
