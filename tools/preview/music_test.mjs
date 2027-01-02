@@ -29,4 +29,17 @@ plus += 10 * MIN; await hear('c', 4); await hear('a', 4); ok((await top()).join(
 const q = {}; musicAdmin({ method: 'POST' }, q, new URL('http://x/admin/music'), { email: 'c@t.lk', off: true }); ok(!(await top()).length, 'somebody who was taken out for cheating does not count')
 for (let i = 0; i < 60; i++) { plus += 5 * MIN; await hear('d', 100 + i); await hear('e', 100 + i) }
 ok((await top()).length === 40, 'forty at most')
+// a song on the profile
+people.byId = (id) => id === 'ub' ? { id: 'ub', priv: closed } : id === 'ua' ? { id: 'ua' } : null
+people.of = (acc) => people.byId('u' + acc); people.accOf = (id) => id.slice(1)
+let closed = false, follows = false; people.follows = () => follows
+const put = await run('b', 'mysong', { song: song(7), at: 42000.4 }); ok(put.c === 200 && put.j.mine.at === 42000, 'a song is put on the profile')
+const look = async (acc) => (await run(acc, 'person', { u: 'ub' })).j
+ok((await look('a')).mine?.song.title === 'S7', 'others see it')
+closed = true; ok((await look('a')).mine === null, 'not when the profile is private')
+follows = true; ok((await look('a')).mine?.at === 42000, 'a follower does')
+closed = false; follows = false
+ok((await run('b', 'mysong', { song: { id: '<x>', title: 'no' } })).c === 400, 'a broken song is not taken')
+ok((await look('b')).mine, 'the one before stays')
+ok((await run('b', 'mysong', { song: null })).j.mine === null && (await look('a')).mine === null, 'it can be taken away')
 console.log(bad ? `MUSIC FAILED: ${bad} of ${n}` : `MUSIC PASSED: ${n} checks, 0 bad`); process.exit(bad ? 1 : 0)

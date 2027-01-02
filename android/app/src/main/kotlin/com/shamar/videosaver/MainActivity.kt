@@ -272,6 +272,7 @@ class MainActivity : FlutterActivity() {
                     }
                     "notifGet" -> result.success(PushService.enabled(this))
                     "notifSet" -> { PushService.setEnabled(this, call.argument<Boolean>("on") ?: true, "dev_" + deviceId(this)); result.success(true) }
+                    "screenOn" -> { if (call.argument<Boolean>("on") == true) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); result.success(true) }
                     "shareText" -> { MediaSaver.shareText(this, call.argument<String>("text").orEmpty()); result.success(true) }
                     // download progress as a real notification (shade / lock screen), not just the in-app progress bar
                     "dlProgress" -> { DownloadNotifier.progress(this, call.argument<String>("title") ?: "Downloading", call.argument<Int>("pct") ?: -1); result.success(true) }

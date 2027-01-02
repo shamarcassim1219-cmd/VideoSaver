@@ -82,6 +82,7 @@ import 'package:videosaver/screens/chat_links.dart';
 import 'package:videosaver/core/note_ask.dart';
 import 'package:videosaver/widgets/note_view.dart';
 import 'package:videosaver/music/music.dart';
+import 'package:videosaver/music/latin.dart';
 import 'package:videosaver/music/music_api.dart';
 import 'package:videosaver/music/music_page.dart';
 import 'package:videosaver/music/lock.dart';
@@ -256,7 +257,7 @@ Future<http.Response> _social(http.Request r, int now) async {
   if (p == 'music/open') return _j({'ok': true, 'open': true});
   if (p == 'music/see') return _j({'ok': true, 'see': {'board': true, 'now': true}});
   if (p == 'music/friends') return _j({'ok': true, 'friends': [{...u('a1', 'nimali'), 'follows': true, 'back': true, 'song': _s1(0)}, {...u('a5', 'dilini'), 'follows': true, 'back': false, 'song': _s1(2)}, {...u('a6', 'tharu', false), 'follows': false, 'back': true}]});
-  if (p == 'music/person') return _j({'ok': true, 'rank': 4, 'ms': 11200000, 'song': _s1(1)});
+  if (p == 'music/person') return _j({'ok': true, 'rank': 4, 'ms': 11200000, 'song': _s1(1), 'mine': {'song': _s1(3), 'at': 42000}});
   if (p == 'music/jams') return _j({'ok': true, 'jams': _zenNew ? [] : [{'id': 'j1', 'title': "nimali's Jam", 'count': 3, 'mine': false, 'people': [u('a1', 'nimali'), u('a5', 'dilini'), u('a6', 'tharu')]}]});
   if (p.startsWith('music/jam')) {
     if (p == 'music/jam') await Future.delayed(const Duration(seconds: 15));
@@ -2165,6 +2166,81 @@ void main() {
     Music.I.setLook(PlayerLook.vinyl);
   });
   shot('m4_lyrics', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 1); });
+  shot('xa_lyrics_abc', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 1); }, then: (t) async {
+    await t.tap(find.byKey(const ValueKey('abc')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('hulan'), findsWidgets);
+    expect(find.byIcon(Icons.mic_rounded), findsWidgets);
+  });
+  shot('xa_karaoke', () { Music.I.test(songs(), position: 24000, on: false); return const KaraokePage(); }, then: (t) async {
+    await t.tap(find.byKey(const ValueKey('abc'))); // back to Sinhala letters
+    await t.pumpAndSettle();
+  });
+  shot('xa_karaoke_wait', () { Music.I.test(songs(), position: 7600, on: false); return const KaraokePage(); });
+  shot('xa_lyric_pick', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 1); }, then: (t) async {
+    await t.tap(find.byIcon(Icons.ios_share_rounded).last);
+    await t.pumpAndSettle();
+    expect(find.textContaining('1/4'), findsOneWidget);
+    await t.tap(find.textContaining('හුළං').last);
+    await t.pumpAndSettle();
+    expect(find.textContaining('2/4'), findsOneWidget);
+  });
+  shot('xa_lyric_photo', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 1); }, then: (t) async {
+    await t.tap(find.byIcon(Icons.ios_share_rounded).last);
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('හුළං').last);
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('2/4'));
+    await t.pumpAndSettle();
+    expect(find.byType(PicturePage), findsOneWidget);
+  });
+  shot('xa_sleep', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(); }, then: (t) async {
+    addTearDown(() => Music.I.setSleep(null));
+    await t.tap(find.byIcon(Icons.more_horiz_rounded).first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sleep timer'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('30 min'));
+    await t.pumpAndSettle();
+    expect(Music.I.sleep.value?.minutes, 30);
+    expect(find.byIcon(Icons.bedtime_rounded), findsOneWidget);
+    Music.I.setSleep(null);
+    await t.pumpAndSettle();
+    await t.tap(find.byIcon(Icons.more_horiz_rounded).first);
+    await t.pumpAndSettle();
+  });
+  test('the music stops when this song ends', () {
+    Music.I.test(songs(), position: 20000);
+    Music.I.setSleep(0);
+    Music.I.pos.value = Music.I.dur - 5000;
+    expect(Music.I.sleep.value, isNotNull);
+    Music.I.pos.value = Music.I.dur - 500;
+    expect(Music.I.sleep.value, isNull);
+    expect(Music.I.playing, false);
+  });
+  test('the words in Latin letters', () {
+    for (final (a, b) in [('මං තාම බලාගෙන ඉන්නවා', 'man thaama balaagena innawaa'), ('ආදරෙයි', 'aadareyi'), ('ශ්‍රී ලංකා', 'shree lankaa'), ('வணக்கம்', 'vanakkam'), ('प्यार है', 'pyaar hai'), ('दिल', 'dil'), ('사랑해', 'saranghae'), ('きょう がっこう', 'kyou gakkou'), ('Привет мир', 'Privet mir'), ('Hello 123', 'Hello 123')]) {
+      expect(Latin.of(a), b);
+    }
+    expect(Latin.can('Hello'), false);
+  });
+  shot('xa_mysound', () { Music.I.test(songs(), position: 61000, on: false); Music.I.sound.use('Bass'); return const SoundPage(); }, then: (t) async {
+    await t.scrollUntilVisible(find.textContaining('+ '), 200, scrollable: find.byType(Scrollable).first);
+    await t.tap(find.textContaining('+ '));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'My car');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    if (find.byType(AlertDialog).evaluate().isNotEmpty) { await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)).last); await t.pumpAndSettle(); }
+    expect(Music.I.mySounds.single['name'], 'My car');
+    Music.I.setSound((s) => s.use('Flat'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('My car'));
+    await t.pumpAndSettle();
+    expect(Music.I.sound.preset, 'My car');
+    expect(Music.I.sound.bass, greaterThan(0));
+    addTearDown(() => Music.I..dropSound('My car')..sound.use('Flat')..sound.on = false);
+  });
   shot('m5_queue', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 2); });
   shot('m6_liked', () { Music.I.test([]); for (final s in songs().take(4)) { if (!Music.I.isLiked(s)) Music.I.like(s); } return const SongList.liked(); });
   shot('m2_search_open', () { Music.I.test([]); return const MusicSearch(); }, then: (t) async {
@@ -2342,6 +2418,16 @@ void main() {
   shot('n9_sound', () { Music.I.test(songs(), position: 61000, on: false); Music.I.sound.use('8D'); return const SoundPage(); }, then: (t) async => Music.I.sound..use('Flat')..on = false);
   shot('n9_mix', () { Music.I.test(songs()); Music.I.sound.mix = 'cross'; return const MixPage(); }, then: (t) async => Music.I.sound.mix = 'off');
   shot('n9_settings', () { Music.I.test([]); return const MusicSettings(); });
+  shot('xa_wrapped_photo', () {
+    for (final (i, s) in songs().take(6).indexed) {
+      Taste.I.add(s, 3000000 - i * 400000, fresh: true);
+    }
+    return const WrappedPage();
+  }, then: (t) async {
+    await t.tap(find.byIcon(Icons.ios_share_rounded));
+    await t.pumpAndSettle();
+    expect(find.byType(PicturePage), findsOneWidget);
+  });
   shot('n9_wrapped', () {
     for (final (i, s) in songs().take(6).indexed) {
       Taste.I.add(s, 3000000 - i * 400000, fresh: true);
@@ -2553,6 +2639,8 @@ void main() {
     'mmix': () => const MixPage(),
     'mset': () => const MusicSettings(),
     'mwrap': () => const WrappedPage(),
+    'mkaraoke': () { Music.I.test(songsNow(), position: 24000, on: false); return const KaraokePage(); },
+    'mlines': () => LyricPick(songsNow().first, const [LyricLine(1, 'හුළං හමනවා කන්ද උඩින්'), LyricLine(2, 'A long line of a song that goes on and on until the end of the page')], from: 1),
     'mbring': () => const BringList(),
     'code2': () => const PromoCodeScreen(),
     'iupdate': () => IphoneUpdatePage(updater: appUpdater),

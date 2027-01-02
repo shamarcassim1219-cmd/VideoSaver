@@ -24,6 +24,13 @@ class MyList {
 }
 
 /// The choices of the Sound, Mix and Settings pages.
+/// The music stops by itself: after some minutes, or (0) when the song that plays now ends.
+class Sleep {
+  final int minutes;
+  final DateTime at;
+  const Sleep(this.minutes, this.at);
+}
+
 class Sound {
   bool on = false, orbit = false, level = false, silence = false, tint = true, black = false, near = true;
   String preset = 'Flat', mix = 'off', wifi = 'high', mobile = 'high';
@@ -119,6 +126,9 @@ class Music extends ChangeNotifier {
     liked = read('musicLiked');
     recent = read('musicRecent');
     try {
+      mySounds = (jsonDecode(p.getString('musicMine') ?? '[]') as List).cast<Map>();
+    } catch (_) {}
+    try {
       lists = [for (final m in jsonDecode(p.getString('musicLists') ?? '[]') as List) MyList('${(m as Map)['name']}', [for (final x in m['songs'] as List) Song.of(x as Map)])];
       sound.read(jsonDecode(p.getString('musicSound') ?? '{}') as Map);
     } catch (_) {}
@@ -189,6 +199,7 @@ class Music extends ChangeNotifier {
     playing && !loading ? _run() : _halt();
     if (playing && !loading && _basePos > 1500) _bad = _vpn = 0;
     if (now != null && now != was) {
+      if (was != null && sleep.value?.minutes == 0) _asleep(); // it went over before the last second was seen
       _changed(now!);
       if (Jam.I.on && was != null && i == _jamAt + 1) unawaited(_jamDone());
     }
@@ -332,6 +343,52 @@ class Music extends ChangeNotifier {
 
   // ---- sound ----
   Future<void> _sendSound() => _do('sound', {...sound.toJson(), if (Jam.I.on) 'mix': 'off', if (Jam.I.on) 'speed': 1.0, if (Jam.I.on) 'silence': false});
+  // ---- sleep timer ----
+  final sleep = ValueNotifier<Sleep?>(null);
+  Timer? _sleepT;
+  void setSleep(int? minutes) {
+    _sleepT?.cancel();
+    pos.removeListener(_songEnd);
+    sleep.value = minutes == null ? null : Sleep(minutes, DateTime.now().add(Duration(minutes: minutes)));
+    if (minutes == null) return;
+    if (minutes == 0) {
+      pos.addListener(_songEnd);
+    } else {
+      _sleepT = Timer(Duration(minutes: minutes), _asleep);
+    }
+  }
+
+  void _songEnd() {
+    if (playing && dur > 5000 && dur - pos.value < 900) _asleep();
+  }
+
+  void _asleep() {
+    setSleep(null);
+    if (playing) unawaited(toggle());
+  }
+
+  // ---- sounds of one's own ----
+  List<Map> mySounds = [];
+  void keepSound(String name) {
+    mySounds = [for (final m in mySounds) if (m['name'] != name) m, {...sound.toJson(), 'name': name}];
+    if (mySounds.length > 6) mySounds.removeAt(0);
+    _p?.setString('musicMine', jsonEncode(mySounds));
+    setSound((s) => s.preset = name);
+  }
+
+  void dropSound(String name) {
+    mySounds = [for (final m in mySounds) if (m['name'] != name) m];
+    _p?.setString('musicMine', jsonEncode(mySounds));
+    if (sound.preset == name) setSound((s) => s.preset = 'Flat');
+    notifyListeners();
+  }
+
+  void useSound(Map m) => setSound((s) {
+        // only how it sounds: quality and the look stay as they are
+        final keep = s.toJson();
+        s.read({...keep, for (final k in const ['orbit', 'eq', 'bass', 'reverb', 'rpm', 'speed', 'pitch']) k: m[k], 'preset': m['name'], 'on': true});
+      });
+
   void setSound(void Function(Sound s) f) {
     f(sound);
     _p?.setString('musicSound', jsonEncode(sound.toJson()));

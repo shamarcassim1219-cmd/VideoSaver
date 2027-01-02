@@ -365,13 +365,23 @@ export async function musicApp(req, res, url, body, { acc, sendFile }) {
   }
   if (!me) return send(res, 403, { error: 'zen_join', message: 'Choose your name first.' })
   if (me.banned) return send(res, 403, P.shut(me))
+  // one song that stands on the profile, and where it begins
+  if (p === 'mysong' && post) {
+    const song = body.song == null ? null : cleanSong(body.song)
+    if (body.song != null && !song) return send(res, 400, { error: 'bad', message: 'This song cannot be used.' })
+    if (song) u.mine = { song, at: Math.min(4 * HOUR, Math.max(0, Math.round(+body.at) || 0)) }; else delete u.mine
+    save()
+    return send(res, 200, { ok: true, mine: u.mine || null })
+  }
   if (p === 'friends') return send(res, 200, { ok: true, me: P.face(me), friends: friends(me), jam: jamOf(me.id)?.id || '' })
   if (p === 'community' || p.startsWith('community/')) { const r = await communityApp(p, post, me, body, res, sendFile); return r ? send(res, ...r) : undefined }
   if (p === 'person') {
     const o = P.byId(body.u)
     if (!o || o.banned || (P.blockedPair(me, o) && !me.blocked?.includes(o.id))) return send(res, 404, { error: 'not_found', message: 'This person is not here any more.' })
     const oa = P.accOf(o.id), l = rows('all'), i = l.findIndex((r) => r.id === o.id)
-    return send(res, 200, { ok: true, rank: i + 1, ms: i >= 0 ? l[i].ms : 0, song: maySee(me, o) && db.users[oa]?.see?.now !== false ? songNow(o.id) : null })
+    return send(res, 200, { ok: true, rank: i + 1, ms: i >= 0 ? l[i].ms : 0, song: maySee(me, o) && db.users[oa]?.see?.now !== false ? songNow(o.id) : null,
+      // a private profile shows it to followers only, like the rest
+      mine: o.id === me.id || !o.priv || P.follows(me, o) ? db.users[oa]?.mine || null : null })
   }
   if (p === 'jams' || p === 'jam' || p.startsWith('jam/')) { const r = await jamRoute(p, post, me, body, res); return r[0] === 0 ? undefined : send(res, ...r) }
   return send(res, 404, { error: 'not_found' })
