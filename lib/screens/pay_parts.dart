@@ -32,83 +32,112 @@ Future<Uint8List?> pickSlip() async {
   return x?.readAsBytes();
 }
 
-/// Package - Pay - Done, on top of the page.
-class PaySteps extends StatelessWidget {
-  final int at; // 0, 1, 2
-  const PaySteps(this.at, {super.key});
+/// The strong button in the colour of the plan: gold for Premium, platinum for Pro.
+class PlanButton extends StatelessWidget {
+  final String label;
+  final bool gold, busy;
+  final VoidCallback? onPressed;
+  const PlanButton(this.label, {super.key, required this.gold, this.busy = false, this.onPressed});
   @override
   Widget build(BuildContext context) {
-    final names = [tx('Package'), tx('Pay'), tr('done')];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 2, 24, 14),
-      child: Row(children: [
-        for (var i = 0; i < 3; i++)
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
-              child: Column(children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 350),
-                  height: 5,
-                  decoration: BoxDecoration(color: i <= at ? VC.green : VC.line, borderRadius: BorderRadius.circular(3)),
-                ),
-                const SizedBox(height: 6),
-                Text(names[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: i == at ? FontWeight.w800 : FontWeight.w500, color: i <= at ? VC.text : VC.sub)),
-              ]),
+    final ink = gold ? const Color(0xFF3A2605) : const Color(0xFF17283B);
+    return Semantics(
+      button: true,
+      child: Material(
+        color: Colors.transparent,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: Ink(
+          height: 56,
+          width: double.infinity,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), gradient: LinearGradient(colors: gold ? const [Color(0xFFFFE3A3), Color(0xFFE0A93A)] : VC.dark ? const [Color(0xFFF4F9FF), Color(0xFFA9C8EA)] : const [Color(0xFFD5E6F9), Color(0xFF9CC0E8)])),
+          child: InkWell(
+            onTap: busy ? null : onPressed,
+            child: Center(
+              child: busy
+                  ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: ink))
+                  : Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: ink)))),
             ),
           ),
-      ]),
+        ),
+      ),
     );
   }
 }
 
-/// One way to pay. The chosen one opens and shows [child].
-class PayWay extends StatelessWidget {
-  final IconData icon;
-  final String name, sub;
-  final bool on;
-  final VoidCallback onTap;
-  final Widget? child;
-  const PayWay({super.key, required this.icon, required this.name, this.sub = '', required this.on, required this.onTap, this.child});
+/// The ways to pay side by side; (number, icon, name).
+class PayTiles extends StatelessWidget {
+  final List<(int, IconData, String)> ways;
+  final int at;
+  final ValueChanged<int> onTap;
+  const PayTiles({super.key, required this.ways, required this.at, required this.onTap});
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: Material(
-          color: VC.card,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: on ? VC.green : VC.line, width: on ? 2 : 1)),
-          clipBehavior: Clip.antiAlias,
-          child: Column(children: [
-            InkWell(
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(color: on ? VC.green : VC.greenSoft, borderRadius: BorderRadius.circular(15)),
-                    child: Icon(icon, color: on ? VC.on : VC.green),
+  Widget build(BuildContext context) => LayoutBuilder(builder: (_, b) {
+        final cols = ways.length == 1 ? 1 : ways.length == 2 || ways.length == 4 || b.maxWidth < 300 ? 2 : 3;
+        return Wrap(spacing: 10, runSpacing: 10, children: [
+          for (final (i, icon, name) in ways)
+            SizedBox(
+              width: (b.maxWidth - 10 * (cols - 1)) / cols,
+              child: Semantics(
+                button: true,
+                selected: i == at,
+                child: Material(
+                  color: i == at ? VC.greenSoft : VC.card,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: i == at ? VC.green : VC.line, width: i == at ? 2 : 1)),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => onTap(i),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 15, 8, 13),
+                      child: Column(children: [
+                        Icon(icon, size: 27, color: i == at ? VC.green : VC.sub),
+                        const SizedBox(height: 8),
+                        Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: VC.text)),
+                      ]),
+                    ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(name, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
-                      if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 13, color: VC.sub)),
-                    ]),
-                  ),
-                  Icon(on ? Icons.check_circle_rounded : Icons.circle_outlined, color: on ? VC.green : VC.chevron, size: 26),
-                ]),
+                ),
               ),
             ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: on && child != null ? Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 14), child: child) : const SizedBox(width: double.infinity),
+        ]);
+      });
+}
+
+/// Paying by hand, one step under the other: send the money, write its number, add the slip.
+class PayForm extends StatelessWidget {
+  final Map<String, dynamic> method;
+  final TextEditingController ref;
+  final Uint8List? slip;
+  final VoidCallback onSlip;
+  const PayForm({super.key, required this.method, required this.ref, required this.slip, required this.onSlip});
+  @override
+  Widget build(BuildContext context) {
+    final steps = [
+      (tx('Send the money here'), PayDetails(method) as Widget),
+      (tx('Write the reference number'), RefField(ref)),
+      if (method['needSlip'] != false) (tx('Slip photo'), SlipBox(slip: slip, onTap: onSlip)),
+    ];
+    return VCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (i, (title, body)) in steps.indexed) ...[
+          if (i > 0) const SizedBox(height: 18),
+          Row(children: [
+            Container(
+              width: 26,
+              height: 26,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
+              child: Text('${i + 1}', textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: VC.on)),
             ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(title, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: VC.text))),
           ]),
-        ),
-      );
+          const SizedBox(height: 10),
+          body,
+        ],
+      ]),
+    );
+  }
 }
 
 /// Where the money goes: every line can be copied.
