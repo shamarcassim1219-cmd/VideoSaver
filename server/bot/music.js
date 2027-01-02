@@ -404,7 +404,9 @@ function adminState() {
   return {
     ok: true, mode: db.mode, testers: db.testers, users: people.length, today: people.filter(([, u]) => dayOf(u.at || 0) === dayOf(now())).length, named: people.filter(([acc]) => P.of(acc)).length, now: [...ears.values()].filter((t) => now() - t < NOW_MS).length, jams: jams.size,
     week: people.filter(([, u]) => (u.w?.all || 0) > 0).length, minutes: Math.round(people.reduce((a, [, u]) => a + (u.w?.all || 0), 0) / MIN), ends: weekEnd(db.week),
-    top: l.map(([acc, u]) => ({ id: P.of(acc)?.id || '', name: P.of(acc)?.name || '', email: emailOf(acc), ms: u.w.all, today: u.day?.d === dayOf(now()) ? u.day.ms : 0, off: !!u.off, hidden: u.see?.board === false }))
+    // the best three of the week before, for a gift
+    last: (db.last?.top?.all || []).map((r) => { const acc = P.accOf?.(r.id); return acc ? { name: P.byId(r.id)?.name || '', email: emailOf(acc), ms: r.ms, pl: C.planKind?.(acc) || '' } : null }).filter((x) => x?.email),
+    top: l.map(([acc, u]) => ({ pl: C.planKind?.(acc) || '', id: P.of(acc)?.id || '', name: P.of(acc)?.name || '', email: emailOf(acc), ms: u.w.all, today: u.day?.d === dayOf(now()) ? u.day.ms : 0, off: !!u.off, hidden: u.see?.board === false }))
   }
 }
 export function musicAdmin(req, res, url, body) {

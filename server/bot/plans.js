@@ -747,21 +747,31 @@ export function giftClaim(device, number = '', email = '', phone = '') {
 
 
 // ---------------- a gift for everybody on a day Shamar chooses (New Year's night, a birthday of the app, ...) ----------------
-/** db.drops: [{ id, title, text, days, what: 'all' | 'wa' | 'tg', look, from, to, on, told, got: { account: when }, phones: { phone / email mark: when } }] */
+/** With `who` (accounts) a gift is only for these people. Until it is claimed the app shows it again every 30 minutes.
+ *  db.drops: [{ id, title, text, days, what: 'all' | 'wa' | 'tg', look, from, to, on, told, got: { account: when }, phones: { phone / email mark: when } }] */
 export const DROP_LOOKS = ['newyear', 'party', 'love', 'snow']
 const WA_PART = () => FEATURE_KEYS.filter((k) => k !== 'tg')
 const dropFeats = (w) => (w === 'wa' ? WA_PART() : w === 'tg' ? ['tg'] : null)
 const dropPub = (x) => ({ id: x.id, title: x.title, text: x.text, days: x.days, what: x.what, look: x.look, from: x.from, to: x.to })
+/** The app falls a gift once for each id that it sees, so the id gets a new end every 30 minutes (apps that are out already do it too). */
+const DROP_AGAIN = 30 * 60_000, dropAsked = new Map()
+function dropId(x, acc, t) {
+  const k = x.id + '|' + acc
+  let at = dropAsked.get(k) || 0
+  if (t - at >= DROP_AGAIN) { at = t; if (dropAsked.size > 50_000) dropAsked.clear(); dropAsked.set(k, at) }
+  return `${x.id}~${Math.floor(at / 1000).toString(36)}`
+}
+const dropFor = (x, acc) => !x.who || x.who.includes(acc)
 const dropHad = (x, acc, phone, email) => !!(x.got?.[acc] || (phone && x.phones?.[phone]) || (email && x.phones?.[mailKey(email)]))
 /** What the app shows now, and when the next one starts (so that it falls at that very moment while the app is open). */
 export function dropStatus(acc, phone = '', email = '', t = Date.now()) {
-  const mine = (db.drops || []).filter((x) => x.on && x.to > t && !dropHad(x, acc, phone, email)).sort((a, b) => a.from - b.from)
+  const mine = (db.drops || []).filter((x) => x.on && x.to > t && dropFor(x, acc) && !dropHad(x, acc, phone, email)).sort((a, b) => !!b.who - !!a.who || a.from - b.from)
   const open = mine.find((x) => x.from <= t), next = mine.find((x) => x.from > t)
-  return { ok: true, now: t, drop: open ? dropPub(open) : null, next: next && next.from - t < DAY ? next.from : 0 }
+  return { ok: true, now: t, drop: open ? { ...dropPub(open), id: dropId(open, acc, t), ...(open.who ? { own: true } : {}) } : null, next: next && next.from - t < DAY ? next.from : 0 }
 }
 export function dropClaim(id, acc, phone = '', email = '', t = Date.now()) {
   if (!isAcc(acc)) return { error: 'need_login', message: 'Log in first.' }
-  const x = (db.drops || []).find((d) => d.id === String(id) && d.on)
+  const x = (db.drops || []).find((d) => d.id === String(id).split('~')[0] && d.on && dropFor(d, acc))
   if (!x || x.from > t || x.to <= t) return { error: 'season_over', message: 'This gift has ended.' }
   if (dropHad(x, acc, phone, email)) return { error: 'already_claimed', message: 'This gift was already claimed.' }
   x.got ||= {}; x.phones ||= {}
@@ -780,6 +790,9 @@ export function dropAdmin(body, t = Date.now()) {
   else if (body) {
     const days = Math.floor(+body.days), from = Math.floor(+body.from), to = Math.floor(+body.to), title = String(body.title || '').trim().slice(0, 60), text = String(body.text || '').trim().slice(0, 300)
     const old = db.drops.find((x) => x.id === String(body.id || ''))
+    // only for some people: their emails (the server turned them into accounts)
+    const who = Array.isArray(body.who) ? [...new Set(body.who.filter(isAcc))].slice(0, 50) : null
+    if (who && !who.length) return { error: 'nobody', message: 'Choose a person who has an account.' }
     if (!title) return { error: 'bad_title', message: 'Write a title.' }
     if (!(days >= 1 && days <= 60)) return { error: 'bad_days', message: 'Enter 1 to 60 days.' }
     if (!(from > 0) || !(to > from + 5 * 60_000) || to - from > 31 * DAY) return { error: 'bad_time', message: 'Check the start and the end.' }
@@ -788,10 +801,11 @@ export function dropAdmin(body, t = Date.now()) {
     const x = old || { id: crypto.randomBytes(5).toString('hex'), got: {}, phones: {}, told: 0 }
     if (old && from > t) x.told = 0                       // moved to later: it is told again then
     Object.assign(x, { title, text, days, from, to, on: body.on !== false, push: body.push !== false, what: ['wa', 'tg'].includes(body.what) ? body.what : 'all', look: DROP_LOOKS.includes(body.look) ? body.look : 'party' })
+    if (who) x.who = who
     if (!old) db.drops.push(x)
     save()
   }
-  return { ok: true, now: t, drops: [...db.drops].sort((a, b) => b.from - a.from).map((x) => ({ ...dropPub(x), on: x.on, push: x.push !== false, claimed: Object.keys(x.got || {}).length })) }
+  return { ok: true, now: t, drops: [...db.drops].sort((a, b) => b.from - a.from).map((x) => ({ ...dropPub(x), on: x.on, push: x.push !== false, claimed: Object.keys(x.got || {}).length, ...(x.who ? { who: x.who.map((a) => ({ acc: a, got: x.got?.[a] || 0 })) } : {}) })) }
 }
 // ---------------- a question to everybody: what should come next ----------------
 /** db.polls: [{ id, q, options: [{ k, icon, text, sub }], other, on, from, to, votes: { account: { o, text, pro, at } }, marks: { phone / email mark: when } }]. The newest is the first. */
@@ -851,7 +865,7 @@ export function dropsToTell(t = Date.now()) {
   const l = (db.drops || []).filter((x) => x.on && x.push !== false && !x.told && x.from <= t && x.to > t)
   for (const x of l) x.told = t
   if (l.length) save()
-  return l.map(dropPub)
+  return l.map((x) => ({ ...dropPub(x), ...(x.who ? { who: x.who } : {}) }))
 }
 
 // ---- fewer free days for those who have the offer already ----
