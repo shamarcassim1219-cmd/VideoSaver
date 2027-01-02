@@ -475,7 +475,7 @@ class GameService : Service() {
         val row = LinearLayout(this); val num = ArrayList<TextView>()
         for (n in listOf("Ping", t("Changes", "වෙනස් වෙන", "மாற்றம்"), t("Lost", "නැති වුණ", "இழப்பு"))) row.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = GameLook.round(GameLook.CARD, dp(16).toFloat()); setPadding(0, dp(8), 0, dp(8))
-            addView(GameLook.words(context, "-", 14.5f, GameLook.TEXT, true).also { num.add(it) }); addView(GameLook.words(context, n, 11f, GameLook.SUB))
+            addView(GameLook.words(context, "-", 14.5f, GameLook.TEXT, true).also { num.add(it); it.gravity = Gravity.CENTER }); addView(GameLook.words(context, n, 11f, GameLook.SUB).apply { gravity = Gravity.CENTER })
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (num.size > 1) leftMargin = dp(8) })
         v.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         netLook = {
