@@ -112,6 +112,131 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
   }
 }
 
+/// The song on top of Home: its cover over the whole width, up behind the clock. While it plays the picture moves slowly, two soft
+/// lights wander over it and the sound goes along under the name.
+class SongStage extends StatefulWidget {
+  final double over; // how far it goes up behind the clock
+  const SongStage({super.key, this.over = 0});
+  @override
+  State<SongStage> createState() => _SongStageState();
+}
+
+class _SongStageState extends State<SongStage> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(seconds: 26));
+
+  @override
+  void initState() {
+    super.initState();
+    Music.I.start();
+    Music.I.addListener(_set);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _set();
+  }
+
+  void _set() {
+    if (!mounted) return;
+    final go = Music.I.playing && !Music.I.loading && !MediaQuery.disableAnimationsOf(context);
+    if (go && !_c.isAnimating) _c.repeat();
+    if (!go && _c.isAnimating) _c.stop();
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    Music.I.removeListener(_set);
+    _c.dispose();
+    super.dispose();
+  }
+
+  /// Softly into the page (dark look); in the light look it is a card with round corners.
+  Widget _fade(Widget child) => !VC.dark
+      ? child
+      : ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (r) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0, .55, .8, 1], colors: [Colors.white, Colors.white, Color(0x59FFFFFF), Color(0x00FFFFFF)]).createShader(r),
+          child: child,
+        );
+
+  @override
+  Widget build(BuildContext context) {
+    final m = Music.I, here = m.now != null, s = m.now ?? (m.recent.isEmpty ? null : m.recent.first);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: barsFor(true), // the clock stands on the dark picture, also in the light look
+      child: _calm(
+        context,
+        GestureDetector(
+          onTap: () => m.now == null ? musicAsk.value++ : openPlayer(context, grow: true),
+          child: LayoutBuilder(
+            builder: (context, b) => ClipRRect(borderRadius: VC.dark ? BorderRadius.zero : const BorderRadius.vertical(bottom: Radius.circular(34)), child: Stack(fit: StackFit.expand, children: [
+              _fade(ClipRect(
+                child: RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: _c,
+                    // drawn once; only moved after that
+                    child: RepaintBoundary(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 700),
+                        child: Cover(s, key: ValueKey(s?.id), size: b.maxWidth, height: b.maxHeight, radius: 0, px: 900),
+                      ),
+                    ),
+                    builder: (_, child) {
+                      final a = _c.value * 2 * math.pi;
+                      return Stack(fit: StackFit.expand, children: [
+                        Transform.translate(offset: Offset(9 * math.sin(a), 7 * math.cos(a)), child: Transform.scale(scale: 1.09 + .04 * math.sin(a * 2), child: child)),
+                        for (final (i, k) in const [Color(0x66FFD9A0), Color(0x55B9A5FF)].indexed)
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: RadialGradient(center: Alignment(.8 * math.cos(a * (i + 1) + i * 2.1), -.35 + .6 * math.sin(a * (2 - i) + i)), radius: .62, colors: [k, k.withAlpha(0)]),
+                            ),
+                          ),
+                      ]);
+                    },
+                  ),
+                ),
+              )),
+              // dark for the words
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0, .3, .62, .86, 1], colors: [const Color(0x8C0E0E0F), const Color(0x140E0E0F), const Color(0x8C0E0E0F), VC.dark ? const Color(0x730E0E0F) : const Color(0xD90E0E0F), VC.dark ? const Color(0x000E0E0F) : const Color(0xE60E0E0F)]),
+                ),
+              ),
+              Positioned(
+                left: 22,
+                right: 16,
+                bottom: VC.dark ? 6 : 16,
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(here && m.playing ? tx('Now playing') : s == null ? '' : tx('Last played'), style: TextStyle(color: _white.withAlpha(190), fontSize: 13.5, height: 1.2)),
+                  const SizedBox(height: 2),
+                  Text(s?.title ?? tx('Music'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 28, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -.9)),
+                  if (here && b.maxHeight - widget.over > 235) Padding(padding: const EdgeInsets.only(top: 7, right: 6), child: SizedBox(height: 24, width: double.infinity, child: _Wave(s, bars: 46))),
+                  Row(children: [
+                    Expanded(child: Text(s?.artist ?? tx('Songs, lyrics and playlists'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(205), fontSize: 15.5))),
+                    const SizedBox(width: 8),
+                    if (here) _Round(Icons.skip_previous_rounded, tx('Previous'), m.back, bare: true, size: 30, box: 46, color: _white),
+                    const SizedBox(width: 4),
+                    DecoratedBox(
+                      decoration: const BoxDecoration(shape: BoxShape.circle, gradient: _pearl),
+                      child: here
+                          ? _PlayIcon(size: 30, box: 54, color: Look.ink)
+                          : Tooltip(message: tx('Play'), child: InkResponse(onTap: () => m.recent.isEmpty ? musicAsk.value++ : m.play(m.recent, 0), child: const SizedBox(width: 54, height: 54, child: Icon(Icons.play_arrow_rounded, color: Look.ink, size: 30)))),
+                    ),
+                    const SizedBox(width: 4),
+                    if (here) _Round(Icons.skip_next_rounded, tx('Next'), m.skip, bare: true, size: 30, box: 46, color: _white),
+                  ]),
+                ]),
+              ),
+            ])),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 const _pearl = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFBF4E8), Color(0xFFD9C6A7)]);
 
 /// The cover as a small record.

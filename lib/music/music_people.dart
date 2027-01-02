@@ -528,6 +528,7 @@ class _PersonPageState extends State<PersonPage> {
   Widget build(BuildContext context) => _Shell((context) {
         final p = _p, u = (p?['user'] as Map?)?.cast<String, dynamic>();
         if (p == null || u == null) return Column(children: [const _BackHead(''), if (_err.isEmpty) const _Wait(height: 260) else Padding(padding: const EdgeInsets.all(40), child: Text(_err, textAlign: TextAlign.center, style: TextStyle(color: VC.text)))]);
+        final mine = (_m?['mine'] as Map?)?['song'] is Map ? Song.of((_m!['mine'] as Map)['song'] as Map) : null;
         final song = _m?['song'] is Map ? Song.of(_m!['song'] as Map) : null, rank = (_m?['rank'] as num?)?.toInt() ?? 0, min = ((_m?['ms'] as num?)?.toInt() ?? 0) ~/ 60000;
         Widget stat(String a, String b) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: Glass(radius: 22, padding: const EdgeInsets.symmetric(vertical: 13), child: Column(children: [Text(a, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: VC.text)), Text(b, style: TextStyle(fontSize: 12.5, color: VC.sub))]))));
         Widget big(String t, Color bg, Color ink, VoidCallback f) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: Material(color: bg, borderRadius: BorderRadius.circular(26), child: InkWell(borderRadius: BorderRadius.circular(26), onTap: _busy ? null : f, child: SizedBox(height: 52, child: Center(child: Text(t, style: TextStyle(color: ink, fontSize: 15.5, fontWeight: FontWeight.w800))))))));
@@ -580,6 +581,48 @@ class _PersonPageState extends State<PersonPage> {
                 big(tx('Message'), VC.soft, VC.text, () => _open(context, FriendChat(u))),
               ]),
             ),
+          if (mine != null || _own) ...[
+            _titleRow(tx('Profile song')),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Glass(
+                radius: 26,
+                onTap: () async {
+                  if (mine == null) {
+                    final n = Music.I.now;
+                    if (n == null || n.isLocal) return _say(context, tx('Play a song first, then tap here.'));
+                    await _onProfile(context, n);
+                    return _load();
+                  }
+                  await Music.I.play([mine]);
+                  final at = (_m?['mine'] as Map?)?['at'] as num? ?? 0;
+                  if (at > 0) await Music.I.seek(at.toInt());
+                },
+                padding: const EdgeInsets.all(12),
+                child: Row(children: [
+                  if (mine == null) Container(width: 60, height: 60, decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(17)), child: Icon(Icons.add_rounded, color: VC.text)) else Cover(mine, size: 60, radius: 17),
+                  const SizedBox(width: 13),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(mine?.title ?? tx('Use the song that plays now'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: VC.text)),
+                      if (mine != null) Text(mine.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.sub)),
+                    ]),
+                  ),
+                  if (mine != null && _own)
+                    IconButton(
+                      tooltip: tx('Delete'),
+                      icon: Icon(Icons.close_rounded, color: VC.sub),
+                      onPressed: () async {
+                        await _onProfile(context, null, at: 0);
+                        _load();
+                      },
+                    )
+                  else if (mine != null)
+                    Icon(Icons.play_arrow_rounded, color: VC.green, size: 30),
+                ]),
+              ),
+            ),
+          ],
           if (song != null) ...[
             _titleRow(tx('Listening now')),
             Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Glass(radius: 26, onTap: () => Music.I.play([song]), padding: const EdgeInsets.all(12), child: Row(children: [Cover(song, size: 60, radius: 17), const SizedBox(width: 13), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: VC.text)), Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.sub, fontSize: 13))])), Icon(Icons.play_arrow_rounded, color: VC.green, size: 30)]))),

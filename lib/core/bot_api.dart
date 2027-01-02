@@ -192,7 +192,7 @@ class BotApi {
   Future<void> refreshDevicePro() async {
     try {
       final mail = _p.getString('accountEmail') ?? '';
-      final r = await _call('/api/device/plan', body: {if (tguToken.isEmpty && tgList.isEmpty) 'tgu': 1});
+      final r = await _call('/api/device/plan', body: {'lang': Lang.I.code, if (tguToken.isEmpty && tgList.isEmpty) 'tgu': 1});
       if ((_p.getString('accountEmail') ?? '') != mail) return; // logged out meanwhile
       await _p.setBool('planByAccount', r['account'] == true);
       final bots = r['bots'];
@@ -317,6 +317,8 @@ class BotApi {
   static Map<String, dynamic> platformCache = const {};
   Future<Map<String, dynamic>> platforms() async =>
       platformCache = ((await _call('/api/platforms'))['platforms'] as Map).cast<String, dynamic>();
+  /// Game Mode: which tool is free, Pro or off.
+  Future<Map<String, dynamic>> game() => _call('/api/game');
   // ---- the Contact page: links set by the admin ----
   static List<Map<String, dynamic>> linkCache = const [];
   Future<List<Map<String, dynamic>>> links() async =>

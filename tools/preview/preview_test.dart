@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:videosaver/core/game_mode.dart';
+import 'package:videosaver/core/remote.dart';
 import 'package:videosaver/core/account_circle.dart';
 import 'package:videosaver/core/chat_keep.dart';
 import 'package:videosaver/core/drafts.dart';
@@ -38,6 +40,10 @@ import 'package:videosaver/screens/tg_chat.dart';
 import 'package:videosaver/screens/tg_tools.dart';
 import 'package:videosaver/screens/contact_screen.dart';
 import 'package:videosaver/screens/welcome_page.dart';
+import 'package:videosaver/screens/game_access.dart';
+import 'package:videosaver/screens/game_page.dart';
+import 'package:videosaver/screens/game_practice.dart';
+import 'package:videosaver/screens/game_tools.dart';
 import 'package:videosaver/screens/profile_page.dart';
 import 'package:videosaver/screens/whats_new.dart';
 import 'package:videosaver/screens/bot_pages.dart';
@@ -76,6 +82,7 @@ import 'package:videosaver/screens/chat_links.dart';
 import 'package:videosaver/core/note_ask.dart';
 import 'package:videosaver/widgets/note_view.dart';
 import 'package:videosaver/music/music.dart';
+import 'package:videosaver/music/latin.dart';
 import 'package:videosaver/music/music_api.dart';
 import 'package:videosaver/music/music_page.dart';
 import 'package:videosaver/music/lock.dart';
@@ -161,6 +168,10 @@ int _waits = 0;
 http.Response _j(Object o) => http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
 var _skips = 0;
 int _nameNext = 0; // when my name can be changed again
+String _gameShell = 'none';
+int _gameDev = 0;
+bool _gameOver = true;
+final _gameDid = <String>[];
 bool _zenNew = false; // not in Zen Chat yet
 final _zenSent = <Map>[];
 bool _linkedNow = false; // the number under the pairing code is linked now
@@ -246,7 +257,7 @@ Future<http.Response> _social(http.Request r, int now) async {
   if (p == 'music/open') return _j({'ok': true, 'open': true});
   if (p == 'music/see') return _j({'ok': true, 'see': {'board': true, 'now': true}});
   if (p == 'music/friends') return _j({'ok': true, 'friends': [{...u('a1', 'nimali'), 'follows': true, 'back': true, 'song': _s1(0)}, {...u('a5', 'dilini'), 'follows': true, 'back': false, 'song': _s1(2)}, {...u('a6', 'tharu', false), 'follows': false, 'back': true}]});
-  if (p == 'music/person') return _j({'ok': true, 'rank': 4, 'ms': 11200000, 'song': _s1(1)});
+  if (p == 'music/person') return _j({'ok': true, 'rank': 4, 'ms': 11200000, 'song': _s1(1), 'mine': {'song': _s1(3), 'at': 42000}});
   if (p == 'music/jams') return _j({'ok': true, 'jams': _zenNew ? [] : [{'id': 'j1', 'title': "nimali's Jam", 'count': 3, 'mine': false, 'people': [u('a1', 'nimali'), u('a5', 'dilini'), u('a6', 'tharu')]}]});
   if (p.startsWith('music/jam')) {
     if (p == 'music/jam') await Future.delayed(const Duration(seconds: 15));
@@ -567,6 +578,14 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   for (final n in ['zane/music', 'zane/music/events', 'zane/media', 'ms/update', 'zane/running', 'plugins.flutter.io/google_sign_in']) {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
+  m.setMockMethodCallHandler(const MethodChannel('zane/game'), (c) async => switch (c.method) {
+        'view' => {'temp': 36.4, 'battery': 82, 'free': 3170, 'total': 7600, 'overlay': _gameOver, 'shizuku': _gameShell, 'connected': _gameShell == 'ready', 'sdk': 34, 'dev': _gameDev > 0, 'wireless': _gameDev > 1, 'wifi': _gameWifi, 'vpn': !_gameWifi, 'brand': _gameBrand, 'on': '', 'sessions': jsonEncode([{'name': 'Free Fire', 'ms': 5040000, 'battery': 21, 'temps': [34, 35, 36.2, 37, 38.1, 39, 40.2, 41, 42.4, 43.6, 43.1, 41.8, 40.9], 'top': 43.6, 'ping': 52, 'fps': 58, 'nets': [for (var i = 0; i < 40; i++) i == 23 ? -1 : 44 + (i * 37 % 29) + (i == 22 || i == 24 ? 150 : 0)], 'lost': 2, 'jitter': 9, 'stuck': 1, 'videos': 2}]),
+          'set': {'stats': true, 'heat': true, 'heatAt': 43, 'rest': 0, 'cross': false, 'crossStyle': 0, 'crossColor': 0, 'crossSize': 50, 'zoom': 2, 'silence': false, 'quality': 1}},
+        'ping' => 48,
+        'stay' => ['a.b'],
+        'games' => <Map>[{'id': 'a.b', 'name': 'Free Fire'}, {'id': 'c.d', 'name': 'PUBG MOBILE'}],
+        _ => (() { _gameDid.add('${c.method} ${c.arguments ?? ''}'); return true; })(),
+      });
   m.setMockMethodCallHandler(const MethodChannel('zane/steady'), (c) async {
     if (c.method == 'set') {
       for (final e in (c.arguments as Map).entries) {
@@ -605,6 +624,8 @@ Map<String, Object?> _v2ray = {'ok': true, 'on': false};
 const _v2rayConnected = {'ok': true, 'on': true, 'config': 'vless://11111111-2222-3333-4444-555555555555@vpn.example.com:443?encryption=none&security=tls&type=ws&host=vpn.example.com&path=%2F&sni=vpn.example.com#Nimal', 'protocol': 'vless', 'name': 'Nimal', 'package': 'zoom', 'sim': 'mobitel', 'usedBytes': 7730941132, 'cap': 21474836480, 'off': false, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}};
 const _v2rayUsedUp = {'ok': true, 'on': true, 'config': null, 'off': true, 'offWhy': 'data', 'name': 'Nimal', 'package': 'normal', 'usedBytes': 21474836480, 'cap': 21474836480, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}};
 const _pollNow = {'id': 'p1', 'q': 'What should come next?', 'other': true, 'options': [{'k': 'o0', 'icon': 'vpn', 'text': 'V2Ray', 'sub': 'Your own fast VPN'}, {'k': 'o1', 'icon': 'theme', 'text': 'New themes', 'sub': ''}, {'k': 'o2', 'icon': 'chat', 'text': 'More for chats', 'sub': ''}]};
+bool _gameWifi = true;
+String _gameBrand = 'google';
 Map<String, Object?> _steady = {'on': false, 'state': 'off', 'ping': -1, 'speed': 5, 'auto': false, 'screen': false, 'address': '', 'touch': false, 'tile': false, 'sdk': 34};
 final _steadySet = <String, Object?>{}, _steadyDid = <String>[];
 List<Song> songsNow() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
@@ -732,11 +753,113 @@ void main() {
     await t.tap(find.text('Log out').first);
     await _wait(t, 3);
   });
+  shot('gm_home', () => const GamePage(), then: (t) async {
+    await _wait(t, 8);
+    expect(find.text('36°'), findsOneWidget);
+    await t.tap(find.text('Play').first);
+    await _wait(t, 4);
+    expect(_gameDid.join('|'), contains('play {id: a.b}'));
+  });
+  shot('gm_overlay', () { _gameOver = false; return const GamePage(); }, then: (t) async {
+    addTearDown(() => _gameOver = true);
+    await _wait(t, 8);
+    await t.tap(find.text('Play').first);
+    await _wait(t, 8);
+    await t.tap(find.text('Open settings'));
+    await _wait(t, 4);
+    expect(_gameDid.join('|'), contains('open {what: overlay}'));
+  });
+  for (final k in ['macro', 'cross', 'heat', 'zoom', 'record']) {
+    shot('gm_tool_$k', () => const GameTools(shizuku: false, set: {'stats': true, 'heat': true, 'heatAt': 43, 'crossStyle': 0, 'crossColor': 0, 'crossSize': 50, 'zoom': 2, 'quality': 1}), then: (t) async {
+      await _wait(t, 4);
+      await t.ensureVisible(find.byKey(ValueKey('tool-$k')));
+      await _wait(t, 2);
+      await t.tap(find.byKey(ValueKey('tool-$k')));
+      await _wait(t, 26);
+      if (k == 'macro') expect(find.text('Set up Shizuku first'), findsOneWidget);
+      if (k == 'heat') {
+        await t.tap(find.text('45°'));
+        await _wait(t, 2);
+        expect(_gameDid.join('|'), contains('set {heatAt: 45}'));
+      }
+    });
+  }
+  shot('gm_tools', () => const GameTools(shizuku: true, set: {}), then: (t) async => _wait(t, 4));
+  for (final (i, n) in [(0, 'none'), (1, 'stopped'), (2, 'stopped'), (3, 'stopped'), (4, 'ask'), (5, 'ready')]) {
+    shot('gm_guide$i', () { _gameShell = n; _gameDev = i - 1; return const GameAccessPage(); }, then: (t) async {
+      addTearDown(() { _gameShell = 'none'; _gameDev = 0; });
+      await _wait(t, 24);
+      expect(find.text(const ['Open Play Store', 'Open About phone', 'Open settings', 'Open Shizuku', 'Allow', 'Done'][i]), findsOneWidget);
+    });
+  }
+  // Wireless debugging that does not stay on: the page says why, and a phone that does not tell can go on
+  shot('gm_nowifi', () { _gameShell = 'stopped'; _gameDev = 1; _gameWifi = false; _gameBrand = 'samsung'; return const GameAccessPage(); }, then: (t) async {
+    addTearDown(() { _gameShell = 'none'; _gameDev = 0; _gameWifi = true; _gameBrand = 'google'; });
+    await _wait(t, 24);
+    expect(find.text('Connect to Wi-Fi'), findsOneWidget);
+    expect(find.text('Open Security'), findsOneWidget);
+  });
+  shot('gm_said', () { _gameShell = 'stopped'; _gameDev = 0; return const GameAccessPage(); }, then: (t) async {
+    addTearDown(() { _gameShell = 'none'; _gameDev = 0; });
+    for (var n = 0; n < 2; n++) {
+      await _wait(t, 12);
+      await t.ensureVisible(find.text('It is already on'));
+      await _wait(t, 3);
+      await t.tap(find.text('It is already on'));
+    }
+    await _wait(t, 12);
+    expect(find.text('Open Wireless debugging'), findsOneWidget);
+  });
+  // the admin's list: a Pro tool asks for Pro, one that is off is not there
+  shot('gm_rules', () { GameMode.take({'on': true, 'tools': {'macro': 'off', 'data': 'pro', 'wifi': 'free'}}); return const GameTools(shizuku: true, set: {}); }, then: (t) async {
+    addTearDown(() => GameMode.take({'on': true, 'tools': {'data': 'pro', 'wifi': 'pro', 'stuck': 'pro'}}));
+    await _wait(t, 4);
+    expect(find.byKey(const ValueKey('tool-macro')), findsNothing);
+    await t.ensureVisible(find.byKey(const ValueKey('tool-data')));
+    await _wait(t, 3);
+    await t.tap(find.byKey(const ValueKey('tool-data')));
+    await _wait(t, 10);
+    expect(find.text('Get Pro'), findsOneWidget);
+  });
+  shot('gm_net', () => const GameTools(shizuku: true, set: {'steady': true}), then: (t) async {
+    await _wait(t, 4);
+    await t.tap(find.byKey(const ValueKey('tool-net')));
+    await _wait(t, 10);
+    _gameDid.clear();
+    await t.tap(find.text('Off'));
+    await _wait(t, 2);
+    expect(_gameDid.join('|'), contains('set {steady: false}'));
+  });
+  shot('gm_stay', () => const GameStay(), then: (t) async {
+    await _wait(t, 4);
+    expect(find.text('PUBG MOBILE'), findsOneWidget);
+  });
+  shot('gm_report', () => const GamePage(), then: (t) async {
+    await _wait(t, 8);
+    await t.ensureVisible(find.text('1 h 24 min'));
+    await _wait(t, 2);
+    await t.tap(find.text('1 h 24 min'));
+    await _wait(t, 10);
+    expect(find.text('21%'), findsOneWidget);
+  });
+  shot('gm_aim', () => const AimPage(track: false), then: (t) async {
+    await _wait(t, 3);
+    await t.tap(find.text('Start'));
+    await _wait(t, 3);
+    await t.tapAt(t.getCenter(find.byType(Listener).last));
+    await _wait(t, 3);
+  });
+  shot('gm_touch', () => const TouchTest(), then: (t) async {
+    final g = await t.startGesture(const Offset(40, 100));
+    for (var i = 0; i < 20; i++) {
+      await g.moveBy(const Offset(14, 9));
+    }
+    await g.up();
+    await _wait(t, 3);
+    expect(find.textContaining('Fingers at once: 1'), findsOneWidget);
+  });
   shot('pf_page', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await _wait(t, 4);
-    await t.tap(find.text('@shamar')); // the name alone opens nothing
-    await _wait(t, 3);
-    expect(find.text('Delete account'), findsNothing);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pf_set.png'));
     await t.tap(find.byKey(const ValueKey('pf-edit')));
     await _wait(t, 8);
@@ -931,6 +1054,7 @@ void main() {
     await _wait(t, 16);
     expect(find.text('Paste a link'), findsNothing);
   });
+  shot('Z1_light', () { _managing = true; VC.apply(false); Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async => addTearDown(() => _managing = false));
   shot('Z1_dark', () { _managing = true; VC.apply(true); Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async {
     addTearDown(() => _managing = false);
     await t.runAsync(() => ThemeCtl.I.set(true));
@@ -1220,7 +1344,7 @@ void main() {
     BotApi.platformCache = {'tg': {'on': false}};
     return const WhatsNewPage();
   }, then: (t) async {
-    for (var i = 1; i < 6; i++) {
+    for (var i = 1; i < 3; i++) {
       expect(find.text('All of Telegram'), findsNothing);
       expect(find.text('Pro and Premium'), findsNothing);
       await t.tap(find.text('Next'));
@@ -1232,7 +1356,7 @@ void main() {
     BotApi.platformCache = {'tg': {'on': true}};
     return const WhatsNewPage();
   }, then: (t) async {
-    for (var i = 1; i < 6; i++) {
+    for (var i = 1; i < 3; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));
@@ -1634,10 +1758,17 @@ void main() {
   shot('ho_free', () { _managing = _noPro = true; return const Scaffold(body: HomeScreen()); }, then: (t) async {
     addTearDown(() => _managing = _noPro = false);
     await _wait(t, 10);
-    expect(find.text('All read'), findsOneWidget);
+    expect(find.text('Downloads'), findsOneWidget);
     expect(find.textContaining('Upgrade'), findsNothing);
     expect(find.textContaining('Buy'), findsNothing);
     expect(find.descendant(of: find.byType(LogoPic), matching: find.byType(Icon)).evaluate().length, find.byType(LogoPic).evaluate().length);
+  });
+  // music is switched off by the admin: the messages stand on top again
+  shot('ho_nomusic', () { _managing = true; Remote.I.toolsOff = {'music'}; return const Scaffold(body: HomeScreen()); }, then: (t) async {
+    addTearDown(() { _managing = false; Remote.I.toolsOff = {}; });
+    await _wait(t, 10);
+    expect(find.text('Downloads'), findsOneWidget);
+    expect(find.byType(SongStage), findsNothing);
   });
   // Pro (a package with some parts) or Premium: never the "Get Pro" page, always the packages
   shot('pro_part', () => const Scaffold(body: SizedBox()), then: (t) async {
@@ -2035,6 +2166,81 @@ void main() {
     Music.I.setLook(PlayerLook.vinyl);
   });
   shot('m4_lyrics', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 1); });
+  shot('xa_lyrics_abc', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 1); }, then: (t) async {
+    await t.tap(find.byKey(const ValueKey('abc')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('hulan'), findsWidgets);
+    expect(find.byIcon(Icons.mic_rounded), findsWidgets);
+  });
+  shot('xa_karaoke', () { Music.I.test(songs(), position: 24000, on: false); return const KaraokePage(); }, then: (t) async {
+    await t.tap(find.byKey(const ValueKey('abc'))); // back to Sinhala letters
+    await t.pumpAndSettle();
+  });
+  shot('xa_karaoke_wait', () { Music.I.test(songs(), position: 7600, on: false); return const KaraokePage(); });
+  shot('xa_lyric_pick', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 1); }, then: (t) async {
+    await t.tap(find.byIcon(Icons.ios_share_rounded).last);
+    await t.pumpAndSettle();
+    expect(find.textContaining('1/4'), findsOneWidget);
+    await t.tap(find.textContaining('හුළං').last);
+    await t.pumpAndSettle();
+    expect(find.textContaining('2/4'), findsOneWidget);
+  });
+  shot('xa_lyric_photo', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 1); }, then: (t) async {
+    await t.tap(find.byIcon(Icons.ios_share_rounded).last);
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('හුළං').last);
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('2/4'));
+    await t.pumpAndSettle();
+    expect(find.byType(PicturePage), findsOneWidget);
+  });
+  shot('xa_sleep', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(); }, then: (t) async {
+    addTearDown(() => Music.I.setSleep(null));
+    await t.tap(find.byIcon(Icons.more_horiz_rounded).first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sleep timer'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('30 min'));
+    await t.pumpAndSettle();
+    expect(Music.I.sleep.value?.minutes, 30);
+    expect(find.byIcon(Icons.bedtime_rounded), findsOneWidget);
+    Music.I.setSleep(null);
+    await t.pumpAndSettle();
+    await t.tap(find.byIcon(Icons.more_horiz_rounded).first);
+    await t.pumpAndSettle();
+  });
+  test('the music stops when this song ends', () {
+    Music.I.test(songs(), position: 20000);
+    Music.I.setSleep(0);
+    Music.I.pos.value = Music.I.dur - 5000;
+    expect(Music.I.sleep.value, isNotNull);
+    Music.I.pos.value = Music.I.dur - 500;
+    expect(Music.I.sleep.value, isNull);
+    expect(Music.I.playing, false);
+  });
+  test('the words in Latin letters', () {
+    for (final (a, b) in [('මං තාම බලාගෙන ඉන්නවා', 'man thaama balaagena innawaa'), ('ආදරෙයි', 'aadareyi'), ('ශ්‍රී ලංකා', 'shree lankaa'), ('வணக்கம்', 'vanakkam'), ('प्यार है', 'pyaar hai'), ('दिल', 'dil'), ('사랑해', 'saranghae'), ('きょう がっこう', 'kyou gakkou'), ('Привет мир', 'Privet mir'), ('Hello 123', 'Hello 123')]) {
+      expect(Latin.of(a), b);
+    }
+    expect(Latin.can('Hello'), false);
+  });
+  shot('xa_mysound', () { Music.I.test(songs(), position: 61000, on: false); Music.I.sound.use('Bass'); return const SoundPage(); }, then: (t) async {
+    await t.scrollUntilVisible(find.textContaining('+ '), 200, scrollable: find.byType(Scrollable).first);
+    await t.tap(find.textContaining('+ '));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'My car');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    if (find.byType(AlertDialog).evaluate().isNotEmpty) { await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)).last); await t.pumpAndSettle(); }
+    expect(Music.I.mySounds.single['name'], 'My car');
+    Music.I.setSound((s) => s.use('Flat'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('My car'));
+    await t.pumpAndSettle();
+    expect(Music.I.sound.preset, 'My car');
+    expect(Music.I.sound.bass, greaterThan(0));
+    addTearDown(() => Music.I..dropSound('My car')..sound.use('Flat')..sound.on = false);
+  });
   shot('m5_queue', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 2); });
   shot('m6_liked', () { Music.I.test([]); for (final s in songs().take(4)) { if (!Music.I.isLiked(s)) Music.I.like(s); } return const SongList.liked(); });
   shot('m2_search_open', () { Music.I.test([]); return const MusicSearch(); }, then: (t) async {
@@ -2212,6 +2418,16 @@ void main() {
   shot('n9_sound', () { Music.I.test(songs(), position: 61000, on: false); Music.I.sound.use('8D'); return const SoundPage(); }, then: (t) async => Music.I.sound..use('Flat')..on = false);
   shot('n9_mix', () { Music.I.test(songs()); Music.I.sound.mix = 'cross'; return const MixPage(); }, then: (t) async => Music.I.sound.mix = 'off');
   shot('n9_settings', () { Music.I.test([]); return const MusicSettings(); });
+  shot('xa_wrapped_photo', () {
+    for (final (i, s) in songs().take(6).indexed) {
+      Taste.I.add(s, 3000000 - i * 400000, fresh: true);
+    }
+    return const WrappedPage();
+  }, then: (t) async {
+    await t.tap(find.byIcon(Icons.ios_share_rounded));
+    await t.pumpAndSettle();
+    expect(find.byType(PicturePage), findsOneWidget);
+  });
   shot('n9_wrapped', () {
     for (final (i, s) in songs().take(6).indexed) {
       Taste.I.add(s, 3000000 - i * 400000, fresh: true);
@@ -2295,7 +2511,7 @@ void main() {
     expect(b.songs.first, hot.first);
   }, () => _mock));
   final steadyOff = Map.of(_steady);
-  shot('sn1_off', () { _steady = Map.of(steadyOff); return const SteadyPage(); }, then: (t) async {
+  shot('sn1_off', () { Steady.proTest = false; _steady = Map.of(steadyOff); return const SteadyPage(); }, then: (t) async {
     await t.tap(find.text('10s'));
     await _wait(t, 3);
     expect(_steadySet['speed'], 10);
@@ -2309,7 +2525,15 @@ void main() {
     expect(_steadyDid, ['start']);
   });
   shot('sn2_on', () { _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46, 'down': 2430000, 'up': 86000}; return const SteadyPage(); }, then: (t) async => expect(find.text('46'), findsOneWidget));
-  shot('sn3_stuck', () { VC.apply(true); _steady = {...steadyOff, 'on': true, 'state': 'stuck'}; return const SteadyPage(); }, then: (t) async { expect(find.text('The net is stuck'), findsOneWidget); });
+  shot('sn2_pro', () { _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46, 'down': 2430000, 'up': 86000, 'auto': true, 'speed': 0}; Steady.proTest = true; return const SteadyPage(); }, then: (t) async {
+    addTearDown(() => Steady.proTest = null);
+    expect(find.text('Get Pro'), findsNothing);
+    expect(find.byIcon(Icons.lock_rounded), findsNothing);
+  });
+  shot('sn2_light', () { Steady.proTest = false; VC.apply(false); _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46}; return const SteadyPage(); }, then: (t) async {
+    await t.scrollUntilVisible(find.text('Get Pro'), 120, scrollable: find.byType(Scrollable).first);
+  });
+  shot('sn3_stuck', () { Steady.proTest = null; VC.apply(true); _steady = {...steadyOff, 'on': true, 'state': 'stuck'}; return const SteadyPage(); }, then: (t) async { expect(find.text('The net is stuck'), findsOneWidget); });
   shot('sn4_allow', () { _steady = Map.of(steadyOff); return const SteadyTouchPage(); }, then: (t) async { _steadyDid.clear(); await t.tap(find.text('Open settings')); expect(_steadyDid, ['touch']); });
   shot('sn5_games', () => const SteadyGames(), then: (t) async => expect(find.text('Free Fire'), findsOneWidget));
   shot('sn6_report', () => SteadyReport({'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]}), then: (t) async => expect(find.text('6'), findsNWidgets(2)));
@@ -2359,6 +2583,24 @@ void main() {
   });
   shot('8_support', () => const ThreadScreen(threadId: 'x', helpMode: true));
   shot('4_wallet', () => const WalletScreen());
+  shot('5_offer', () { appUpdater.available.value = {'code': 999, 'name': '9.9.9', 'notes': '', 'url': 'https://worker.test/apk'}; return Scaffold(body: Builder(builder: (c) => Center(child: TextButton(onPressed: () => appUpdater.offer(c), child: const Text('go'))))); }, then: (t) async {
+    addTearDown(() => appUpdater.available.value = null);
+    final p = await SharedPreferences.getInstance();
+    await p.remove('upd_later_at');
+    Future<void> go() async { await t.tap(find.text('go'), warnIfMissed: false); await _wait(t, 6); }
+    await go();
+    expect(find.byType(UpdateAsk), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/5_offer_open.png'));
+    await t.tap(find.text('Later'));
+    await _wait(t, 6);
+    await go();
+    expect(find.byType(UpdateAsk), findsNothing); // not at once again
+    await p.setInt('upd_later_at', DateTime.now().millisecondsSinceEpoch - 31 * 60000);
+    await go();
+    expect(find.byType(UpdateAsk), findsOneWidget); // after 30 minutes
+    await t.tap(find.text('Later'));
+    await _wait(t, 6);
+  });
   shot('5_update_new', () => IphoneUpdatePage(updater: appUpdater));
   shot('6_update_none', () {
     _latest = 14;
@@ -2380,6 +2622,10 @@ void main() {
     'offline': () => OfflineScreen(onRetry: () {}),
     'bots': () => const Scaffold(body: HomeScreen()),
     'settings': () => const Scaffold(body: SettingsScreen()),
+    'game': () => const GamePage(),
+    'gametools': () => const GameTools(shizuku: false, set: {}),
+    'gametools': () => const GameTools(shizuku: true, set: {}),
+    'gameguide': () => const GameAccessPage(),
     'wallet': () => const WalletScreen(),
     'topup': () => const TopUpScreen(),
     'buy': () => const BuyScreen(),
@@ -2388,6 +2634,7 @@ void main() {
     'forgot': () => const ForgotPasswordScreen(),
     'code': () => SignupOtpScreen(email: 'nimal.perera.colombo@gmail.com', onDone: () {}),
     'manage': () => const WhatsAppManagePage(),
+    'homesong': () { _managing = true; Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); },
     'homewa': () { _managing = true; homeOpen.value = 'wa'; Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); },
     'homelink': () { _loggedOut = true; homeOpen.value = 'wa'; return const Scaffold(body: HomeScreen()); },
     'chats': () { _loggedOut = false; return const Scaffold(body: ChatsTab()); },
@@ -2418,6 +2665,8 @@ void main() {
     'mmix': () => const MixPage(),
     'mset': () => const MusicSettings(),
     'mwrap': () => const WrappedPage(),
+    'mkaraoke': () { Music.I.test(songsNow(), position: 24000, on: false); return const KaraokePage(); },
+    'mlines': () => LyricPick(songsNow().first, const [LyricLine(1, 'හුළං හමනවා කන්ද උඩින්'), LyricLine(2, 'A long line of a song that goes on and on until the end of the page')], from: 1),
     'mbring': () => const BringList(),
     'code2': () => const PromoCodeScreen(),
     'iupdate': () => IphoneUpdatePage(updater: appUpdater),

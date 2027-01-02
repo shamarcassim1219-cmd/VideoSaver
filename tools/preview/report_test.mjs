@@ -43,4 +43,12 @@ ok(push.length === 6 && mail.length === 6 && b.j.thread, 'a forwarded report: on
   ok(calls === 3 && !samey(l2, yes), 'the same answer again: ' + l2)
   line = [J(no), J(no), J(no)]; await app('send', { ...D, id: cid, text: 'na na mata hariyata kiyanna, oyalata puluwanda balanna' }); const l3 = await last(cid); ok(!denies(l3) && !samey(l3, l2), 'three times untrue: ' + l3)
   ok(asked.includes('THINK FIRST') && asked.includes('NEVER REPEAT'), 'rules') }
+{ // "I want the admin": the first time already, without the AI
+  for (const [i, text] of ['Can i talk to the admin', 'admin ekka katha karanna one', 'ඇඩ්මින්ට කතා කරන්න ඕන'].entries()) {
+    const D = { device: 'android-want000' + i, [Symbol.for('account')]: 'acc-w' + i }; line = []; calls = 0
+    const c = (await app('new', { type: 'help', text, ...D })).j.thread, t = (await adm('/thread?id=' + c.id)).j.thread, said = t.messages.filter((m) => m.from !== 'user')
+    ok(calls === 0 && t.q && said.length === 1, 'not passed on at once: ' + text + ' ' + calls + ' ' + JSON.stringify(said.map((m) => m.text)))
+    if (!i) console.log('SAID ' + said[0]?.text)
+  }
+}
 console.log(`REPORTS ${bad ? 'FAILED' : 'PASSED'}: ${n} checks, ${bad} bad`); process.exit(bad ? 1 : 0)

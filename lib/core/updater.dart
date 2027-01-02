@@ -235,6 +235,28 @@ class Updater {
     }
   }
 
+  static const _again = Duration(minutes: 30);
+
+  /// On the home page, for every update, small ones too: "Update" or "Later" and nothing else. After "Later" it is asked again in 30 minutes.
+  Future<void> offer(BuildContext context) async {
+    final j = available.value;
+    if (_showing || j == null) return;
+    final p = await SharedPreferences.getInstance(), now = DateTime.now().millisecondsSinceEpoch;
+    final since = now - (p.getInt('upd_later_at') ?? 0);
+    if (since >= 0 && since < _again.inMilliseconds) return;
+    if (_showing || !context.mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    _showing = true;
+    bool? yes;
+    try {
+      yes = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => PopScope(canPop: false, child: UpdateAsk('${j['name'] ?? ''}')));
+    } finally {
+      _showing = false;
+    }
+    // also after "Update": an installation that was closed is not asked for again at once
+    await p.setInt('upd_later_at', DateTime.now().millisecondsSinceEpoch);
+    if (yes == true && context.mounted) await start(context);
+  }
+
   Future<void> _sheet(BuildContext context, Map<String, dynamic> j, bool forced) => showModalBottomSheet<void>(
         context: context,
         // never dismiss by tapping outside: that was closing it by accident and it kept coming back
@@ -303,6 +325,36 @@ class Updater {
       _showing = false;
     }
   }
+}
+
+/// "Update" or "Later".
+class UpdateAsk extends StatelessWidget {
+  final String name;
+  const UpdateAsk(this.name, {super.key});
+  @override
+  Widget build(BuildContext context) => Dialog(
+        backgroundColor: VC.dialog,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 34),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 28, 22, 20),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Center(child: AppLogo(size: 76)),
+              const SizedBox(height: 18),
+              Text(tx('New update'), textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.4, color: VC.text)),
+              if (name.isNotEmpty) Text('Zonara $name', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: VC.sub)),
+              const SizedBox(height: 22),
+              Row(children: [
+                Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.soft, foregroundColor: VC.text, minimumSize: const Size.fromHeight(52)), onPressed: () => Navigator.pop(context, false), child: Text(tr('updLater')))),
+                const SizedBox(width: 10),
+                Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on, minimumSize: const Size.fromHeight(52)), onPressed: () => Navigator.pop(context, true), child: Text(tx('Update')))),
+              ]),
+            ]),
+          ),
+        ),
+      );
 }
 
 /// iPhone, Settings > Check for updates: says whether this is the newest version, and at the bottom which one is the newest.

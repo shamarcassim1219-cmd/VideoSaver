@@ -315,6 +315,8 @@ export function planOfDevice(device) {
 }
 /** Paid Pro once (it may be over): of an account or a phone, or of a number. */
 export const paidBefore = (id, number = false) => ((number ? getRec(id) : db.numbers[devKey(id)])?.paidUntil || 0) > 0
+/** Plans of phones and accounts that are over: [{ who, end }] (missyou.js). */
+export const plansOver = () => Object.entries(db.numbers).filter(([k, r]) => k.startsWith('d:') && planFrom(r).locked).map(([k, r]) => ({ who: k.slice(2), end: Math.max(r.paidUntil || 0, r.feat?.wa || 0) })).filter((x) => x.end > 0)
 export const hasProDevice = (device) => { const p = planOfDevice(device); return p.type === 'paid' && TIER_RANK[p.tier || ''] >= TIER_RANK.pro }
 /** The parts a phone has from packages: { key: end time }. Pro (everything) is not listed here, see hasProDevice. */
 export const packageOfDevice = (device) => (device ? liveFeats(db.numbers[devKey(device)]) : {})
@@ -618,17 +620,18 @@ export function endTrial(n) {
 
 // ---------------- Shamar: change time, expire, ban ----------------
 /** Adds (ms > 0) or takes away (ms < 0) time from a number's plan. The free day is shortened when there is no paid time. */
-export function addTime(n, ms, bonus = false) {
+export function addTime(n, ms, bonus = false, tier) {
   const now = Date.now()
   const r = rec(n)
   ms = Math.trunc(+ms || 0)
   if (ms > 0 && bonus && (r.paidUntil || 0) <= now) {
     // daily reward / invite on a bot without a plan: more free time for the bot, not a Pro plan
     r.bonusUntil = Math.max(now, r.feat?.wa || 0, r.bonusUntil || 0) + ms
-  } else if (ms > 0 && !bonus && (r.paidUntil || 0) <= now && Object.keys(liveFeats(r)).length) {
+  } else if (ms > 0 && !bonus && (r.paidUntil || 0) <= now && !tier && Object.keys(liveFeats(r)).length) {
     for (const k of Object.keys(liveFeats(r))) r.feat[k] += ms   // only WhatsApp or only Telegram: more time for that, not everything
   } else if (ms > 0) {
     if (!bonus) delete r.noPro
+    if (tier && ((r.paidUntil || 0) <= now || (RANK[tier] || 0) > (RANK[r.tier || 'pro'] || 0))) r.tier = tier
     r.paidUntil = Math.max(now, r.paidUntil || 0) + ms
     if (!r.trialStart) r.trialStart = now
   } else if (ms < 0) {

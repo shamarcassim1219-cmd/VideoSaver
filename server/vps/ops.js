@@ -402,6 +402,8 @@ const there = (ip, script, o = {}) => run('ssh', ['-i', KEYF, '-o', 'BatchMode=y
 const sync = (ip, from, to, more = [], minutes = 120) => run('rsync', ['-a', '--delete', ...more, '-e', ['ssh', '-i', KEYF, '-o', 'BatchMode=yes', ...SSHO].join(' '), from, `root@${ip}:${to}`], { minutes, ok: [0, 24] })   // 24 = a file was gone before it was copied
 const putFile = (ip, file, text, mode = '600') => run('ssh', ['-i', KEYF, '-o', 'BatchMode=yes', ...SSHO, 'root@' + ip, `umask 077; cat > ${file}.tmp && chmod ${mode} ${file}.tmp && mv ${file}.tmp ${file}`], { input: text })
 let checked = null
+/** Each one is looked for alone: one question for both says yes when only one of them is there (a VPS that was moved to has no sshpass). */
+const tools = () => sh('command -v sshpass >/dev/null && command -v rsync >/dev/null || { apt-get -o DPkg::Lock::Timeout=300 update -q; apt-get -o DPkg::Lock::Timeout=300 install -yq sshpass rsync; command -v sshpass >/dev/null; }', { minutes: 12 })
 /** Can the bots live there? The password is used once, to put a key of our own on it; it is never written down. */
 async function check(ip, password) {
   if (net.isIP(ip) !== 4 || /^(0|127)\./.test(ip)) throw new Stop('IP එක හරි නෑ.')
@@ -410,7 +412,7 @@ async function check(ip, password) {
   secrets.add(password); checked = null
   try {
     step('අලුත් VPS එකට login වෙනවා', 15)
-    await sh('command -v sshpass rsync >/dev/null || { apt-get update -q; apt-get install -yq sshpass rsync; }', { minutes: 10 })
+    await tools()
     fs.rmSync(MV, { recursive: true, force: true }); fs.mkdirSync(MV, { mode: 0o700 })
     await run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'zanebot-move', '-f', KEYF])
     const r = await run('sshpass', ['-e', 'ssh', '-o', 'PubkeyAuthentication=no', '-o', 'NumberOfPasswordPrompts=1', ...SSHO, 'root@' + ip, 'umask 077; mkdir -p ~/.ssh; sed -i "/ zanebot-move$/d" ~/.ssh/authorized_keys 2>/dev/null; cat >> ~/.ssh/authorized_keys'], { env: { SSHPASS: password }, input: fs.readFileSync(KEYF + '.pub', 'utf8'), quiet: true, minutes: 2 })
@@ -558,7 +560,7 @@ async function nodeAdd(ip, password, name) {
   let inside = false, unit = false
   try {
     step('අලුත් server එකට login වෙනවා', 5)
-    await sh('command -v sshpass rsync >/dev/null || { apt-get update -q; apt-get install -yq sshpass rsync; }', { minutes: 10 })
+    await tools()
     fs.mkdirSync(l.d, { recursive: true, mode: 0o700 })
     const mark = 'zanora-node-' + nd.id
     await run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', mark, '-f', l.d + '/key'])
@@ -567,16 +569,20 @@ async function nodeAdd(ip, password, name) {
     if (r.code) throw new Stop(/timed out|refused|No route/i.test(r.err) ? 'ඒ IP එකට connect වෙන්න බෑ. Server එක on ද, IP එක හරිද බලන්න.' : /denied/i.test(r.err) ? 'Password එක වැරදියි, නැත්නම් root login වහලා.' : 'අලුත් server එකට login වෙන්න බැරි වුණා.', r.err)
     inside = true
     step('RAM, ඉඩ, Ubuntu බලනවා', 10)
-    const p = Object.fromEntries((await l.sh(`. /etc/os-release; echo "os=$ID $VERSION_ID"; echo "arch=$(uname -m)"; echo "ram=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"; echo "disk=$(df -Pm / | awk 'NR==2{print $4}')"; echo "id=$(cat /etc/machine-id)"; echo "bot=$(systemctl is-active ms-bot 2>/dev/null || true)"; echo "node=$(systemctl is-active ms-node 2>/dev/null || true)"; echo "data=$(ls ${DATA}/sessions 2>/dev/null | wc -l)"`)).out.trim().split('\n').map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]))
+    const p = Object.fromEntries((await l.sh(`. /etc/os-release; echo "os=$ID $VERSION_ID"; echo "arch=$(uname -m)"; echo "ram=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"; echo "disk=$(df -Pm / | awk 'NR==2{print $4}')"; echo "id=$(cat /etc/machine-id)"; echo "bot=$(systemctl is-active ms-bot 2>/dev/null || true)"; echo "node=$(systemctl is-active ms-node 2>/dev/null || true)"; echo "data=$(ls ${DATA}/sessions 2>/dev/null | wc -l)"; echo "gone=$(tr -d '\\n' < ${MOVED} 2>/dev/null || true)"`)).out.trim().split('\n').map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]))
     if (p.id === fs.readFileSync('/etc/machine-id', 'utf8').trim()) throw new Stop('මේක main server එකමයි.')
     if (p.os !== 'ubuntu 24.04') throw new Stop(`අලුත් server එකට Ubuntu 24.04 දාන්න ඕන. දැන් තියෙන්නේ ${p.os}.`)
     if (p.arch !== os.machine()) throw new Stop('අලුත් server එකේ CPU වර්ගය වෙනස්. Intel/AMD (x86) එකක් ගන්න.')
-    if (p.bot === 'active' || p.node === 'active' || +p.data) throw new Stop('ඒ server එකේ දැනටමත් bots තියෙනවා. හිස් එකක් ගන්න.')
+    // the main server of before: it wrote down itself that everything went to this one, so what lies there is only an old copy
+    let gone = ''; try { gone = String(JSON.parse(p.gone || '{}').ip || '') } catch {}
+    const before = !!gone && Object.values(os.networkInterfaces()).flat().some((x) => x.address === gone)
+    if (p.bot === 'active' || p.node === 'active' || (+p.data && !before)) throw new Stop('ඒ server එකේ දැනටමත් bots තියෙනවා. හිස් එකක් ගන්න.')
     if (+p.ram < 1800) throw new Stop('අලුත් server එකේ RAM මදි.')
     if (+p.disk < 9000) throw new Stop('අලුත් server එකේ ඉඩ මදි. 9 GB ක් හිස් වෙන්න ඕන.')
     step('අලුත් server එක හදනවා, විනාඩි 10ක් විතර යයි (bots දිගටම වැඩ)', 20)
     await l.sh(`for i in $(seq 1 60); do fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 && sleep 5 || break; done
-command -v rsync >/dev/null || { apt-get update -q; apt-get install -yq rsync; }; systemctl disable --now ms-bot 2>/dev/null || true; rm -rf ${DATA}; mkdir -p ${APP} ${DATA}`, { minutes: 15 })
+command -v rsync >/dev/null || { apt-get update -q; apt-get install -yq rsync; }; systemctl disable --now ms-bot 2>/dev/null || true
+${before ? `systemctl disable --now ms-ops 2>/dev/null || true; if [ -n "$(ls -A ${DATA}/sessions 2>/dev/null)" ]; then mv ${DATA} ${HOME}/data.old.$(date +%s); else rm -rf ${DATA}; fi` : `rm -rf ${DATA}`}; mkdir -p ${APP} ${DATA}`, { minutes: 15 })
     await l.app()
     for (const f of ['setup.sh', 'media.sh']) await l.file('/root/' + f, fs.readFileSync('/root/' + f, 'utf8'))
     await l.sh('bash /root/setup.sh > /root/setup.log 2>&1 || { tail -30 /root/setup.log; exit 1; }; systemctl disable --now ms-bot 2>/dev/null || true; systemctl mask ms-bot 2>/dev/null || true; systemctl disable --now cloudflared 2>/dev/null || true', { minutes: 45 })

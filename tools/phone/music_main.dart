@@ -1,5 +1,8 @@
 // Only for the test on an Android emulator (.github/workflows/preview.yml). Never part of the app.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:videosaver/core/lang.dart';
 import 'package:videosaver/core/theme.dart';
 import 'package:videosaver/music/music.dart';
@@ -79,6 +82,33 @@ Future<void> main() async {
     if (i == 39) await m.seek(m.dur - 20000);
     if (i == 52) say('kept ${await m.cacheSize()}');
     if (i == 14) Music.I.setLook(PlayerLook.vinyl);
+  }
+  // the sleep timer of the player itself, as when the pages were swiped away
+  const ch = MethodChannel('zane/music');
+  Music.I.setSound((s) => s.mix = 'cross');
+  await ch.invokeMethod('sleep', {'min': 0});
+  final on = Music.I.at;
+  await Music.I.play([for (var i = 0; i < 3; i++) Song(id: ids[0], title: 'Sleep $i', artist: 'Test')]);
+  await sounds(ids[0]);
+  await Music.I.seek(Music.I.dur - 9000);
+  await Future<void>.delayed(const Duration(seconds: 14));
+  say('SLEEP end: play ${Music.I.playing} at ${Music.I.at} left ${Music.I.dur - Music.I.pos.value} (was $on)');
+  await Music.I.toggle();
+  await Future<void>.delayed(const Duration(seconds: 5));
+  say('SLEEP goes on: play ${Music.I.playing} at ${Music.I.at} pos ${Music.I.pos.value}');
+  await ch.invokeMethod('sleep', {'min': 1});
+  say('SLEEP state ${(await ch.invokeMapMethod<String, Object?>('state'))?['sleep']}');
+  await Future<void>.delayed(const Duration(seconds: 55));
+  say('SLEEP before: play ${Music.I.playing}');
+  await Future<void>.delayed(const Duration(seconds: 8));
+  say('SLEEP after: play ${Music.I.playing}');
+  Music.I.setSound((s) => s.mix = 'off');
+  try {
+    final f = File('${Directory.systemTemp.path}/z.png');
+    await f.writeAsBytes((await rootBundle.load('assets/google.png')).buffer.asUint8List());
+    say('PICTURE ${await const MethodChannel('zane/media').invokeMethod('save', {'path': f.path, 'name': 'Zonara-1.png', 'mime': 'image/png'})}');
+  } catch (e) {
+    say('PICTURE failed $e');
   }
   // the line breaks (tools/phone/music.sh turns the network off), like a VPN that changes its server: the song must start by itself after it
   say('LINE cut');

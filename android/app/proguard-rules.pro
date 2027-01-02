@@ -74,3 +74,8 @@
 # the sheet with the Google accounts of the phone finds its provider by name
 -keep class androidx.credentials.playservices.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
+
+# Game Mode: Shizuku starts GameShell by its name
+-keep class rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }
+-dontwarn rikka.**

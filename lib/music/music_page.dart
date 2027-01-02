@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../core/account_api.dart';
@@ -32,12 +33,14 @@ import 'music.dart';
 import '../screens/photo_editor.dart';
 import '../screens/profile_page.dart' show changeMyPhoto;
 import 'lock.dart';
+import 'latin.dart';
 import 'music_api.dart';
 import 'social.dart';
 import 'taste.dart';
 
 part 'music_card.dart';
 part 'music_artists.dart';
+part 'music_extra.dart';
 part 'music_home.dart';
 part 'music_lists.dart';
 part 'music_people.dart';
