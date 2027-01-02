@@ -2511,7 +2511,7 @@ void main() {
     expect(b.songs.first, hot.first);
   }, () => _mock));
   final steadyOff = Map.of(_steady);
-  shot('sn1_off', () { _steady = Map.of(steadyOff); return const SteadyPage(); }, then: (t) async {
+  shot('sn1_off', () { Steady.proTest = false; _steady = Map.of(steadyOff); return const SteadyPage(); }, then: (t) async {
     await t.tap(find.text('10s'));
     await _wait(t, 3);
     expect(_steadySet['speed'], 10);
@@ -2525,7 +2525,15 @@ void main() {
     expect(_steadyDid, ['start']);
   });
   shot('sn2_on', () { _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46, 'down': 2430000, 'up': 86000}; return const SteadyPage(); }, then: (t) async => expect(find.text('46'), findsOneWidget));
-  shot('sn3_stuck', () { VC.apply(true); _steady = {...steadyOff, 'on': true, 'state': 'stuck'}; return const SteadyPage(); }, then: (t) async { expect(find.text('The net is stuck'), findsOneWidget); });
+  shot('sn2_pro', () { _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46, 'down': 2430000, 'up': 86000, 'auto': true, 'speed': 0}; Steady.proTest = true; return const SteadyPage(); }, then: (t) async {
+    addTearDown(() => Steady.proTest = null);
+    expect(find.text('Get Pro'), findsNothing);
+    expect(find.byIcon(Icons.lock_rounded), findsNothing);
+  });
+  shot('sn2_light', () { Steady.proTest = false; VC.apply(false); _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46}; return const SteadyPage(); }, then: (t) async {
+    await t.scrollUntilVisible(find.text('Get Pro'), 120, scrollable: find.byType(Scrollable).first);
+  });
+  shot('sn3_stuck', () { Steady.proTest = null; VC.apply(true); _steady = {...steadyOff, 'on': true, 'state': 'stuck'}; return const SteadyPage(); }, then: (t) async { expect(find.text('The net is stuck'), findsOneWidget); });
   shot('sn4_allow', () { _steady = Map.of(steadyOff); return const SteadyTouchPage(); }, then: (t) async { _steadyDid.clear(); await t.tap(find.text('Open settings')); expect(_steadyDid, ['touch']); });
   shot('sn5_games', () => const SteadyGames(), then: (t) async => expect(find.text('Free Fire'), findsOneWidget));
   shot('sn6_report', () => SteadyReport({'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]}), then: (t) async => expect(find.text('6'), findsNWidgets(2)));

@@ -1784,8 +1784,8 @@ async function handle(req, res) {
         const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
         if (!did) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
         const own = body[ACC] ? accountOwnPlan(accountEmailOf(req)) : null
-        missLang(body[ACC] || did, body.lang)
         let plan = planOfDevice(did)
+        if (plan.type !== 'new') missLang(body[ACC] || did, body.lang)   // only who ever had a plan
         if (own && (!plan.tier || own.until > plan.until)) plan = { ...plan, type: 'paid', active: true, tier: own.tier, until: own.until }
         return send(res, 200, { ok: true, account: !!body[ACC], ...(req.method === 'POST' && body[ACC] ? { bots: { ...accountBots(body[ACC], accountEmailOf(req)), ...(+body.tgu === 1 ? { tgu: tguOf(body[ACC]) } : {}) } } : {}), plan: { ...plan, now: Date.now() }, pro: hasProDevice(did) || !!own, feats: featsOut(Object.keys(packageOfDevice(did)), hasProDevice(did) || !!own), packages: packageOfDevice(did) })
       }

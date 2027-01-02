@@ -1655,4 +1655,6 @@ const Map<String, List<String>> kUi = {
   'Sing with big words, read them in English letters, share lines as a photo.': ['ලොකු අකුරෙන් sing කරන්න, English අකුරෙන් කියවන්න, lines photo එකක් විදිහට share කරන්න.', 'பெரிய எழுத்தில் பாடுங்கள், English எழுத்தில் படியுங்கள், வரிகளை photo ஆக share செய்யுங்கள்.'],
   'More in Music': ['Music එකේ තව දේවල්', 'Music-இல் மேலும்'],
   'Sleep timer, a song on your profile, your own sounds, and Wrapped as a photo.': ['Sleep timer, profile එකට song එකක්, ඔයාගේම sounds, Wrapped photo එකක්.', 'Sleep timer, profile பாடல், உங்கள் சொந்த sounds, Wrapped photo.'],
+  'A net that wakes itself': ['තනියම ඇහැරෙන net එකක්', 'தானே விழிக்கும் net'],
+  'Your Pro net': ['ඔයාගේ Pro net එක', 'உங்கள் Pro net'],
 };
