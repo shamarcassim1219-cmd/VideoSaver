@@ -1,0 +1,1137 @@
+Resolving dependencies...
+Downloading packages...
++ args 2.7.0
++ async 2.13.1
++ boolean_selector 2.1.2
++ cached_network_image 3.4.1 (4.1.2 available)
++ cached_network_image_platform_interface 4.1.1 (5.0.5 available)
++ cached_network_image_web 1.3.1 (2.0.6 available)
++ characters 1.4.1
++ chewie 1.18.1
++ cli_util 0.6.2
++ clock 1.1.3
++ code_assets 2.2.0
++ collection 1.19.1
++ cross_file 0.3.5+5 (0.4.1 available)
++ crypto 3.0.8
++ cryptography 2.9.0
++ csslib 1.0.2
++ cupertino_icons 1.0.9 (2.0.0 available)
++ cupertino_ui 1.1.8
++ dbus 0.8.1
++ fake_async 1.3.3
++ ffi 2.2.0
++ ffi_leak_tracker 0.1.2
++ file 7.0.1
++ file_selector 1.1.0
++ file_selector_android 0.5.2+13
++ file_selector_ios 0.5.3+7
++ file_selector_linux 0.9.4+1
++ file_selector_macos 0.9.5+2
++ file_selector_platform_interface 2.7.0
++ file_selector_web 0.9.5
++ file_selector_windows 0.9.3+6
++ fixnum 1.1.1
++ flutter 0.0.0 from sdk flutter
++ flutter_cache_manager 3.6.0
++ flutter_contacts 1.1.9+2 (2.6.4 available)
++ flutter_lints 4.0.0 (6.0.0 available)
++ flutter_localizations 0.0.0 from sdk flutter
++ flutter_plugin_android_lifecycle 2.0.35
++ flutter_test 0.0.0 from sdk flutter
++ flutter_web_plugins 0.0.0 from sdk flutter
++ geolocator 13.0.4 (14.2.0 available)
++ geolocator_android 4.6.2 (5.3.1 available)
++ geolocator_apple 2.5.0
++ geolocator_platform_interface 4.5.0
++ geolocator_web 4.2.0
++ geolocator_windows 0.2.5 (0.3.1 available)
++ google_identity_services_web 0.3.3+1
++ google_sign_in 7.2.0
++ google_sign_in_android 7.2.20
++ google_sign_in_ios 6.4.1
++ google_sign_in_platform_interface 3.1.0
++ google_sign_in_web 1.1.3
++ hooks 2.2.0
++ html 0.15.8
++ http 1.7.0
++ http_parser 4.1.3
++ image_picker 1.2.4
++ image_picker_android 0.8.13+26
++ image_picker_for_web 3.1.1
++ image_picker_ios 0.8.13+16
++ image_picker_linux 0.2.2
++ image_picker_macos 0.2.2+1
++ image_picker_platform_interface 2.11.2
++ image_picker_windows 0.2.2
++ intl 0.20.3
++ jni 1.3.0
++ jni_flutter 1.1.1
++ jni_util 1.0.1
++ leak_tracker 11.0.2
++ leak_tracker_flutter_testing 3.0.10
++ leak_tracker_testing 3.0.2
++ lints 4.0.0 (6.1.0 available)
++ listen 1.0.1
++ logging 1.3.0
++ matcher 0.12.20
++ material_color_utilities 0.13.0 (0.13.1 available)
++ material_ui 1.14.0
++ meta 1.19.0
++ mime 2.1.0
++ nested 1.0.0
++ objective_c 9.6.4
++ octo_image 2.3.0
++ package_config 3.0.0
++ package_info_plus 10.2.2
++ package_info_plus_platform_interface 4.1.0
++ path 1.9.1
++ path_provider 2.1.7
++ path_provider_android 2.3.2
++ path_provider_foundation 2.6.1
++ path_provider_linux 2.2.3
++ path_provider_platform_interface 2.1.3
++ path_provider_windows 2.3.1
++ petitparser 7.4.0
++ platform 3.2.0
++ plugin_platform_interface 2.1.8
++ provider 6.1.6
++ pub_semver 2.2.1
++ record 5.2.1 (7.2.0 available)
++ record_android 1.5.2 (2.3.0 available)
++ record_darwin 1.2.2 (2.0.1 available)
+! record_linux 1.3.1 (overridden) (2.2.0 available)
++ record_platform_interface 1.6.0 (2.2.0 available)
++ record_use 1.1.1
++ record_web 1.3.0 (2.2.1 available)
++ record_windows 1.0.7 (2.4.0 available)
++ rxdart 0.28.0
++ shared_preferences 2.5.6
++ shared_preferences_android 2.5.5
++ shared_preferences_foundation 2.6.2
++ shared_preferences_linux 2.4.1
++ shared_preferences_platform_interface 2.4.2
++ shared_preferences_web 2.4.3
++ shared_preferences_windows 2.4.1
++ sky_engine 0.0.0 from sdk flutter
++ source_span 1.10.2
++ sqflite 2.4.8
++ sqflite_android 2.4.8
++ sqflite_common 2.5.19
++ sqflite_darwin 2.4.6
++ sqflite_platform_interface 2.4.4+1
++ stack_trace 1.12.2
++ stream_channel 2.1.4
++ string_scanner 1.4.1
++ synchronized 3.6.1+3
++ term_glyph 1.2.2
++ test_api 0.7.14 (0.7.16 available)
++ typed_data 1.4.0
++ url_launcher 6.3.3
++ url_launcher_android 6.3.36
++ url_launcher_ios 6.4.2
++ url_launcher_linux 3.2.3
++ url_launcher_macos 3.2.6
++ url_launcher_platform_interface 2.3.2
++ url_launcher_web 2.4.3
++ url_launcher_windows 3.1.7
++ uuid 4.7.0
++ vector_math 2.4.4
++ video_player 2.14.1
++ video_player_android 2.13.1
++ video_player_avfoundation 2.12.6
++ video_player_platform_interface 6.9.0
++ video_player_web 2.4.0
++ vm_service 15.4.0
++ wakelock_plus 1.8.2
++ wakelock_plus_platform_interface 1.7.0
++ web 1.1.2
++ win32 6.4.0
++ xdg_directories 1.1.0
++ xml 7.4.0
++ yaml 3.1.4
+Changed 149 dependencies!
+20 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+Analyzing lib...                                                
+
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/account_circle.dart:4:1 • deprecated_member_use
+warning • Unused import: 'bot_api.dart'. Try removing the import directive • lib/core/accounts.dart:3:8 • unused_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/ads.dart:4:1 • deprecated_member_use
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/foundation.dart'. Try removing the import directive • lib/core/bot_api.dart:5:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/brand_logo.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/christmas.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/flow.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/icon_grid.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/look.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/nav.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/nav_hide.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/note_ask.dart:2:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/packages.dart:2:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/pill_nav.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/plan_badge.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/risk.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/smooth_route.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/cupertino.dart' is deprecated and shouldn't be used. Use package:cupertino_ui/cupertino_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/theme.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/theme.dart:2:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/updater.dart:5:1 • deprecated_member_use
+   info • 'onPopInvoked' is deprecated and shouldn't be used. Use onPopInvokedWithResult instead. This feature was deprecated after v3.22.0-12.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/updater.dart:767:7 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/core/z_logo.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/main.dart:5:1 • deprecated_member_use
+warning • Unused import: 'package:flutter/services.dart'. Try removing the import directive • lib/main.dart:6:8 • unused_import
+warning • Unused import: 'package:shared_preferences/shared_preferences.dart'. Try removing the import directive • lib/main.dart:7:8 • unused_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/music/music_page.dart:14:1 • deprecated_member_use
+warning • A value for optional parameter 'n' isn't ever given. Try removing the unused parameter • lib/music/music_page.dart:211:39 • unused_element_parameter
+   info • 'of' is deprecated and shouldn't be used. Use TickerMode.valuesOf to get both enabled and forceFrames. This feature was deprecated after v3.35.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/music/music_people.dart:159:33 • deprecated_member_use
+   info • 'onReorder' is deprecated and shouldn't be used. Use the onReorderItem callback instead. The onReorderItem callback adjusts the newIndex parameter for a removed item at the oldIndex. This feature was deprecated after v3.41.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/music/music_player.dart:602:9 • deprecated_member_use
+warning • A value for optional parameter 'width' isn't ever given. Try removing the unused parameter • lib/music/music_rows.dart:12:120 • unused_element_parameter
+warning • A value for optional parameter 'radius' isn't ever given. Try removing the unused parameter • lib/music/music_rows.dart:366:44 • unused_element_parameter
+warning • The left operand can't be null, so the right operand is never executed. Try removing the operator and the right operand • lib/music/taste.dart:329:45 • dead_null_aware_expression
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/auth_screen.dart:3:1 • deprecated_member_use
+warning • Unused import: '../core/nav.dart'. Try removing the import directive • lib/screens/auth_screen.dart:13:8 • unused_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/blocked_screen.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/bot_pages.dart:1:1 • deprecated_member_use
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive • lib/screens/buy_screen.dart:3:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/buy_screen.dart:5:1 • deprecated_member_use
+warning • Unused import: '../core/v2ray_state.dart'. Try removing the import directive • lib/screens/buy_screen.dart:19:8 • unused_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/call_recorder_screen.dart:3:1 • deprecated_member_use
+   info • 'activeColor' is deprecated and shouldn't be used. Use activeThumbColor instead. This feature was deprecated after v3.31.0-2.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/call_recorder_screen.dart:193:44 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/chat_cards.dart:5:1 • deprecated_member_use
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive • lib/screens/chat_links.dart:3:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/chat_links.dart:6:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/chat_panel.dart:5:1 • deprecated_member_use
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive • lib/screens/chat_video_page.dart:5:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/chat_video_page.dart:8:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/chats_tab.dart:4:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/cmd_page.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/contact_screen.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/days_card.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/download_sheet.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/downloads_page.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/drop_gift.dart:4:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/forgot_password_screen.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/game_access.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/game_page.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/game_practice.dart:5:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/game_tools.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/gift_claim.dart:3:1 • deprecated_member_use
+   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/screens/gift_claim.dart:152:66 • deprecated_member_use
+   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/screens/gift_claim.dart:227:81 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/home_screen.dart:5:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/howto_page.dart:5:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/invite_screen.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/login_ask.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/login_wait_screen.dart:3:1 • deprecated_member_use
+   info • 'onPopInvoked' is deprecated and shouldn't be used. Use onPopInvokedWithResult instead. This feature was deprecated after v3.22.0-12.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/login_wait_screen.dart:86:7 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/notify_page.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/number_checker_screen.dart:1:1 • deprecated_member_use
+   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/screens/number_checker_screen.dart:172:57 • deprecated_member_use
+   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/screens/number_checker_screen.dart:208:52 • deprecated_member_use
+   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/screens/number_checker_screen.dart:208:148 • deprecated_member_use
+   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/screens/number_checker_screen.dart:259:101 • deprecated_member_use
+warning • The '!' will have no effect because the receiver can't be null. Try removing the '!' operator • lib/screens/number_checker_screen.dart:294:22 • unnecessary_non_null_assertion
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/offline_screen.dart:1:1 • deprecated_member_use
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive • lib/screens/pay_parts.dart:1:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/pay_parts.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/photo_editor.dart:5:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/player_screen.dart:4:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/poll_sheet.dart:4:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/present_screen.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/pro_page.dart:1:1 • deprecated_member_use
+warning • Unused import: '../core/look.dart'. Try removing the import directive • lib/screens/pro_page.dart:7:8 • unused_import
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive • lib/screens/profile_page.dart:3:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/profile_page.dart:6:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/promo_code_screen.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/refund_screen.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/settings_screen.dart:3:1 • deprecated_member_use
+   info • The import of 'package:flutter/services.dart' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/material.dart'. Try removing the import directive • lib/screens/settings_screen.dart:4:8 • unnecessary_import
+warning • Unused import: 'package:shared_preferences/shared_preferences.dart'. Try removing the import directive • lib/screens/settings_screen.dart:5:8 • unused_import
+warning • Unused import: 'pro_page.dart'. Try removing the import directive • lib/screens/settings_screen.dart:17:8 • unused_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/share_image_sheet.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/shell.dart:6:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/signup_otp_screen.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/sound_sticker_page.dart:7:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/splash_screen.dart:1:1 • deprecated_member_use
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive • lib/screens/spy_tools.dart:4:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/spy_tools.dart:7:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/steady_page.dart:4:1 • deprecated_member_use
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive • lib/screens/sticker_sheet.dart:2:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/sticker_sheet.dart:5:1 • deprecated_member_use
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive • lib/screens/support_screen.dart:5:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/support_screen.dart:8:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/telegram_add.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/telegram_manage.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/terms_screen.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/tg_account.dart:3:1 • deprecated_member_use
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive • lib/screens/tg_chat.dart:4:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/tg_chat.dart:7:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/tg_connect.dart:4:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/tg_media.dart:5:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/tg_tools.dart:3:1 • deprecated_member_use
+warning • Unused import: 'tg_account.dart'. Try removing the import directive • lib/screens/tg_tools.dart:9:8 • unused_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/tick.dart:2:1 • deprecated_member_use
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive • lib/screens/tools_pages.dart:5:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/tools_pages.dart:14:1 • deprecated_member_use
+warning • Unused import: '../core/flow.dart'. Try removing the import directive • lib/screens/tools_pages.dart:35:8 • unused_import
+   info • 'activeColor' is deprecated and shouldn't be used. Use activeThumbColor instead. This feature was deprecated after v3.31.0-2.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/tools_pages.dart:521:15 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/v2ray_page.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/video_call_page.dart:5:1 • deprecated_member_use
+warning • Returning a 'Future' without 'await' inside a try block. Try adding an 'await' • lib/screens/video_call_page.dart:101:21 • unawaited_return_in_try_block
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/voice_page.dart:5:1 • deprecated_member_use
+   info • The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive • lib/screens/wallet_screen.dart:3:8 • unnecessary_import
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/wallet_screen.dart:5:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/welcome_page.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/whats_new.dart:3:1 • deprecated_member_use
+warning • The declaration '_white' isn't referenced. Try removing the declaration of '_white' • lib/screens/whats_new.dart:154:7 • unused_element
+warning • A value for optional parameter 'turn' isn't ever given. Try removing the unused parameter • lib/screens/whats_new.dart:162:59 • unused_element_parameter
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/screens/whatsapp_manage.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/widgets/chat_translate.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/widgets/note_view.dart:4:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/widgets/otp_panel.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/widgets/plan_party.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/widgets/status_strip.dart:3:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/widgets/swipe_reply.dart:1:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/widgets/trim_bar.dart:3:1 • deprecated_member_use
+
+137 issues found. (ran in 13.0s)
+ANALYZE-OK
+
+::group::✅ Passing tests
+✅ 9_chats
+PHOTOS-ASKED [94711234567@s.whatsapp.net, 94771234567@s.whatsapp.net, 94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+PHOTO-LOADED null
+PHOTO-LOADED null
+PHOTO-LOADED null
+PHOTO-LOADED null
+PHOTO-LOADED null
+PHOTO-LOADED v1
+PHOTO-SHOWN 1
+✅ 1_login
+✅ L1_wait
+✅ L2_email
+✅ L3_paused
+✅ L4_note
+✅ L5_ask
+ASK-FLOW ok
+✅ L7_in
+WAIT-FLOW ok
+✅ 2_settings
+✅ 3_logout
+✅ gm_howto
+✅ gm_home
+✅ gm_overlay
+✅ gm_tool_macro
+✅ gm_tool_cross
+✅ gm_tool_heat
+✅ gm_tool_zoom
+✅ gm_tool_record
+✅ gm_tools
+✅ gm_guide0
+✅ gm_guide1
+✅ gm_guide2
+✅ gm_guide3
+✅ gm_guide4
+✅ gm_guide5
+✅ gm_nowifi
+✅ gm_said
+✅ gm_rules
+✅ gm_net
+✅ gm_stay
+✅ gm_report
+✅ gm_aim
+✅ gm_touch
+✅ pf_page
+✅ pf_name
+✅ pf_locked
+✅ pf_ways
+✅ pf_crop
+✅ 7_delete
+✅ B1_full
+FULL-FLOW ok
+✅ 9_code
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+✅ c1_contact
+✅ c2_new_chat
+✅ c3_edit
+✅ c4_edited
+✅ zc6_box
+✅ zd4_search
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+PHOTOS-ASKED [94711234567@s.whatsapp.net, 94771234567@s.whatsapp.net] open=null
+PHOTOS-ASKED [94770000055@s.whatsapp.net] open=null
+PHOTOS-ASKED [94770000001@s.whatsapp.net] open=true
+CHAT-LIVE rev=r1 wait=20
+CHAT-LIVE rev=r2 wait=20
+CHAT-LIVE rev=r2 wait=20
+✅ zd5_commands
+✅ Z0_splash
+✅ Z1_home
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+✅ Z1_other
+✅ Z1_light
+✅ Z1_dark
+✅ Z2_chats
+PHOTOS-ASKED [94711234567@s.whatsapp.net, 94771234567@s.whatsapp.net] open=null
+✅ Z3_songs
+✅ Z4_toolback
+✅ Z4_shell
+✅ Z5_about
+✅ Z7_telegram
+✅ p4_two_si
+✅ p4_two_light
+✅ pl_none
+✅ pl_pro
+✅ pl_premium
+✅ nw_d
+✅ nw_l
+✅ pt_premium
+✅ pt_premium_l
+✅ pt_pro
+✅ pt_pro_l
+✅ p4_kinds
+✅ tg_deleted
+✅ tg_edits
+✅ tg_ghost
+✅ tg_online
+✅ tg_words
+✅ tg_auto
+✅ tg_strangers
+✅ tg_search
+✅ tg_stories
+✅ tg_cleaner
+✅ tg_stats
+✅ tr_chat
+PHOTOS-ASKED [94770000005@s.whatsapp.net] open=true
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"94770000005@s.whatsapp.net","typing":"composing"}
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"94770000005@s.whatsapp.net","typing":"paused"}
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"94770000005@s.whatsapp.net","typing":"composing"}
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"94770000005@s.whatsapp.net","typing":"paused"}
+✅ tl_light_4
+✅ tl_dark_4
+✅ tl_find
+✅ tl_profile
+✅ tl_numbers
+✅ tg_chat
+✅ dr_newyear
+✅ dr_party
+✅ dr_love
+✅ dr_snow
+✅ Z8_awake
+✅ Z6_notify
+✅ c6_notg
+✅ c6_whatsnew
+✅ c6_dark
+✅ pl1_ask
+✅ pl2_thanks
+✅ pl3_dark
+✅ the poll comes up once, and once more after three days
+✅ v2ray_pick
+✅ v2ray_connected
+✅ v2ray_usedup
+✅ v2ray_notready
+✅ c5_welcome
+✅ 9_invite_row
+✅ 8_call
+✅ 9_statuses
+PHOTOS-ASKED [94711234567@s.whatsapp.net, 94771234567@s.whatsapp.net] open=null
+✅ rt_list
+LIST {device: phone-123456, locked: 0, archived: 0, rev: c1}
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+PHOTOS-ASKED [94770000009@s.whatsapp.net, 94770000007@s.whatsapp.net, 94770000008@s.whatsapp.net] open=null
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_story2
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_like
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_kept
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_likes
+✅ sw_strip
+✅ sw_plus
+✅ sw_text
+STATUS-POST 105
+✅ rt_story_end
+LIST {device: phone-123456, locked: 0, archived: 0, rev: c1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LINK-OPENED [{url: https://zanebot.online/x, useSafariVC: false, useWebView: false, enableJavaScript: true, enableDomStorage: true, universalLinksOnly: false, headers: {}}]
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+RINGS [Color(alpha: 1.0000, red: 0.6314, green: 0.6157, blue: 0.5882, colorSpace: ColorSpace.sRGB), Color(alpha: 1.0000, red: 0.9176, green: 0.8627, blue: 0.7765, colorSpace: ColorSpace.sRGB)]
+✅ p1_pro
+✅ p3_buy_en
+✅ p4_pro_en
+✅ p3_buy_si
+✅ p4_pro_si
+✅ p3_buy_ta
+✅ p4_pro_ta
+✅ p2_pro_free
+✅ rt_face
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000008@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_back
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+✅ rt_502
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000007@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_saved
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000007@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+CONTACT {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"94770000007@s.whatsapp.net","first":"Ruwan","last":"Silva","phone":true}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_info
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"94770000009@s.whatsapp.net","typing":"composing"}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"94770000009@s.whatsapp.net","typing":"paused"}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_forward
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_pick
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+
+Warning: A call to drag() with finder "Found 1 widget with text "Message 9": [
+  Text(null,
+  ╞═╦══ textSpan ═══
+    ║ TextSpan:
+    ║   inherit: true
+    ║   color: Color(alpha: 1.0000, red: 1.0000, green: 0.9922, blue:
+    ║     0.9765, colorSpace: ColorSpace.sRGB)
+    ║   size: 16.0
+    ║   height: 1.3x
+    ║   TextSpan:
+    ║     "Message 9"
+  , dependencies: [DefaultSelectionStyle, DefaultTextStyle, MediaQuery]),
+]" derived an Offset (Offset(61.3, 501.5)) that would not hit test on the specified widget.
+Maybe the widget is actually off-screen, or another widget is obscuring it, or the widget cannot receive pointer events.
+The finder corresponds to this RenderBox: RenderParagraph#70495 relayoutBoundary=up16
+The hit test result at that offset is: HitTestResult(RenderPointerListener#b7360@Offset(52.1, 17.5), RenderSemanticsGestureHandler#3e810@Offset(52.1, 17.5), RenderFlex#a26cc@Offset(60.1, 17.5), RenderPadding#ca96d@Offset(60.1, 23.5), RenderFlex#4473d@Offset(60.1, 23.5), RenderRepaintBoundary#0cfa5@Offset(60.1, 23.5), RenderIndexedSemantics#81d64@Offset(60.1, 23.5), RenderSliverList@(mainAxis: 312.5, crossAxis: 60.09375762939453), RenderSliverPadding@(mainAxis: 320.5, crossAxis: 68.09375762939453), RenderViewport#55fa3@Offset(68.1, 501.3), RenderIgnorePointer#4d90c@Offset(68.1, 501.3), RenderSemanticsAnnotations#707c0@Offset(68.1, 501.3), RenderPointerListener#89394@Offset(68.1, 501.3), RenderSemanticsGestureHandler#9b263@Offset(68.1, 501.3), RenderPointerListener#6c3bf@Offset(68.1, 501.3), _RenderScrollSemantics#4ed9d@Offset(68.1, 501.3), RenderClipRect#62901@Offset(68.1, 501.3), RenderStack#6b11c@Offset(68.1, 501.3), RenderFlex#1ff6a@Offset(68.1, 501.3), RenderConstrainedBox#63fe5@Offset(68.1, 501.3), RenderCustomMultiChildLayoutBox#e1a5d@Offset(68.1, 557.3), _RenderInkFeatures#4b59a@Offset(68.1, 557.3), RenderPhysicalModel#c6eb5@Offset(68.1, 557.3), RenderSemanticsAnnotations#0e582@Offset(68.1, 557.3), RenderRepaintBoundary#8b3e7@Offset(68.1, 557.3), RenderIgnorePointer#bec72@Offset(68.1, 557.3), RenderDecoratedBox#d292b@Offset(68.1, 557.3), RenderAnimatedOpacity#af9d0@Offset(68.1, 557.3), RenderAnimatedOpacity#d5142@Offset(68.1, 557.3), RenderRepaintBoundary#7fe4e@Offset(68.1, 557.3), RenderSemanticsAnnotations#f3e91@Offset(68.1, 557.3), RenderOffstage#da673@Offset(68.1, 557.3), RenderSemanticsAnnotations#3d2ef@Offset(68.1, 557.3), _RenderTheater#35e80@Offset(68.1, 557.3), RenderAbsorbPointer#26709@Offset(68.1, 557.3), RenderPointerListener#fc6d0@Offset(68.1, 557.3), RenderSemanticsAnnotations#5f22d@Offset(68.1, 557.3), RenderStack#0f474@Offset(68.1, 557.3), RenderConstrainedBox#c0f11@Offset(68.1, 557.3), RenderFittedBox#dda4b@Offset(61.3, 501.5), RenderSemanticsAnnotations#39151@Offset(61.3, 501.5), RenderSemanticsAnnotations#77b79@Offset(61.3, 501.5), RenderSemanticsAnnotations#94b39@Offset(61.3, 501.5), RenderTapRegionSurface#44d78@Offset(61.3, 501.5), RenderSemanticsAnnotations#8aaa3@Offset(61.3, 501.5), RenderSemanticsAnnotations#e8da1@Offset(61.3, 501.5), HitTestEntry<HitTestTarget>#0746a(_ReusableRenderView#b7691), HitTestEntry<HitTestTarget>#e640c(<AutomatedTestWidgetsFlutterBinding>))
+#0      WidgetController._getElementPoint (package:flutter_test/src/controller.dart:2164:25)
+#1      WidgetController.getCenter (package:flutter_test/src/controller.dart:1946:12)
+#2      WidgetController.drag (package:flutter_test/src/controller.dart:1603:7)
+#3      main.<anonymous closure> (file:///home/runner/work/VideoSaver/VideoSaver/test/preview_test.dart:1858:13)
+<asynchronous suspension>
+#4      main.shot.<anonymous closure>.<anonymous closure> (file:///home/runner/work/VideoSaver/VideoSaver/test/preview_test.dart:686:29)
+<asynchronous suspension>
+#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+#7      StackZoneSpecification._registerCallback.<anonymous closure> (package:stack_trace/src/stack_zone_specification.dart:114:42)
+<asynchronous suspension>
+To silence this warning, pass "warnIfMissed: false" to "drag()".
+To make this warning fatal, set WidgetController.hitTestWarningShouldBeFatal to true.
+
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_seen_wait
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_seen_hidden
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_seen_mine
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_read_light
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ rt_read_dark
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ bd_badges
+✅ ho_free
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+✅ ho_nomusic
+PHOTOS-ASKED [94770000008@s.whatsapp.net] open=null
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+✅ pro_part
+✅ ck_open
+PHOTOS-ASKED [kept@s.whatsapp.net] open=true
+✅ ac_circle
+PHOTOS-ASKED [94711234567@s.whatsapp.net, 94771234567@s.whatsapp.net, 94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+PHOTOS-ASKED [94711234567@s.whatsapp.net, 94771234567@s.whatsapp.net] open=null
+✅ tg_free
+✅ ht_list
+✅ ht_empty
+✅ rt_leave
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+PHOTOS-ASKED [94770000009@s.whatsapp.net, 94770000007@s.whatsapp.net, 94770000008@s.whatsapp.net] open=null
+LIST {device: phone-123456, locked: 0, archived: 0, live: 1, rev: l1, hold: 8}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+CHAT-POST /api/chat/leave {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"12036300000@g.us"}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: l1}
+✅ 9_cards
+PHOTOS-ASKED [94711234567@s.whatsapp.net, 94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net, 94771234567@s.whatsapp.net] open=null
+PHOTOS-ASKED [94770000000@s.whatsapp.net] open=true
+CARDS 1 1 1 1
+✅ 9_chat_live
+PHOTOS-ASKED [94770000001@s.whatsapp.net] open=true
+CHAT-LIVE rev=r1 wait=20
+CHAT-LIVE rev=r2 wait=20
+CHAT-ICONS [Color(alpha: 1.0000, red: 0.3255, green: 0.7412, blue: 0.9216, colorSpace: ColorSpace.sRGB)]
+CHAT-LIVE rev=r2 wait=20
+REACT m "❤️"
+✅ 9_cvpick
+✅ 9_cvstudio
+✅ 9_cvmade
+CV-STEPS [[0,500,0],[1,170,0],[2,170,0],[3,170,0],[4,1022,1],[5,662,0],[6,1226,2],[7,170,0],[8,170,0],[9,170,0],[10,1396,1],[10,1400,0]]
+CV-REQUEST true
+✅ music answers
+✅ music list
+✅ m1_artists
+✅ m1_home
+✅ m1_home_light
+✅ nt_none
+✅ nt_wide
+✅ nt_tall
+✅ nt_once
+✅ mx_mix
+✅ lk_chat
+PHOTOS-ASKED [94770000066@s.whatsapp.net] open=true
+✅ mx_mix_light
+✅ lk_chat_light
+PHOTOS-ASKED [94770000066@s.whatsapp.net] open=true
+✅ lk_draft
+PHOTOS-ASKED [94770000066@s.whatsapp.net] open=true
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"94770000066@s.whatsapp.net","typing":"composing"}
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"94770000066@s.whatsapp.net","typing":"paused"}
+✅ lk_search
+✅ how long ago
+✅ links and numbers in a message
+✅ m2_search
+✅ m2_search_light
+✅ m2_artists
+✅ m1_deck
+✅ m1_notch
+✅ m3_next
+✅ m3_black
+✅ m3_paused
+✅ m3_card
+✅ m3_full
+✅ m3_vinyl
+✅ m4_lyrics
+✅ xa_lyrics_abc
+✅ xa_karaoke
+✅ xa_karaoke_wait
+✅ xa_lyric_pick
+✅ xa_lyric_photo
+✅ xa_sleep
+✅ the music stops when this song ends
+✅ the words in Latin letters
+✅ xa_mysound
+✅ m5_queue
+✅ m6_liked
+✅ m2_search_open
+✅ n1_explore
+✅ n2_library
+✅ n3_friends
+✅ n4_boards
+✅ n3_friends_light
+✅ dr_channel
+✅ dr_chats
+PHOTOS-ASKED [94770000007@s.whatsapp.net] open=true
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"94770000007@s.whatsapp.net","typing":"composing"}
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"","token":"","jid":"94770000007@s.whatsapp.net","typing":"paused"}
+LIST {device: phone-123456, locked: 0, archived: 0, rev: c1}
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+PHOTOS-ASKED [94770000009@s.whatsapp.net, 94770000008@s.whatsapp.net] open=null
+LIST {device: phone-123456, locked: 0, archived: 0, live: 1, rev: l1, hold: 8}
+PHOTOS-ASKED [94770000007@s.whatsapp.net] open=true
+✅ k1_community_dark
+✅ k3_channel
+✅ k3_channel_dark
+✅ k5_news
+✅ k6_out
+✅ mk_person_a1
+✅ mk_person_a2
+✅ mk_members_l
+✅ k7_members
+✅ k8_picksong
+✅ r1_songs
+✅ r1_songs_dark
+✅ rows that never end, and nothing of yesterday
+✅ n5_join
+✅ n6_chat
+✅ n7_profile
+✅ n8_jam
+✅ n9_sound
+✅ n9_mix
+✅ n9_settings
+✅ xa_wrapped_photo
+✅ n9_wrapped
+✅ n9_bring
+✅ mood
+✅ a message goes again when the net was gone, never twice
+✅ the own vibe
+✅ Trending is new every time
+✅ sn1_off
+✅ sn2_on
+✅ sn2_pro
+✅ Pro (one app) opens SteadyNet, not only Premium
+✅ sn2_light
+✅ sn3_stuck
+✅ sn4_allow
+✅ sn5_games
+✅ sn6_report
+✅ sn8_iphone
+✅ sn9_shortcut
+✅ sn7_log
+✅ m8_home_down
+✅ m7_down
+✅ 9_voice
+✅ 8_line
+✅ 8_live
+✅ 8_support
+✅ 4_wallet
+✅ 5_offer
+✅ 5_update_new
+✅ 6_update_none
+✅ size steady
+SIZES steady seen
+✅ size steadyAllow
+SIZES steadyAllow seen
+✅ size steadyShortcut
+SIZES steadyShortcut seen
+✅ size auth
+SIZES auth seen
+✅ size wait
+SIZES wait seen
+✅ size email
+SIZES email seen
+✅ size mailfail
+SIZES mailfail seen
+✅ size ask
+SIZES ask seen
+✅ size paused
+SIZES paused seen
+✅ size banned
+SIZES banned seen
+✅ size old
+SIZES old seen
+✅ size offline
+SIZES offline seen
+✅ size bots
+SIZES bots seen
+✅ size settings
+SIZES settings seen
+✅ size game
+SIZES game seen
+✅ size gametools
+SIZES gametools seen
+✅ size gameguide
+SIZES gameguide seen
+✅ size wallet
+SIZES wallet seen
+✅ size topup
+SIZES topup seen
+✅ size buy
+SIZES buy seen
+✅ size pro
+SIZES pro seen
+✅ size invite
+SIZES invite seen
+✅ size forgot
+SIZES forgot seen
+✅ size code
+SIZES code seen
+✅ size manage
+SIZES manage seen
+✅ size homesong
+SIZES homesong seen
+✅ size homewa
+SIZES homewa seen
+✅ size homelink
+SIZES homelink seen
+✅ size chats
+SIZES chats seen
+✅ size cmd
+SIZES cmd seen
+✅ size player
+SIZES player seen
+✅ size auto
+SIZES auto seen
+✅ size help
+SIZES help seen
+✅ size about
+SIZES about seen
+✅ size splash
+SIZES splash seen
+✅ size contact
+SIZES contact seen
+✅ size welcome
+SIZES welcome seen
+✅ size search
+PHOTOS-ASKED [94770000009@s.whatsapp.net, 94770000007@s.whatsapp.net, 94770000008@s.whatsapp.net] open=null
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+SIZES search seen
+✅ size whatsnew
+SIZES whatsnew seen
+✅ size poll
+SIZES poll seen
+✅ size v2ray
+SIZES v2ray seen
+✅ size mhome
+SIZES mhome seen
+✅ size mexplore
+SIZES mexplore seen
+✅ size mlibrary
+SIZES mlibrary seen
+✅ size mfriends
+SIZES mfriends seen
+✅ size mboards
+SIZES mboards seen
+✅ size mjoin
+SIZES mjoin seen
+✅ size mchat
+SIZES mchat seen
+✅ size mperson
+SIZES mperson seen
+✅ size mchannel
+SIZES mchannel seen
+✅ size mmembers
+SIZES mmembers seen
+✅ size mpick
+SIZES mpick seen
+✅ size msound
+SIZES msound seen
+✅ size mmix
+SIZES mmix seen
+✅ size mset
+SIZES mset seen
+✅ size mwrap
+SIZES mwrap seen
+✅ size mkaraoke
+SIZES mkaraoke seen
+✅ size mlines
+SIZES mlines seen
+✅ size mbring
+SIZES mbring seen
+✅ size code2
+SIZES code2 seen
+✅ size iupdate
+SIZES iupdate seen
+✅ size t_telegram
+SIZES t_telegram seen
+✅ size t_secret
+SIZES t_secret seen
+✅ size t_stego
+SIZES t_stego seen
+✅ size t_boom
+SIZES t_boom seen
+✅ size t_prank
+SIZES t_prank seen
+✅ size t_password
+SIZES t_password seen
+✅ size t_bulk
+SIZES t_bulk seen
+✅ size t_replies
+SIZES t_replies seen
+✅ size t_commands
+SIZES t_commands seen
+✅ size t_check
+SIZES t_check seen
+✅ size t_sound
+SIZES t_sound seen
+✅ size t_video
+SIZES t_video seen
+✅ size t_call
+SIZES t_call seen
+✅ size t_seen
+SIZES t_seen seen
+✅ size t_report
+SIZES t_report seen
+✅ size t_tg
+SIZES t_tg seen
+✅ size t_deleted
+PHOTOS-ASKED [a@s.whatsapp.net] open=null
+SIZES t_deleted seen
+✅ size t_once
+SIZES t_once seen
+✅ size t_status
+PHOTOS-ASKED [94711234567@s.whatsapp.net, 94771234567@s.whatsapp.net] open=null
+SIZES t_status seen
+✅ size t_calls
+SIZES t_calls seen
+✅ size t_blocked
+SIZES t_blocked seen
+✅ size t_mine
+SIZES t_mine seen
+✅ size t_chat
+PHOTOS-ASKED [94770000000@s.whatsapp.net] open=true
+PHOTOS-ASKED [94770000000@s.whatsapp.net] open=true
+PHOTOS-ASKED [94770000000@s.whatsapp.net] open=true
+PHOTOS-ASKED [94770000000@s.whatsapp.net] open=true
+PHOTOS-ASKED [94770000000@s.whatsapp.net] open=true
+PHOTOS-ASKED [94770000000@s.whatsapp.net] open=true
+SIZES t_chat seen
+✅ keyboard steady
+✅ keyboard steadyAllow
+✅ keyboard steadyShortcut
+✅ keyboard auth
+KEYS auth 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 310 of 500)
+KEYS auth 360x800 box 1: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 369 of 500)
+✅ keyboard wait
+✅ keyboard email
+✅ keyboard mailfail
+✅ keyboard ask
+✅ keyboard paused
+✅ keyboard banned
+✅ keyboard old
+✅ keyboard offline
+✅ keyboard bots
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net] open=null
+✅ keyboard settings
+✅ keyboard game
+✅ keyboard gametools
+✅ keyboard gameguide
+✅ keyboard wallet
+✅ keyboard topup
+KEYS topup 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 139 of 500)
+✅ keyboard buy
+✅ keyboard pro
+✅ keyboard invite
+✅ keyboard forgot
+KEYS forgot 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 241 of 500)
+✅ keyboard code
+KEYS code 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 238 of 500)
+✅ keyboard manage
+✅ keyboard homesong
+PHOTOS-ASKED [94770000002@s.whatsapp.net] open=null
+✅ keyboard homewa
+✅ keyboard homelink
+KEYS homelink 360x640 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 196 of 340)
+KEYS homelink 360x720 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 196 of 420)
+KEYS homelink 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 196 of 500)
+KEYS homelink 412x915 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 196 of 615)
+✅ keyboard chats
+✅ keyboard cmd
+✅ keyboard player
+✅ keyboard auto
+✅ keyboard help
+KEYS help 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 479 of 500)
+✅ keyboard about
+✅ keyboard splash
+✅ keyboard contact
+✅ keyboard welcome
+✅ keyboard search
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+KEYS search 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 64 of 500)
+✅ keyboard whatsnew
+✅ keyboard poll
+✅ keyboard v2ray
+KEYS v2ray 360x800 box 0: BAD (focus at the tap true, after yes, same box true, keyboard false, bottom 189 of 500)
+✅ keyboard mhome
+✅ keyboard mexplore
+✅ keyboard mlibrary
+✅ keyboard mfriends
+✅ keyboard mboards
+✅ keyboard mjoin
+KEYS mjoin 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 290 of 500)
+✅ keyboard mchat
+KEYS mchat 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 478 of 500)
+✅ keyboard mperson
+✅ keyboard mchannel
+KEYS mchannel 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 478 of 500)
+✅ keyboard mmembers
+KEYS mmembers 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 113 of 500)
+✅ keyboard mpick
+KEYS mpick 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 113 of 500)
+✅ keyboard msound
+✅ keyboard mmix
+✅ keyboard mset
+✅ keyboard mwrap
+✅ keyboard mkaraoke
+✅ keyboard mlines
+✅ keyboard mbring
+KEYS mbring 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 223 of 500)
+✅ keyboard code2
+KEYS code2 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 306 of 500)
+✅ keyboard iupdate
+✅ keyboard t_telegram
+✅ keyboard t_secret
+KEYS t_secret 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 357 of 500)
+KEYS t_secret 360x800 box 1: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 430 of 500)
+✅ keyboard t_stego
+KEYS t_stego 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 484 of 500)
+KEYS t_stego 360x800 box 1: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 465 of 500)
+✅ keyboard t_boom
+KEYS t_boom 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 346 of 500)
+✅ keyboard t_prank
+✅ keyboard t_password
+KEYS t_password 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 241 of 500)
+KEYS t_password 360x800 box 1: BAD (focus at the tap true, after yes, same box true, keyboard false, bottom 408 of 500)
+✅ keyboard t_bulk
+✅ keyboard t_replies
+✅ keyboard t_commands
+✅ keyboard t_check
+KEYS t_check 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 147 of 500)
+✅ keyboard t_sound
+KEYS t_sound 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 465 of 500)
+✅ keyboard t_video
+KEYS t_video 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 190 of 500)
+✅ keyboard t_call
+KEYS t_call 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 178 of 500)
+✅ keyboard t_seen
+KEYS t_seen 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 231 of 500)
+✅ keyboard t_report
+✅ keyboard t_tg
+✅ keyboard t_deleted
+PHOTOS-ASKED [a@s.whatsapp.net] open=null
+✅ keyboard t_once
+✅ keyboard t_status
+PHOTOS-ASKED [94711234567@s.whatsapp.net, 94771234567@s.whatsapp.net] open=null
+✅ keyboard t_calls
+✅ keyboard t_blocked
+✅ keyboard t_mine
+✅ keyboard t_chat
+PHOTOS-ASKED [94770000000@s.whatsapp.net] open=true
+KEYS t_chat 360x800 box 0: fine (focus at the tap true, after yes, same box true, keyboard true, bottom 481 of 500)
+✅ promo code
+✅ log out with a bot
+✅ days inside a package
+✅ claim, then pay
+✅ a song that does not play is left out
+✅ help chat sends at once
+✅ update goes on after breaks
+UPDATE asked: [zanebot.online all, zanebot.online bytes=200000-, zanebot.online bytes=400000-]
+✅ a new version is asked about on Home
+PHOTOS-ASKED [94770000000@s.whatsapp.net, 94770000001@s.whatsapp.net, 94770000002@s.whatsapp.net] open=null
+✅ update with one tap in Settings
+UPDATE-TAP [keep, dlStatus, dlStart, dlStatus, dlStatus, verifyApk, canInstall, installSelf, install]
+✅ a small update waits in Settings with its size and starts nothing by itself
+✅ a tool with a risk says so once
+✅ pages stand there at once with what the phone keeps
+✅ a mention opens the status, and a heart follows WhatsApp
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+✅ emoji and stickers in the place of the keyboard
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"94711234567","token":"t","jid":"94770000009@s.whatsapp.net","typing":"composing"}
+TALL 484.49999999999994 -> 169.93999999999997
+CHAT-POST /api/chat/seen {"device":"phone-123456","did":"phone-123456","number":"94711234567","token":"t","jid":"94770000009@s.whatsapp.net","typing":"paused"}
+
+Warning: A call to tap() with finder "Found 1 widget with type "StickerBubble" (ignoring all but first): [
+  StickerBubble-[<'stk-STK'>](state: _StickerBubbleState#33358),
+]" derived an Offset (Offset(68.4, 659.5)) that would not hit test on the specified widget.
+Maybe the widget is actually off-screen, or another widget is obscuring it, or the widget cannot receive pointer events.
+The finder corresponds to this RenderBox: RenderConstrainedBox#073d6 relayoutBoundary=up22
+The hit test result at that offset is: HitTestResult(RenderPointerListener#851b8@Offset(56.0, 56.0), RenderSemanticsGestureHandler#249aa@Offset(56.0, 56.0), RenderPadding#9c383@Offset(56.0, 56.0), RenderFlex#89749@Offset(56.0, 56.0), RenderPadding#b9b32@Offset(60.0, 60.0), RenderDecoratedBox#b0243@Offset(60.0, 60.0), RenderConstrainedBox#5d5a2@Offset(60.0, 60.0), RenderAbsorbPointer#a2929@Offset(60.0, 60.0), RenderPointerListener#dbbec@Offset(60.0, 60.0), RenderSemanticsGestureHandler#b145e@Offset(60.0, 60.0), RenderStack#31951@Offset(60.0, 60.0), RenderPointerListener#29a78@Offset(60.0, 60.0), RenderSemanticsGestureHandler#4818e@Offset(60.0, 60.0), RenderFlex#d9bdd@Offset(68.0, 60.0), RenderPadding#372f5@Offset(68.0, 61.5), RenderFlex#f7daf@Offset(68.0, 61.5), RenderRepaintBoundary#ce762@Offset(68.0, 61.5), RenderIndexedSemantics#46dea@Offset(68.0, 61.5), RenderSliverList@(mainAxis: 137.0, crossAxis: 68.00000000000001), RenderSliverPadding@(mainAxis: 145.0, crossAxis: 76.00000000000001), RenderViewport#1fedf@Offset(76.0, 676.8), RenderIgnorePointer#9ce8d@Offset(76.0, 676.8), RenderSemanticsAnnotations#3b3a9@Offset(76.0, 676.8), RenderPointerListener#1a0cb@Offset(76.0, 676.8), RenderSemanticsGestureHandler#e32ba@Offset(76.0, 676.8), RenderPointerListener#8218f@Offset(76.0, 676.8), _RenderScrollSemantics#6daf0@Offset(76.0, 676.8), RenderClipRect#f859a@Offset(76.0, 676.8), RenderStack#62db0@Offset(76.0, 676.8), RenderFlex#87812@Offset(76.0, 676.8), RenderConstrainedBox#55114@Offset(76.0, 676.8), RenderCustomMultiChildLayoutBox#771cc@Offset(76.0, 732.8), _RenderInkFeatures#d9a27@Offset(76.0, 732.8), RenderPhysicalModel#fb661@Offset(76.0, 732.8), RenderDecoratedBox#b95f6@Offset(76.0, 732.8), RenderSemanticsAnnotations#c86a4@Offset(76.0, 732.8), RenderRepaintBoundary#850ac@Offset(76.0, 732.8), RenderIgnorePointer#b362e@Offset(76.0, 732.8), RenderDecoratedBox#1335f@Offset(76.0, 732.8), RenderAnimatedOpacity#7af01@Offset(76.0, 732.8), RenderAnimatedOpacity#c92c3@Offset(76.0, 732.8), RenderRepaintBoundary#9d735@Offset(76.0, 732.8), RenderSemanticsAnnotations#3bcbd@Offset(76.0, 732.8), RenderOffstage#c3c3f@Offset(76.0, 732.8), RenderSemanticsAnnotations#c1b1e@Offset(76.0, 732.8), _RenderTheater#249c8@Offset(76.0, 732.8), RenderAbsorbPointer#0624a@Offset(76.0, 732.8), RenderPointerListener#1940b@Offset(76.0, 732.8), RenderSemanticsAnnotations#cf9b3@Offset(76.0, 732.8), RenderStack#ff0be@Offset(76.0, 732.8), RenderConstrainedBox#de8c3@Offset(76.0, 732.8), RenderFittedBox#51546@Offset(68.4, 659.5), RenderSemanticsAnnotations#95372@Offset(68.4, 659.5), RenderSemanticsAnnotations#d7aab@Offset(68.4, 659.5), RenderSemanticsAnnotations#ffe1a@Offset(68.4, 659.5), RenderTapRegionSurface#189e8@Offset(68.4, 659.5), RenderSemanticsAnnotations#52143@Offset(68.4, 659.5), RenderSemanticsAnnotations#7a3c5@Offset(68.4, 659.5), HitTestEntry<HitTestTarget>#50c97(_ReusableRenderView#b7691), HitTestEntry<HitTestTarget>#e8a92(<AutomatedTestWidgetsFlutterBinding>))
+#0      WidgetController._getElementPoint (package:flutter_test/src/controller.dart:2164:25)
+#1      WidgetController.getCenter (package:flutter_test/src/controller.dart:1946:12)
+#2      WidgetController.tap (package:flutter_test/src/controller.dart:1079:7)
+#3      main.<anonymous closure>.<anonymous closure> (file:///home/runner/work/VideoSaver/VideoSaver/test/preview_test.dart:3630:15)
+<asynchronous suspension>
+#4      main.<anonymous closure> (file:///home/runner/work/VideoSaver/VideoSaver/test/preview_test.dart:3520:5)
+<asynchronous suspension>
+#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+#7      StackZoneSpecification._registerCallback.<anonymous closure> (package:stack_trace/src/stack_zone_specification.dart:114:42)
+<asynchronous suspension>
+To silence this warning, pass "warnIfMissed: false" to "tap()".
+To make this warning fatal, set WidgetController.hitTestWarningShouldBeFatal to true.
+
+PANEL KEEP [send arr2 1, fav, new Dogs arr1]
+✅ an open chat asks again at once when the app comes back
+PHOTOS-ASKED [94770000077@s.whatsapp.net] open=true
+✅ a chat that was read has no count when one goes back
+PHOTOS-ASKED [94711234567@s.whatsapp.net, 94770000031@s.whatsapp.net, 94771234567@s.whatsapp.net] open=null
+PHOTOS-ASKED [94770000031@s.whatsapp.net] open=true
+✅ a group where only admins write has no message box
+✅ photos lie in the chat like in WhatsApp
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+✅ a sticker from the tray keeps its picture
+PHOTOS-ASKED [94770000009@s.whatsapp.net] open=true
+STICKER sent=true same={REAL: tray1} asked=[]
+✅ forget
+✅ the two ends
+✅ the player lost its songs, or has another list
+EMPTY [play, set]
+✅ iPhone: back with a swipe
+SWIPE true
+✅ the bar is pulled
+BAR 5.573248407643312 14.426751592356688 2
+✅ the crop frame
+✅ photo editor
+EDITOR square 900x900 76788
+EDITOR turned 1200x900 line Color(alpha: 1.0000, red: 1.0000, green: 0.2314, blue: 0.1882, colorSpace: ColorSpace.sRGB)
+::endgroup::
+
+🎉 445 tests passed.
+TEST-EXIT 0
+TICK-OK
+PRIVACY-OK

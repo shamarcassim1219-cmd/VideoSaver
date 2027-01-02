@@ -1,0 +1,102 @@
+v24.24.0
+npm warn deprecated domexception@4.0.0: Use your platform's native DOMException instead
+
+> zanebot-server@1.0.0 postinstall
+> node patch-baileys.mjs
+
+baileys-caller: decoded voip/pkg/baileys_voip_bg.wasm
+[video-call] ready
+[video-call] picture and sound ready
+[video-call] media line ready
+[patch-baileys] no double tick before the phone has it
+[patch-baileys] status privacy is read
+
+added 138 packages, and audited 139 packages in 2s
+
+10 vulnerabilities (1 moderate, 9 high)
+
+To address all issues, run:
+  npm audit fix
+
+Run `npm audit` for details.
+npm warn install-scripts 2 packages have install scripts not yet covered by allowScripts:
+npm warn install-scripts   @whiskeysockets/baileys@7.2.3 (preinstall: node ./engine-requirements.js)
+npm warn install-scripts   protobufjs@7.6.6 (postinstall: node scripts/postinstall)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+library function network function
+Blocking on the main thread is very dangerous, see https://emscripten.org/docs/porting/pthreads.html#blocking-on-the-main-browser-thread
+call 1 ready in 2111 ms, start 0 | offer 174, event 16, event 1
+Blocking on the main thread is very dangerous, see https://emscripten.org/docs/porting/pthreads.html#blocking-on-the-main-browser-thread
+call 2 ready in 2404 ms, start 0 | event 16, offer 174, event 1
+ENGINE-EXIT 0
+COMMUNITY 51 checks, 0 wrong
+GUIDE 42 checks, 0 wrong
+[support ai] stopped an answer: untrue
+[support ai] stopped an answer: again
+[support ai] stopped an answer: again
+[support ai] stopped an answer: again
+[support ai] stopped an answer: untrue
+[support ai] stopped an answer: untrue
+[support ai] stopped an answer: untrue
+SAID You are number 2. We are away right now, and you are not forgotten: a notification comes when it is your turn.
+REPORTS PASSED: 33 checks, 0 bad
+[tgu] find: Error
+TELEGRAM PASSED: 174 checks, 0 bad
+TRANSLATE PASSED: 65 checks, 0 bad
+LIMITS PASSED: 36 checks, 0 bad
+[fcm] push is OFF: The push key is not on the server yet. Run: tools/vps.sh fcmkey FILE.json
+[94700000001] status from 94700000002
+[94700000001] status from 94700000002
+[94700000001] status from 94700000002
+[forward] failed: Error
+[forward] failed: Error
+CHAT PASSED: 117 checks, 0 bad
+HELPERS PASSED: 87 checks, 0 bad
+FAILS PASSED: 15 checks, 0 bad
+GAME RULES PASSED: 9 checks, 0 bad
+PLAN PASSED: 36 checks, 0 bad
+600 requests in 172 ms
+AUDIT PASSED: 2399 checks, 0 bad, 291 routes
+AUDIT-EXIT 0
+  Depends on vulnerable versions of domutils
+  node_modules/css-select
+
+domutils  <=4.0.2
+Severity: high
+domutils: Many nodes from deeply nested or wide documents cause excessive CPU use in removeSubsets() - https://github.com/advisories/GHSA-42h4-gpjh-8xhf
+domutils: Deeply nested documents make find() and findAll() take quadratic time - https://github.com/advisories/GHSA-qx47-vpjg-465w
+domutils: Deeply nested documents overflow the call stack during text extraction - https://github.com/advisories/GHSA-f3vc-4w2g-4762
+domutils: Deeply nested documents overflow the call stack in findOne(), existsOne() and getElementById() - https://github.com/advisories/GHSA-5pwf-qwq7-cwxj
+domutils: Comparing the positions of deeply nested nodes takes quadratic time - https://github.com/advisories/GHSA-pvqx-4ghw-x6gp
+domutils: Nested feed items multiply media objects in getFeed() - https://github.com/advisories/GHSA-67qx-9g9r-35qr
+fix available via `npm audit fix`
+node_modules/domutils
+  htmlparser2  3.4.0 - 10.1.0
+  Depends on vulnerable versions of domutils
+  node_modules/htmlparser2
+
+parse5  7.0.0 - 8.1.0
+Severity: high
+parse5: denial of service through incorrect low-surrogate pairing - https://github.com/advisories/GHSA-wp8c-jm64-5g84
+fix available via `npm audit fix`
+node_modules/parse5
+  parse5-htmlparser2-tree-adapter  7.0.0 - 7.1.0
+  Depends on vulnerable versions of parse5
+  node_modules/parse5-htmlparser2-tree-adapter
+  parse5-parser-stream  7.0.0 - 7.1.2
+  Depends on vulnerable versions of parse5
+  node_modules/parse5-parser-stream
+
+ws  8.0.0 - 8.23.3
+Severity: high
+ws: DoS via unaborted decompression after payload limit exceeded - https://github.com/advisories/GHSA-8862-65x6-997w
+ws: DoS via event loop blocking when parsing WebSocket frames - https://github.com/advisories/GHSA-25qv-j4h4-x525
+fix available via `npm audit fix`
+node_modules/ws
+
+10 vulnerabilities (1 moderate, 9 high)
+
+To address all issues, run:
+  npm audit fix
+videocall ok
