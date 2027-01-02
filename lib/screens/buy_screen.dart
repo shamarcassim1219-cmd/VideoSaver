@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/account_api.dart';
+import '../core/accounts.dart';
 import '../core/bot_api.dart';
 import '../core/chat_keep.dart';
 import '../core/game_mode.dart';
@@ -13,7 +14,6 @@ import '../core/lang.dart';
 import '../core/native.dart';
 import '../core/packages.dart';
 import '../core/plan_badge.dart';
-import '../core/look.dart';
 import '../core/steady.dart';
 import '../core/theme.dart';
 import '../core/v2ray_state.dart';
@@ -32,7 +32,8 @@ enum _Step { loading, plans, pay, pending, approved, rejected }
 class BuyScreen extends StatefulWidget {
   /// Opened from something locked: only the packages that have this part are listed first.
   final String? feature;
-  const BuyScreen({super.key, this.feature});
+  final bool premium; // Premium is shown first, whatever it was opened from
+  const BuyScreen({super.key, this.feature, this.premium = false});
   @override
   State<BuyScreen> createState() => _BuyScreenState();
 }
@@ -68,8 +69,6 @@ class _BuyScreenState extends State<BuyScreen> {
   /// The price after the promo code, the same rounding as the server (which decides the real price).
   double _finalOf(int i) => priceAfter(_amountOf(i), _percent);
 
-  Widget _tag(int i, {Color? color}) => PriceTag(now: _priceText(i), old: _fullText(i), percent: _finalOf(i) < _amountOf(i) ? _percent : 0, color: color);
-
   /// The price as the admin typed it, with the discount already taken off.
   String _priceText(int i) {
     final text = _fullText(i), now = _finalOf(i);
@@ -98,15 +97,19 @@ class _BuyScreenState extends State<BuyScreen> {
   }
 
   void _tap(int i) {
+    if (i == _open) return;
     HapticFeedback.selectionClick();
     setState(() {
-      if (_open == i) {
-        _open = -1;
-      } else {
-        _open = i;
-        _days = _ownDays(i);
-      }
+      _open = i;
+      _days = _ownDays(i);
     });
+  }
+
+  /// One package of the part that is shown is always chosen: the first one, until another is tapped.
+  void _ensure() {
+    if (_open >= 0 && _open < _offers.length && _kind(_open) == _now) return;
+    _open = _offers.indexWhere((o) => _kind(_offers.indexOf(o)) == _now);
+    if (_open >= 0) _days = _ownDays(_open);
   }
 
   List<String>? _feats(int i) => (_offers[i]['feats'] as List?)?.map((e) => e.toString()).toList(); // null = everything
@@ -124,159 +127,205 @@ class _BuyScreenState extends State<BuyScreen> {
   String get _now {
     final have = _have;
     if (_shown != null && have.contains(_shown)) return _shown!;
-    final f = widget.feature, own = f == null ? 'both' : f == 'tg' ? 'tg' : 'wa';
+    final f = widget.feature, own = f == null || widget.premium || planKind == 'pro' ? 'both' : f == 'tg' ? 'tg' : 'wa';
     return have.contains(own) ? own : have.contains('both') ? 'both' : have.isEmpty ? 'both' : have.first;
   }
 
-  /// Pro or Premium: '' = nothing is chosen yet, both stand there as two cards.
-  String _side = '';
   bool get _two => _have.contains('both') && _have.length > 1;
-  bool get _choosing => _two && _side.isEmpty;
 
   void _choose(String side) {
     HapticFeedback.selectionClick();
     final f = widget.feature;
-    setState(() {
-      _side = side;
-      _open = -1;
-      _shown = side != 'pro' ? 'both' : f == 'tg' && _have.contains('tg') || !_have.contains('wa') ? 'tg' : 'wa';
-    });
+    setState(() => _shown = side != 'pro' ? 'both' : f == 'tg' && _have.contains('tg') || !_have.contains('wa') ? 'tg' : 'wa');
   }
 
-  /// What a package of this kind opens ('wa', 'tg', 'both'); 'pro' = before one of the two apps is chosen.
+  /// What a package of this kind opens ('wa', 'tg', 'both').
   List<(IconData, String)> _items(String kind) {
     final extra = [
       if (Steady.here && !isIos) (Icons.network_check_rounded, 'SteadyNet Pro'),
       if (GameMode.here && const ['data', 'wifi', 'stuck'].any((t) => GameMode.rule(t) == 'pro')) (Icons.sports_esports_rounded, 'Game Mode Pro'),
     ];
-    if (kind == 'pro') return [(Icons.touch_app_rounded, tx('WhatsApp or Telegram')), (Icons.handyman_rounded, tx('All tools of that app')), ...extra];
     final mine = [for (var i = 0; i < _offers.length; i++) if (_kind(i) == kind) i];
     bool has(String k) => proTools.contains(k) && !toolsOff.contains(k) && !(isIos && k == 'callrec') && mine.every((i) => _has(i, k));
-    final more = [for (final k in proKnown) if (has(k) && !const {'chats', 'statuses', 'voice', 'vcall'}.contains(k)) k].length;
+    final shown = kind == 'wa' ? const {'chats', 'statuses'} : const <String>{};
+    final more = [for (final k in proKnown) if (has(k) && !shown.contains(k)) k].length;
+    // six short lines at most: the rest is counted
     return [
       if (kind != 'tg') (Icons.chat_rounded, kind == 'both' ? tx('All of WhatsApp') : tx('WhatsApp bot')),
       if (kind != 'wa') (Icons.send_rounded, tx('All of Telegram')),
-      if (kind != 'tg') ...[
-        if (has('chats')) ...[(Icons.visibility_off_rounded, tx('Read without blue ticks')), (Icons.delete_rounded, tx('Deleted messages'))],
-        if (has('statuses')) (Icons.donut_large_rounded, tx('See and save statuses')),
-        if (has('voice')) (Icons.record_voice_over_rounded, tx('Voice changer')),
-        if (has('vcall')) (Icons.video_call_rounded, tx('Video call')),
-        if (more > 0) (Icons.handyman_rounded, tx('{n} more tools', {'n': '$more'})),
-      ] else ...[
+      if (kind == 'both') (Icons.group_rounded, tx('{n} accounts at once', {'n': '${Accounts.max}'})),
+      if (kind == 'wa' && has('chats')) (Icons.delete_rounded, tx('Deleted messages')),
+      if (kind == 'wa' && has('statuses')) (Icons.donut_large_rounded, tx('See and save statuses')),
+      if (kind != 'tg' && more > 0) (Icons.handyman_rounded, tx('{n} more tools', {'n': '$more'})),
+      if (kind == 'tg') ...[
         (Icons.delete_rounded, tx('Deleted messages')),
         (Icons.visibility_off_rounded, tx('Ghost mode')),
         (Icons.amp_stories_rounded, tx('Stories')),
       ],
       ...extra,
-      if (kind == 'both' && !isIos && V2RayState.on.value) (Icons.vpn_lock_rounded, tx('More V2Ray data')),
     ];
   }
 
-  /// One of the two, in its own colour. [onTap] = it is to be chosen; without it only says what is inside.
-  Widget _card(String kind, {VoidCallback? onTap}) {
-    final gold = kind == 'both', dark = VC.dark;
-    final line = gold ? const Color(0xFFE2B04A) : const Color(0xFF9DBDE2);
-    final back = gold ? (dark ? const [Color(0xFF42321A), Color(0xFF1C1914)] : const [Color(0xFFFFF1D0), Color(0xFFFFFBF2)]) : (dark ? const [Color(0xFF26364A), Color(0xFF181A20)] : const [Color(0xFFE4EFFC), Color(0xFFFAFCFF)]);
-    final from = [for (var i = 0; i < _offers.length; i++) if (kind == 'pro' ? _kind(i) != 'both' : _kind(i) == kind) i]..sort((a, b) => _finalOf(a).compareTo(_finalOf(b)));
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(30),
-        clipBehavior: Clip.antiAlias,
-        child: Ink(
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), border: Border.all(color: line.withAlpha(onTap == null ? 110 : 200), width: 1.5), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: back)),
-          child: InkWell(
-            key: ValueKey('side-$kind'),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [
-                  PlanBadge(premium: gold, size: 30),
-                  const SizedBox(width: 12),
-                  if (onTap != null && from.isNotEmpty) Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerEnd, child: Text(tx('from {a}', {'a': _priceText(from.first)}), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: VC.text)))),
-                ]),
-                const SizedBox(height: 15),
-                LayoutBuilder(
-                  builder: (_, b) {
-                    final two = onTap == null && b.maxWidth > 300;
-                    return Wrap(spacing: 10, runSpacing: 11, children: [
-                      for (final (icon, t) in _items(kind))
-                        SizedBox(
-                          width: two ? (b.maxWidth - 10) / 2 : b.maxWidth,
-                          child: Row(children: [
-                            Icon(icon, size: onTap == null ? 18 : 20, color: line),
-                            SizedBox(width: onTap == null ? 8 : 12),
-                            Expanded(child: Text(t, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: onTap == null ? 13 : 15.5, height: 1.25, fontWeight: FontWeight.w500, color: VC.text))),
-                          ]),
-                        ),
-                    ]);
-                  },
-                ),
-                if (onTap != null) ...[
-                  const SizedBox(height: 17),
-                  Container(
-                    height: 50,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(25), gradient: LinearGradient(colors: gold ? const [Color(0xFFFFE3A3), Color(0xFFE0A93A)] : const [Color(0xFFF4F9FF), Color(0xFFAECBEB)])),
-                    child: Text(tx(gold ? 'Choose Premium' : 'Choose Pro'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: gold ? const Color(0xFF3A2605) : const Color(0xFF17283B))),
-                  ),
-                ],
-              ]),
+  bool get _gold => _now == 'both';
+  Color get _tone => _gold ? (VC.dark ? const Color(0xFFE2B04A) : const Color(0xFFA87410)) : (VC.dark ? const Color(0xFF9DBDE2) : const Color(0xFF45739F));
+  List<Color> get _soft => _gold ? (VC.dark ? const [Color(0xFF42321A), Color(0xFF1C1914)] : const [Color(0xFFFFF1D0), Color(0xFFFFFBF2)]) : (VC.dark ? const [Color(0xFF26364A), Color(0xFF181A20)] : const [Color(0xFFE4EFFC), Color(0xFFFAFCFF)]);
+
+  /// Pro | Premium: the light part slides under the one that is shown.
+  Widget _switch() => Container(
+        height: 58,
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(29), border: Border.all(color: VC.line)),
+        child: Stack(children: [
+          AnimatedAlign(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            alignment: _gold ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+            child: FractionallySizedBox(
+              widthFactor: .5,
+              heightFactor: 1,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 260),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), border: Border.all(color: _tone, width: 1.4), gradient: LinearGradient(colors: _soft)),
+              ),
             ),
           ),
-        ),
-      ),
-    );
-  }
+          Row(children: [
+            for (final (key, gold) in const [('pro', false), ('both', true)])
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: gold == _gold,
+                  child: InkWell(
+                    key: ValueKey('side-$key'),
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: gold == _gold ? null : () => _choose(key),
+                    child: Center(child: AnimatedOpacity(duration: const Duration(milliseconds: 260), opacity: gold == _gold ? 1 : .55, child: PlanBadge(premium: gold, size: 27))),
+                  ),
+                ),
+              ),
+          ]),
+        ]),
+      );
 
-  Widget _tabs() {
-    final have = [for (final k in _have) if (!_two || k != 'both') k], now = _now;
-    if (have.length < 2 || _two && _side != 'pro') return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Row(children: [
-        for (final (n, k) in have.indexed) ...[
-          if (n > 0) const SizedBox(width: 9),
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: k == now,
-              child: Material(
-                color: k == now ? VC.greenSoft : VC.card,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: k == now ? VC.green : VC.line, width: k == now ? 2 : 1)),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: ValueKey('kind-$k'),
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() {
-                      _shown = k;
-                      _open = -1;
-                    });
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
-                    child: Column(children: [
-                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        if (k != 'tg') const PlatformLogo('wa', size: 34),
-                        if (k == 'both') const SizedBox(width: 5),
-                        if (k != 'wa') const PlatformLogo('tg', size: 34),
+  /// Pro is for one of the two apps: which one.
+  Widget _apps() => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Row(children: [
+          for (final (n, k) in const ['wa', 'tg'].indexed) ...[
+            if (n > 0) const SizedBox(width: 10),
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: k == _now,
+                child: Material(
+                  color: VC.card,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: k == _now ? _tone : VC.line, width: k == _now ? 2 : 1)),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: ValueKey('kind-$k'),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _shown = k);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+                      child: Row(children: [
+                        PlatformLogo(k, size: 34),
+                        const SizedBox(width: 10),
+                        Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(k == 'wa' ? 'WhatsApp' : 'Telegram', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: VC.text)))),
                       ]),
-                      const SizedBox(height: 9),
-                      Text(k == 'wa' ? 'WhatsApp' : k == 'tg' ? 'Telegram' : tx('Both'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: VC.text)),
-                      const SizedBox(height: 7),
-                      FittedBox(fit: BoxFit.scaleDown, child: PlanBadge(premium: k == 'both', size: 20)),
-                    ]),
+                    ),
                   ),
                 ),
               ),
             ),
+          ],
+        ]),
+      );
+
+  /// What is inside, in the colour of the plan.
+  Widget _inside() => AnimatedContainer(
+        duration: const Duration(milliseconds: 260),
+        padding: const EdgeInsets.fromLTRB(18, 18, 14, 18),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), border: Border.all(color: _tone.withAlpha(110)), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _soft)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (!_two) Padding(padding: const EdgeInsets.only(bottom: 14), child: PlanBadge(premium: _gold, size: 27)),
+          LayoutBuilder(
+            builder: (_, b) => Wrap(spacing: 10, runSpacing: 13, children: [
+              for (final (icon, t) in _items(_now))
+                SizedBox(
+                  width: b.maxWidth > 270 ? (b.maxWidth - 10) / 2 : b.maxWidth,
+                  child: Row(children: [
+                    Icon(icon, size: 19, color: _tone),
+                    const SizedBox(width: 9),
+                    Expanded(child: Text(t, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, height: 1.25, fontWeight: FontWeight.w500, color: VC.text))),
+                  ]),
+                ),
+            ]),
           ),
-        ],
-      ]),
+        ]),
+      );
+
+  double _perDay(int i) => _ownDays(i) <= 0 ? 0 : priceAfter(_listPrice(i), _percent) / _ownDays(i);
+
+  /// The packages side by side: the days, and what they cost.
+  Widget _tiles() {
+    final mine = [for (var i = 0; i < _offers.length; i++) if (_kind(i) == _now) i];
+    final low = [...mine.where((i) => _perDay(i) > 0)]..sort((a, b) => _perDay(a).compareTo(_perDay(b)));
+    final best = low.length > 1 && _perDay(low.first) < _perDay(low[1]) ? low.first : -1;
+    return LayoutBuilder(builder: (_, b) {
+      final cols = mine.length < 4 && (b.maxWidth > 300 || mine.length < 3) ? mine.length.clamp(1, 3) : 2;
+      final w = (b.maxWidth - 10 * (cols - 1)) / cols;
+      return Wrap(spacing: 10, runSpacing: 10, children: [for (final i in mine) SizedBox(width: w, child: _tile(i, i == best))]);
+    });
+  }
+
+  Widget _tile(int i, bool best) {
+    final on = i == _open, days = _ownDays(i), now = priceAfter(_listPrice(i), _percent), cut = now < _listPrice(i);
+    final text = '${_offers[i]['price'] ?? ''}';
+    final card = Semantics(
+      button: true,
+      selected: on,
+      child: GestureDetector(
+        key: ValueKey('pack-$i'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _tap(i),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          height: 154 * MediaQuery.textScalerOf(context).scale(10) / 10,
+          padding: const EdgeInsets.fromLTRB(8, 10, 8, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: on ? _tone : VC.line, width: on ? 2.2 : 1),
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: on ? _soft : [VC.card, VC.card]),
+          ),
+          child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Padding(padding: const EdgeInsets.only(top: 4), child: Text('${_offers[i]['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VC.sub))),
+            Column(children: [
+              Text('$days', style: TextStyle(fontSize: 34, height: 1, letterSpacing: -1, fontWeight: FontWeight.w800, color: VC.text)),
+              Text(days == 1 ? tx('day') : tx('days'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
+            ]),
+            Column(children: [
+              if (cut) FittedBox(child: Text(text, style: TextStyle(fontSize: 12, color: VC.sub, decoration: TextDecoration.lineThrough, decorationColor: VC.red))),
+              FittedBox(child: Text(cut ? _inText(text, now) : text, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: on ? _tone : VC.text))),
+            ]),
+          ]),
+        ),
+      ),
     );
+    if (!best) return card;
+    return Stack(clipBehavior: Clip.none, fit: StackFit.passthrough, alignment: Alignment.topCenter, children: [
+      card,
+      Positioned(
+        top: -9,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(color: _tone, borderRadius: BorderRadius.circular(10)),
+          child: Text(tx('Best price'), maxLines: 1, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: VC.dark ? const Color(0xFF1C1914) : Colors.white)),
+        ),
+      ),
+    ]);
   }
 
   /// Claims the offer for everybody: the prices go down at once.
@@ -554,18 +603,16 @@ class _BuyScreenState extends State<BuyScreen> {
         builder: (context) => PopScope(
           // after Pro was turned on, the phone's back button reports it too
           // and on the Pay step it goes back to the packages
-          canPop: _step != _Step.approved && _step != _Step.pay && !(_step == _Step.plans && _side.isNotEmpty),
+          canPop: _step != _Step.approved && _step != _Step.pay,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
             if (_step == _Step.pay) return setState(() => _step = _Step.plans);
-            if (_step == _Step.plans && _side.isNotEmpty) return setState(() => _side = ''); // back to the two cards
             Navigator.of(context).pop(true);
           },
           child: Scaffold(
-          appBar: AppBar(title: Text(tr('buyPlan'), style: const TextStyle(fontWeight: FontWeight.w700))),
+          appBar: AppBar(title: Text(_step == _Step.pay ? tx('Pay') : tr('buyPlan'), style: const TextStyle(fontWeight: FontWeight.w700))),
           body: Column(children: [
             if (_waiting) LinearProgressIndicator(minHeight: 2, color: VC.green, backgroundColor: Colors.transparent),
-            if (_step != _Step.loading) PaySteps(_step == _Step.plans ? 0 : _step == _Step.pay ? 1 : 2),
             Expanded(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 300),
@@ -588,27 +635,70 @@ class _BuyScreenState extends State<BuyScreen> {
         _Step.rejected => _result(false),
       };
 
-  Widget _plans() => ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
-        if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_err!, style: TextStyle(color: VC.red))),
-        if (_last?['status'] == 'rejected')
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: VC.red.withAlpha(30), borderRadius: BorderRadius.circular(14)),
-            child: Text(tr('lastRejected', {'reason': (_last!['reason'] ?? '').toString()}), style: TextStyle(color: VC.red)),
+  Widget _plans() {
+    _ensure();
+    final i = _open, cheaper = i < 0 ? -1 : _cheaper(i), ticket = _promo != null || _forAll != null;
+    return Column(children: [
+      Expanded(
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), children: [
+          if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_err!, style: TextStyle(color: VC.red))),
+          if (_last?['status'] == 'rejected')
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: VC.red.withAlpha(30), borderRadius: BorderRadius.circular(14)),
+              child: Text(tr('lastRejected', {'reason': (_last!['reason'] ?? '').toString()}), style: TextStyle(color: VC.red)),
+            ),
+          if (_two) _switch(),
+          if (!_gold && _have.contains('wa') && _have.contains('tg')) _apps(),
+          if (ticket) Padding(padding: const EdgeInsets.only(bottom: 14), child: _promoCard()),
+          if (i >= 0) ...[
+            _inside(),
+            const SizedBox(height: 20),
+            _tiles(),
+            _special(i),
+            if (_maxDays(i) > _ownDays(i)) ...[const SizedBox(height: 14), VCard(child: DaysPicker(days: _daysOf(i), min: _ownDays(i), max: _maxDays(i), onChanged: (d) => setState(() => _days = d)))],
+            if (cheaper >= 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: InkWell(
+                  onTap: () => _tap(cheaper),
+                  child: Text(tx('{p} gives you {n} days for {a}', {'p': '${_offers[cheaper]['name']}', 'n': '${_ownDays(cheaper)}', 'a': '${_offers[cheaper]['price']}'}),
+                      textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _tone)),
+                ),
+              ),
+          ] else if (_err == null)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text(tx('No package has this right now.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
+          if (!ticket) Padding(padding: const EdgeInsets.only(top: 10), child: _promoCard()),
+        ]),
+      ),
+      if (i >= 0)
+        _bar(
+          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FittedBox(fit: BoxFit.scaleDown, child: Text(_priceText(i), key: const ValueKey('total'), style: TextStyle(fontSize: 23, height: 1.15, letterSpacing: -.5, fontWeight: FontWeight.w800, color: VC.text))),
+            Text(_dayText(_daysOf(i)), style: TextStyle(fontSize: 13, color: VC.sub)),
+          ]),
+          tx('Continue'),
+          () => _go(i),
+        ),
+    ]);
+  }
+
+  /// The price on the left and the way on, always in sight.
+  Widget _bar(Widget left, String label, VoidCallback go) => DecoratedBox(
+        decoration: BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line, width: .8))),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 12, 20, 12),
+            child: Row(children: [
+              Expanded(flex: 4, child: left),
+              const SizedBox(width: 12),
+              Expanded(flex: 6, child: PlanButton(label, gold: _gold, onPressed: go)),
+            ]),
           ),
-        _promoCard(),
-        const SizedBox(height: 10),
-        if (_choosing)
-          // who has Pro already is shown the bigger one first
-          for (final k in planKind == 'pro' ? const ['both', 'pro'] : const ['pro', 'both']) _card(k == 'pro' && !(_have.contains('wa') && _have.contains('tg')) ? _have.firstWhere((x) => x != 'both') : k, onTap: () => _choose(k)),
-        if (!_choosing) _tabs(),
-        if (!_choosing && _offers.isNotEmpty) _card(_now),
-        if (_err == null && _offers.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text(tx('No package has this right now.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
-        if (!_choosing)
-          for (var i = 0; i < _offers.length; i++)
-            if (_kind(i) == _now) _package(i),
-      ]);
+        ),
+      );
 
   /// A ticket (to claim, or the code this phone has), and a way to type a code.
   Widget _promoCard() {
@@ -653,136 +743,83 @@ class _BuyScreenState extends State<BuyScreen> {
     );
   }
 
-  /// One package: the logos of its bots, what is inside and what stays locked, the price.
-  Widget _package(int i) {
-    final o = _offers[i], feats = _feats(i), all = feats == null;
-    final open = _open == i, cheaper = open ? _cheaper(i) : -1;
-    final accent = VC.green;
-    final tools = (feats ?? const <String>[]).where((k) => !packageBots.any((b) => b.$1 == k)).toList();
+  /// A package with only some of the tools says itself which ones.
+  Widget _special(int i) {
+    final feats = _feats(i);
+    if (feats == null) return const SizedBox.shrink();
+    final tools = feats.where((k) => !packageBots.any((b) => b.$1 == k)).toList();
+    final usual = proKnown.every((k) => !proTools.contains(k) || toolsOff.contains(k) || tools.contains(k));
+    if (_kind(i) == 'tg' || usual) return const SizedBox.shrink();
     Widget line(bool on, String text) => Padding(
-          padding: const EdgeInsets.only(top: 5),
+          padding: const EdgeInsets.only(top: 7),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(on ? Icons.check_circle_rounded : Icons.lock_rounded, size: 17, color: on ? VC.green : VC.chevron),
+            Icon(on ? Icons.check_circle_rounded : Icons.lock_rounded, size: 17, color: on ? _tone : VC.chevron),
             const SizedBox(width: 8),
             Expanded(child: Text(text, style: TextStyle(fontSize: 13.5, color: on ? VC.text : VC.sub))),
           ]),
         );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: VC.card,
-        borderRadius: BorderRadius.circular(26),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(26),
-          onTap: () => _tap(i),
-          child: Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(26), border: Border.all(color: open ? accent : all ? accent.withAlpha(150) : VC.line, width: open ? 2.4 : all ? 1.6 : 1)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                for (final b in packageBots)
-                  if (_has(i, b.$1)) Padding(padding: const EdgeInsets.only(right: 6), child: PlatformLogo(b.$1, size: 36)),
-                const Spacer(),
-                PlanBadge(premium: _kind(i) == 'both'),
-              ]),
-              const SizedBox(height: 12),
-              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(o['name'].toString(), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                    Text(_dayText(_daysOf(i)), style: TextStyle(color: VC.sub)),
-                  ]),
-                ),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  _tag(i, color: accent),
-                ]),
-              ]),
-              // the table above says what the usual ones hold; only a package with some of the tools says it itself
-              if (!all && !(_kind(i) == 'tg' || proKnown.every((k) => !proTools.contains(k) || toolsOff.contains(k) || tools.contains(k)))) ...[
-                const SizedBox(height: 6),
-                for (final b in packageBots) if (_has(i, b.$1)) line(true, b.$1 == 'tg' ? tx('Telegram and all its tools') : b.$2),
-                if (tools.isNotEmpty) line(true, tools.length > 9 && !proKnown.any((k) => proTools.contains(k) && !toolsOff.contains(k) && !tools.contains(k)) ? tx('All WhatsApp tools') : tools.map(featureName).join(', ')) else if (_has(i, 'wa')) line(false, tx('WhatsApp Pro tools')),
-              ],
-              AnimatedSize(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: !open
-                    ? const SizedBox(width: double.infinity)
-                    : Padding(
-                        padding: const EdgeInsets.only(top: 16),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          if (_maxDays(i) > _ownDays(i)) DaysPicker(days: _daysOf(i), min: _ownDays(i), max: _maxDays(i), onChanged: (d) => setState(() => _days = d)),
-                          if (cheaper >= 0)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4, bottom: 4),
-                              child: Text(tx('{p} gives you {n} days for {a}', {'p': '${_offers[cheaper]['name']}', 'n': '${_ownDays(cheaper)}', 'a': '${_offers[cheaper]['price']}'}),
-                                  textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: VC.green)),
-                            ),
-                          const SizedBox(height: 10),
-                          GreenButton('${tx('Continue')}  ·  ${_priceText(i)}', onPressed: () => _go(i)),
-                        ]),
-                      ),
-              ),
-            ]),
-          ),
-        ),
-      ),
+      padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+      child: Column(children: [
+        for (final b in packageBots) if (_has(i, b.$1)) line(true, b.$1 == 'tg' ? tx('Telegram and all its tools') : b.$2),
+        if (tools.isNotEmpty) line(true, tools.map(featureName).join(', ')) else if (_has(i, 'wa')) line(false, tx('WhatsApp Pro tools')),
+      ]),
     );
   }
 
   Widget _pay() {
     final o = _offers[_offer], price = _finalOf(_offer), way = _way;
     final short = way < 0 && !_enough;
+    final gold = _kind(_offer) == 'both', ink = gold ? const Color(0xFF3A2605) : const Color(0xFF17283B);
     return Column(children: [
       Expanded(
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 2, 20, 16), children: [
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 16), children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
+            padding: const EdgeInsets.fromLTRB(22, 20, 20, 20),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(28),
-              gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card),
+              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: gold ? const [Color(0xFFFFEFC6), Color(0xFFE6B650)] : const [Color(0xFFF4F9FF), Color(0xFFA9C8EA)]),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${o['name']}  ·  ${_dayText(_daysOf(_offer))}', style: const TextStyle(color: VC.onCardSub, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 6),
+              Row(children: [
+                Expanded(child: Text('${o['name']}  ·  ${_dayText(_daysOf(_offer))}', style: TextStyle(color: ink.withAlpha(190), fontSize: 15, fontWeight: FontWeight.w700))),
+                const SizedBox(width: 10),
+                PlanBadge(premium: gold, size: 24),
+              ]),
+              const SizedBox(height: 14),
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 300),
                 child: Row(key: ValueKey(_priceText(_offer)), crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_priceText(_offer), style: const TextStyle(color: VC.onCard, fontSize: 36, height: 1.1, letterSpacing: -1, fontWeight: FontWeight.w800)))),
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_priceText(_offer), style: TextStyle(color: ink, fontSize: 40, height: 1.1, letterSpacing: -1.2, fontWeight: FontWeight.w800)))),
                   if (price < _amountOf(_offer)) ...[
                     const SizedBox(width: 10),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 5),
-                      child: Text(_fullText(_offer), style: const TextStyle(color: VC.onCardSub, fontSize: 16, decoration: TextDecoration.lineThrough, decorationColor: VC.onCardSub)),
-                    ),
+                    Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(_fullText(_offer), style: TextStyle(color: ink.withAlpha(170), fontSize: 16, decoration: TextDecoration.lineThrough, decorationColor: ink.withAlpha(170)))),
                   ],
                 ]),
               ),
             ]),
           ),
-          if (_amountOf(_offer) > 0) ...[const SizedBox(height: 12), _promoCard()],
-          const SizedBox(height: 18),
+          if (_amountOf(_offer) > 0) ...[const SizedBox(height: 10), _promoCard()],
+          const SizedBox(height: 16),
           SectionLabel(tr('payMethod')),
-          if (_walletOk)
-            PayWay(
-              icon: Icons.account_balance_wallet_rounded,
-              name: tx('Wallet'),
-              sub: walletMoney(_bal, _cur),
-              on: way < 0,
-              onTap: () => _pick(-1),
-            ),
-          for (var i = 0; i < _methods.length; i++)
-            PayWay(
-              icon: payIcon('${_methods[i]['kind'] ?? ''}'),
-              name: '${_methods[i]['name']}',
-              on: way == i,
-              onTap: () => _pick(i),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                PayDetails(_methods[i]),
-                const SizedBox(height: 12),
-                RefField(_ref),
-                if (_methods[i]['needSlip'] != false) ...[const SizedBox(height: 10), SlipBox(slip: _slip, onTap: _pickSlip)],
+          PayTiles(
+            ways: [
+              if (_walletOk) (-1, Icons.account_balance_wallet_rounded, tx('Wallet')),
+              for (var i = 0; i < _methods.length; i++) (i, payIcon('${_methods[i]['kind'] ?? ''}'), '${_methods[i]['name']}'),
+            ],
+            at: way,
+            onTap: _pick,
+          ),
+          const SizedBox(height: 14),
+          if (way >= 0)
+            PayForm(method: _methods[way], ref: _ref, slip: _slip, onSlip: _pickSlip)
+          else if (_walletOk)
+            VCard(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+              child: Column(children: [
+                _sum(tr('walletBalance'), walletMoney(_bal, _cur), VC.text),
+                Divider(height: 1, color: VC.rowLine),
+                short ? _sum(tx('Still needed'), walletMoney(price - _bal, _cur), VC.red) : _sum(tx('Left after this'), walletMoney(_bal - price, _cur), VC.text),
               ]),
             ),
           if (!_walletOk && _methods.isEmpty) Text(tr('notAvailableNow'), style: TextStyle(color: VC.sub)),
@@ -794,14 +831,22 @@ class _BuyScreenState extends State<BuyScreen> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
             child: way >= 0
-                ? GreenButton(tx('I have paid'), busy: _sending, onPressed: _submit)
+                ? PlanButton(tx('I have paid'), gold: gold, busy: _sending, onPressed: _submit)
                 : short
-                    ? GreenButton(tx('Add {a} to the wallet', {'a': walletMoney(price - _bal, _cur)}), onPressed: () => _topUpFirst(price - _bal))
-                    : GreenButton(tx('Pay {a}', {'a': walletMoney(price, _cur)}), busy: _paying, onPressed: _payWallet),
+                    ? PlanButton(tx('Add {a} to the wallet', {'a': walletMoney(price - _bal, _cur)}), gold: gold, onPressed: () => _topUpFirst(price - _bal))
+                    : PlanButton(tx('Pay {a}', {'a': walletMoney(price, _cur)}), gold: gold, busy: _paying, onPressed: _payWallet),
           ),
         ),
     ]);
   }
+
+  Widget _sum(String a, String b, Color c) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 13),
+        child: Row(children: [
+          Expanded(child: Text(a, style: TextStyle(fontSize: 14.5, color: VC.sub))),
+          Text(b, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: c)),
+        ]),
+      );
 
   Widget _pending() => Padding(
         padding: const EdgeInsets.all(28),

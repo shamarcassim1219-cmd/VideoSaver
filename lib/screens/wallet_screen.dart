@@ -36,6 +36,13 @@ String walletWhen(int ms) {
   return '${d.day} ${_months[d.month - 1]} ${d.year}, $h:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'AM' : 'PM'}';
 }
 
+/// "Today", "Yesterday" or "21 Dec 2026".
+String walletDay(int ms) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms), n = DateTime.now();
+  final back = DateTime(n.year, n.month, n.day).difference(DateTime(d.year, d.month, d.day)).inHours;
+  return back < 12 ? tx('Today') : back < 36 ? tx('Yesterday') : '${d.day} ${_months[d.month - 1]} ${d.year}';
+}
+
 /// The balance shown on the Settings row; refreshed when Settings opens and when the wallet page closes.
 class WalletInfo extends ValueNotifier<String> {
   WalletInfo._() : super('');
@@ -142,36 +149,56 @@ class _WalletScreenState extends State<WalletScreen> {
     final hist = ((_w!['history'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
     final pending = _w!['pendingTopup'] == true;
     return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 28), physics: const AlwaysScrollableScrollPhysics(), children: [
-      Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
-          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Icon(Icons.account_balance_wallet_rounded, color: VC.onCardSub, size: 20),
-            const SizedBox(width: 8),
-            Text(tr('walletBalance'), style: const TextStyle(color: VC.onCardSub, fontWeight: FontWeight.w600)),
-          ]),
-          const SizedBox(height: 8),
-          Text(walletMoney(_bal, _cur), style: const TextStyle(color: VC.onCard, fontSize: 34, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 16),
-          Row(children: [
-            Expanded(
-              child: SizedBox(
-                height: 46,
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: VC.onCard, foregroundColor: const Color(0xFFF5EADA), padding: const EdgeInsets.symmetric(horizontal: 8)),
-                  onPressed: pending ? null : () => _topUp(),
-                  icon: const Icon(Icons.add_rounded),
-                  label: FittedBox(child: Text(tr('walletTopUp'), style: const TextStyle(fontWeight: FontWeight.w800))),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card)),
+          child: Stack(children: [
+            // two soft rings, like on a bank card
+            for (final (r, x, y) in const [(150.0, -46.0, -58.0), (96.0, 54.0, -40.0)])
+              Positioned(right: x, top: y, child: Container(width: r, height: r, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0x1F221C14), width: 18)))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(tr('walletBalance'), style: const TextStyle(color: VC.onCardSub, fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(walletMoney(_bal, _cur), style: const TextStyle(color: VC.onCard, fontSize: 46, height: 1.1, letterSpacing: -1.6, fontWeight: FontWeight.w800))),
+                const SizedBox(height: 26),
+                SizedBox(
+                  height: 54,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: VC.onCard, disabledBackgroundColor: VC.onCardSub, foregroundColor: const Color(0xFFF5EADA), disabledForegroundColor: const Color(0xFFF5EADA), shape: const StadiumBorder()),
+                    onPressed: pending ? null : () => _topUp(),
+                    icon: const Icon(Icons.add_rounded),
+                    label: FittedBox(child: Text(tx('Add money'), style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800))),
+                  ),
                 ),
-              ),
+              ]),
             ),
           ]),
-        ]),
+        ),
       ),
+      if (!pending)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Row(children: [
+            for (final (i, a) in const [500, 1000, 2000].indexed) ...[
+              if (i > 0) const SizedBox(width: 9),
+              Expanded(
+                child: Material(
+                  color: VC.card,
+                  shape: StadiumBorder(side: BorderSide(color: VC.line)),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: ValueKey('add-$a'),
+                    onTap: () => _topUp(a.toDouble()),
+                    child: Padding(padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 6), child: FittedBox(fit: BoxFit.scaleDown, child: Text('+ ${walletMoney(a, _cur)}', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: VC.text)))),
+                  ),
+                ),
+              ),
+            ],
+          ]),
+        ),
       if (pending)
         Padding(
           padding: const EdgeInsets.only(top: 12),
@@ -191,16 +218,32 @@ class _WalletScreenState extends State<WalletScreen> {
           child: Text(tr('walletNoHistory'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
         )
       else
-        VCard(
-          padding: EdgeInsets.zero,
-          child: Column(children: [
-            for (var i = 0; i < hist.length; i++) ...[
-              if (i > 0) Divider(height: 1, indent: 62, color: VC.rowLine),
-              _histRow(hist[i]),
-            ],
-          ]),
-        ),
+        for (final day in _byDay(hist)) ...[
+          Padding(padding: const EdgeInsets.fromLTRB(6, 8, 6, 8), child: Text(walletDay(((day.first['at'] as num?) ?? 0).toInt()), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: VC.sub))),
+          VCard(
+            padding: EdgeInsets.zero,
+            child: Column(children: [
+              for (var i = 0; i < day.length; i++) ...[
+                if (i > 0) Divider(height: 1, indent: 64, color: VC.rowLine),
+                _histRow(day[i]),
+              ],
+            ]),
+          ),
+        ],
     ]);
+  }
+
+  /// The history, one list for each day.
+  List<List<Map<String, dynamic>>> _byDay(List<Map<String, dynamic>> l) {
+    final out = <List<Map<String, dynamic>>>[];
+    String? last;
+    for (final h in l) {
+      final d = walletDay(((h['at'] as num?) ?? 0).toInt());
+      if (d != last) out.add([]);
+      last = d;
+      out.last.add(h);
+    }
+    return out;
   }
 
   Widget _histRow(Map<String, dynamic> h) {
@@ -223,7 +266,7 @@ class _WalletScreenState extends State<WalletScreen> {
     final right = amount != 0 ? '${amount > 0 ? '+' : ''}${walletMoney(amount, _cur)}' : (days > 0 ? '+${tr('wDays', {'n': '$days'})}' : '');
     final rightColor = status == 'rejected' ? VC.sub : (amount < 0 ? VC.red : VC.green);
     final sub = <String>[
-      walletWhen(((h['at'] as num?) ?? 0).toInt()),
+      walletWhen(((h['at'] as num?) ?? 0).toInt()).split(', ').last,
       if (type == 'purchase' && days > 0) tr('wDays', {'n': '$days'}),
       if (bal != null) tr('wBalanceAfter', {'b': walletMoney(bal, _cur)}),
     ].join(' · ');
@@ -310,6 +353,7 @@ class _TopUpScreenState extends State<TopUpScreen> {
   }
 
   String get _cur => (_w?['currency'] ?? 'Rs.').toString();
+  double get _bal => ((_w?['balance'] as num?) ?? 0).toDouble();
   double get _min => ((_w?['minTopup'] as num?) ?? 100).toDouble();
   double get _max => ((_w?['maxTopup'] as num?) ?? 100000).toDouble();
   Map<String, dynamic>? get _m => _methods.isEmpty ? null : _methods[_method];
@@ -342,58 +386,60 @@ class _TopUpScreenState extends State<TopUpScreen> {
   @override
   Widget build(BuildContext context) => LangBuilder(
         builder: (context) => Scaffold(
-          appBar: AppBar(title: Text(tr('walletTopUpTitle'), style: const TextStyle(fontWeight: FontWeight.w700))),
+          appBar: AppBar(title: Text(tx('Add money'), style: const TextStyle(fontWeight: FontWeight.w700))),
           body: _w == null
               ? Center(child: _err != null ? Text(_err!, style: TextStyle(color: VC.red)) : CircularProgressIndicator(color: VC.green))
               : Column(children: [
                   Expanded(
                     child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 16), children: [
-                      VCard(
-                        child: Column(children: [
-                          TextField(
-                            controller: _amount,
-                            textAlign: TextAlign.center,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                            onChanged: (_) => setState(() {}),
-                            style: const TextStyle(fontSize: 38, letterSpacing: -1, fontWeight: FontWeight.w800),
-                            decoration: InputDecoration(border: InputBorder.none, hintText: '${_min.toInt()}+', prefixText: '$_cur ', prefixStyle: TextStyle(fontSize: 20, color: VC.sub, fontWeight: FontWeight.w700)),
-                          ),
-                          const SizedBox(height: 6),
-                          Row(children: [
-                            for (final a in const [500, 1000, 2000, 5000])
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                                  child: Material(
-                                    color: _amount.text == '$a' ? VC.green : VC.greenSoft,
-                                    shape: const StadiumBorder(),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: InkWell(
-                                      onTap: () => setState(() => _amount.text = '$a'),
-                                      child: Padding(padding: EdgeInsets.symmetric(vertical: 11), child: Text('$a', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w700, color: _amount.text == '$a' ? VC.on : VC.green))),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ]),
-                        ]),
-                      ),
-                      const SizedBox(height: 18),
-                      SectionLabel(tr('payMethod')),
-                      for (var i = 0; i < _methods.length; i++)
-                        PayWay(
-                          icon: payIcon('${_methods[i]['kind'] ?? ''}'),
-                          name: '${_methods[i]['name']}',
-                          on: _method == i,
-                          onTap: () => setState(() => _method = i),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                            PayDetails(_methods[i]),
-                            const SizedBox(height: 12),
-                            RefField(_ref),
-                            if (_methods[i]['needSlip'] != false) ...[const SizedBox(height: 10), SlipBox(slip: _slip, onTap: _pickSlip)],
-                          ]),
+                      const SizedBox(height: 8),
+                      Center(
+                        child: IntrinsicWidth(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minWidth: 90),
+                            child: TextField(
+                        controller: _amount,
+                        textAlign: TextAlign.left,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                        onChanged: (_) => setState(() {}),
+                        style: TextStyle(fontSize: 54, height: 1.1, letterSpacing: -2, fontWeight: FontWeight.w800, color: VC.text),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          hintText: '0',
+                          hintStyle: TextStyle(color: VC.chevron),
+                          prefixText: '$_cur ',
+                          prefixStyle: TextStyle(fontSize: 22, letterSpacing: 0, color: VC.sub, fontWeight: FontWeight.w700),
                         ),
+                      ),
+                          ),
+                        ),
+                      ),
+                      Text('${tx('Wallet after this')}: ${walletMoney(_bal + (double.tryParse(_amount.text) ?? 0), _cur)}', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: VC.sub)),
+                      const SizedBox(height: 18),
+                      Row(children: [
+                        for (final (i, a) in const [500, 1000, 2000, 5000].indexed) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          Expanded(
+                            child: Material(
+                              color: _amount.text == '$a' ? VC.green : VC.card,
+                              shape: StadiumBorder(side: BorderSide(color: _amount.text == '$a' ? VC.green : VC.line)),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () => setState(() => _amount.text = '$a'),
+                                child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(walletMoney(a, '').trim(), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _amount.text == '$a' ? VC.on : VC.text))),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ]),
+                      const SizedBox(height: 24),
+                      SectionLabel(tr('payMethod')),
+                      if (_methods.isNotEmpty) ...[
+                        PayTiles(ways: [for (var i = 0; i < _methods.length; i++) (i, payIcon('${_methods[i]['kind'] ?? ''}'), '${_methods[i]['name']}')], at: _method, onTap: (i) => setState(() => _method = i)),
+                        const SizedBox(height: 14),
+                        PayForm(method: _methods[_method], ref: _ref, slip: _slip, onSlip: _pickSlip),
+                      ],
                       if (_methods.isEmpty) Text(tr('notAvailableNow'), style: TextStyle(color: VC.sub)),
                     ]),
                   ),
