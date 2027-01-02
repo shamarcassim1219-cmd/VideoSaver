@@ -27,7 +27,7 @@ import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, plat
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
 import { initSms, smsAdmin } from './sms.js'
-import { helperCodeMail, initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, holderPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, moveNumberTime, shownPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken, findAccounts } from './accounts.js'
+import { helperCodeMail, initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, holderPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, moveNumberTime, addNumberPart, shownPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken, findAccounts } from './accounts.js'
 import { okPhone } from './wapush.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
@@ -1101,10 +1101,11 @@ async function adminRoute(req, res, url, clientIp) {
           // Shamar: + or - time, in minutes (negative takes time away)
           const ms = Math.max(-5256000, Math.min(5256000, Math.trunc(+body.minutes || 0))) * 60_000
           const tier = ms > 0 && ['pro', 'premium'].includes(body.tier) ? body.tier : undefined   // chosen in Shamar
-          if (!moveNumberTime(id, meta.acc, ms, tier)) addTime(id, ms, false, tier)
+          if (tier === 'pro') addNumberPart(id, meta.acc, ms)
+          else if (!moveNumberTime(id, meta.acc, ms, tier)) addTime(id, ms, false, tier)
           const p = shownPlan(id, meta.acc)
           if (p.active && !sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
-          return send(res, 200, { ok: true, plan: p, told: await tellPlan(id, meta, Math.round(ms / 60_000), p) })
+          return send(res, 200, { ok: true, plan: p, told: await tellPlan(id, meta, Math.round(ms / 60_000), p, tier) })
         } else if (body.action === 'expire') {
           expireNow(id)
           cutAccountPlan(numberOwner(id))
@@ -1175,12 +1176,12 @@ const fmtMins = (m) => {
 }
 /** Time was given or taken in Shamar: every phone that uses this number is told (the account its plan is on, the account its bot was linked
  *  with, or the phone without an account). Gives back how many phones took the message, so that Shamar can say it; -1 = push is off. */
-async function tellPlan(n, meta, mins, p) {
+async function tellPlan(n, meta, mins, p, tier) {
   if (!fcmReady()) return -1
   const accs = [...new Set([numberOwner(n), meta?.acc])].filter((x) => x && isAcc(x))
   const phones = new Set(accs.flatMap((a) => accountPhones(a)))
   if (!phones.size) for (const d of accs.length ? [meta?.did] : [...devicesOf(n), meta?.did]) if (d && !isAcc(d)) phones.add(d)
-  const t = fmtMins(mins), name = p?.tier === 'premium' ? 'Premium' : p?.tier ? 'Pro' : 'plan'
+  const t = fmtMins(mins), name = tier === 'pro' || (!tier && !p?.tier) ? 'Pro' : 'Premium'
   const [title, body] = {
     si: mins >= 0 ? [`🎉 ${t} ${name} ලැබුණා`, 'ඔයාගේ plan එකට time එකතු කළා. Zonara open කරලා බලන්න.'] : ['Zonara', `ඔයාගේ plan එකෙන් ${t} අඩු කළා.`],
     ta: mins >= 0 ? [`🎉 ${t} ${name} கிடைத்தது`, 'உங்கள் plan-க்கு நேரம் சேர்க்கப்பட்டது. Zonara-வைத் திறந்து பாருங்கள்.'] : ['Zonara', `உங்கள் plan-இல் இருந்து ${t} குறைக்கப்பட்டது.`],

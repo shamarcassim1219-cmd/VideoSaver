@@ -549,6 +549,14 @@ export function givePart(acc, what, days, from = 0) {   // from: the account has
   R(devKey(acc)).trialStart ||= Date.now()
   save()
 }
+/** Shamar adds time as "Pro": the WhatsApp package, as it is sold. Who has a package gets more of that one; while Premium runs it starts after it. */
+export function addPart(key, ms) {
+  const r = db.numbers[isAcc(key) ? devKey(key) : keyOf(key)] ||= {}, t = Date.now(), live = Object.keys(liveFeats(r)), full = r.noPro ? 0 : Math.max(t, r.paidUntil || 0)
+  r.feat ||= {}
+  for (const k of live.length ? live : dropFeats('wa')) r.feat[k] = Math.max(t, full, r.feat[k] || 0) + Math.trunc(+ms || 0)
+  r.trialStart ||= t
+  save()
+}
 /** Which of the two apps an account has from packages now. */
 export const partsOf = (acc) => { const p = packageOfDevice(acc); return ['wa', 'tg'].filter((k) => k in p) }
 export function redeem(n, rawKey, device) {
