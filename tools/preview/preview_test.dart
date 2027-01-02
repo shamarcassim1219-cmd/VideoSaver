@@ -1503,7 +1503,7 @@ void main() {
   shot('v2ray_usedup', () { VC.apply(true); _v2ray = {..._v2rayUsedUp, 'now': _now2, 'endsAt': _now2 - 1000}; return const V2RayPage(); }, then: (t) async {
     addTearDown(() => VC.apply(false));
     expect(find.text('Data is used up'), findsOneWidget);
-    expect(find.text('Get Pro'), findsOneWidget);
+    expect(find.text('Get Premium'), findsOneWidget);
   });
   shot('v2ray_notready', () { _v2ray = {'ok': true, 'on': false}; return const V2RayPage(); }, then: (t) async {
     expect(find.text('Coming soon'), findsOneWidget);
