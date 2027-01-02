@@ -33,11 +33,10 @@ Future<bool> _paid() async {
   return hasPro;
 }
 
-/// true = a package was bought. Somebody who has Pro knows what it is: straight to the packages.
+/// true = a package was bought. Pro and Premium stand there with what is in them.
 Future<bool> openPro(BuildContext context, {String? feature}) async {
-  final paid = await _paid();
-  if (!context.mounted) return false;
-  return await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => paid ? BuyScreen(feature: feature) : ProPage(feature: feature))) == true;
+  _paid().ignore(); // a package that was given meanwhile
+  return await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => BuyScreen(feature: feature))) == true;
 }
 
 /// What is free and what Pro adds. Which tool stands where comes from Shamar (Bot tools), never from here.

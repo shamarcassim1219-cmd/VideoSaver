@@ -148,7 +148,7 @@ function studio(name, many = false) {
         // an existing one keeps its place and whether it is shown; if it was deleted meanwhile, the new files are thrown away too
         const i = st.list.findIndex((x) => x.id === old), was = st.list[i]
         if (was) {
-          st.list[i] = { ...v, id: was.id, text, on: was.on }
+          st.list[i] = { ...v, id: was.id, text, on: was.on, ...(was.game ? { game: true } : {}) }
           if (keep) st.list[i].cover = was.cover      // only cut again: its thumbnail stays
         }
         else if (!old) st.list.push({ ...v, text, on: true })
@@ -166,7 +166,7 @@ function studio(name, many = false) {
 
   /** For the website and the app: a video with its addresses. */
   const shownAs = (v, base) => ({
-    id: v.id, title: v.title, ...(many ? { text: v.text || '' } : {}), w: v.w, h: v.h, secs: v.secs, cover: `${base}/${name}/${v.cover}`,
+    id: v.id, title: v.title, ...(many ? { text: v.text || '', ...(v.game ? { game: true } : {}) } : {}), w: v.w, h: v.h, secs: v.secs, cover: `${base}/${name}/${v.cover}`,
     files: v.files.map((x) => ({ q: x.q, url: `${base}/${name}/${x.n}`, size: x.size }))
   })
   const shown = () => (many ? st.list.filter((v) => v.on !== false) : st.on && st.video ? [st.video] : [])
@@ -214,7 +214,7 @@ function studio(name, many = false) {
     if (req.method !== 'POST') return send(res, 200, state(base))
     const b = await readBody(req, many ? 5_000_000 : 20_000), act = String(b.act || '')
     const one = many ? st.list.find((v) => v.id === String(b.id || '')) : null
-    if (many && ['edit', 'on', 'delete', 'move', 'cover', 'take'].includes(act) && !one) return send(res, 404, { error: 'not_found', message: 'This video is not here any more.' })
+    if (many && ['edit', 'on', 'delete', 'move', 'cover', 'take', 'game'].includes(act) && !one) return send(res, 404, { error: 'not_found', message: 'This video is not here any more.' })
     if (act === 'uploaded') {
       let v = null
       try { if (fs.statSync(f('up')).size !== +b.size) return send(res, 400, { error: 'size', message: 'The video did not arrive completely. Send it again.' }); v = await look(f('up')) } catch { v = null }
@@ -232,6 +232,7 @@ function studio(name, many = false) {
       if (!line(b.title, TITLE)) return send(res, 400, { error: 'title', message: 'Write a title.' })
       one.title = line(b.title, TITLE); one.text = words(b.text, TEXT); save()
     } else if (many && act === 'on') { one.on = b.on !== false; save() }
+    else if (many && act === 'game') { if (b.game === true) one.game = true; else delete one.game; save() }   // also on the Game Mode page
     else if (many && act === 'move') {
       const from = st.list.indexOf(one), to = Math.round(num(b.to, 0, st.list.length - 1, from))
       st.list.splice(from, 1); st.list.splice(to, 0, one); save()

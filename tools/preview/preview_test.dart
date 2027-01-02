@@ -753,6 +753,11 @@ void main() {
     await t.tap(find.text('Log out').first);
     await _wait(t, 3);
   });
+  shot('gm_howto', () { _how = [{'id': 'a', 'title': 'Other', 'text': '', 'w': 9, 'h': 16, 'secs': 30, 'cover': 'x', 'files': []}, {'id': 'b', 'title': 'Game Mode', 'text': '', 'game': true, 'w': 9, 'h': 16, 'secs': 90, 'cover': 'x', 'files': []}]; return const GamePage(); }, then: (t) async {
+    addTearDown(() => _how = null);
+    await _wait(t, 4);
+    expect(find.text('How to use'), findsOneWidget);
+  });
   shot('gm_home', () => const GamePage(), then: (t) async {
     await _wait(t, 8);
     expect(find.text('36°'), findsOneWidget);
@@ -1054,6 +1059,24 @@ void main() {
     await _wait(t, 16);
     expect(find.text('Paste a link'), findsNothing);
   });
+  shot('Z1_other', () { _managing = true; Music.I.test([]); Music.I.liked = []; Music.I.recent = songsNow().take(6).toList(); return const Scaffold(body: HomeScreen()); }, then: (t) async {
+    Music.I.recent = songsNow().take(6).toList(); // after the start, which reads what is kept
+    Music.I.setSound((_) {});
+    await _wait(t, 9);
+    final first = Music.I.recent.first.title;
+    expect(find.text('Last played'), findsOneWidget);
+    var was = first;
+    for (var i = 0; i < 4; i++) {
+      activeTab.value = 'chats';
+      await _wait(t, 2);
+      activeTab.value = 'home';
+      await _wait(t, 9);
+      final now = Music.I.recent.map((s) => s.title).firstWhere((x) => x != was && find.text(x).evaluate().isNotEmpty);
+      expect(now, isNot(was)); // another one each time
+      was = now;
+    }
+    addTearDown(() { Music.I.recent = []; SongStage.pick = null; _managing = false; });
+  });
   shot('Z1_light', () { _managing = true; VC.apply(false); Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async => addTearDown(() => _managing = false));
   shot('Z1_dark', () { _managing = true; VC.apply(true); Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async {
     addTearDown(() => _managing = false);
@@ -1165,12 +1188,41 @@ void main() {
     await t.runAsync(() => BotApi.I.clearTgu());
     await _wait(t, 2);
   });
+  for (final l in const ['si', 'light']) {
+    shot('p4_two_$l', () { _kinds3 = true; if (l == 'si') Lang.I.code = 'si'; else VC.apply(false); return const BuyScreen(); }, then: (t) async => addTearDown(() { _kinds3 = false; Lang.I.code = 'en'; }));
+  }
+  for (final k in const ['none', 'pro', 'premium']) {
+    shot('pl_$k', () => const Scaffold(body: SettingsScreen()), then: (t) async {
+      final p = await SharedPreferences.getInstance();
+      await BotApi.I.setProCached(k == 'premium');
+      await p.setString('accountTier', k == 'premium' ? 'premium' : '');
+      await p.setStringList('botPacks', k == 'pro' ? const ['wa'] : const []);
+      await p.setInt('planUntil', k == 'none' ? 0 : DateTime.now().millisecondsSinceEpoch + 167 * 3600000);
+      await p.setString('planType', k == 'none' ? 'new' : 'paid');
+      BotApi.I.plan_.value++;
+      await _wait(t, 4);
+      expect(find.byKey(const ValueKey('go-premium')), k == 'pro' ? findsOneWidget : findsNothing);
+    });
+  }
   shot('p4_kinds', () {
     _kinds3 = true;
     return const BuyScreen();
   }, then: (t) async {
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p4_two.png'));
+    expect(find.textContaining('Rs. 500'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kind-wa')), findsNothing);
     for (final k in const ['wa', 'tg', 'both']) {
-      await t.tap(find.byKey(ValueKey('kind-$k')));
+      if (k == 'wa') {
+        await t.tap(find.byKey(const ValueKey('side-pro')));
+        await _wait(t, 4);
+      } else if (k == 'both') {
+        await t.binding.handlePopRoute(); // back: the two cards again, the page stays
+        await _wait(t, 4);
+        await t.ensureVisible(find.byKey(const ValueKey('side-both')));
+        await t.tap(find.byKey(const ValueKey('side-both')));
+        await _wait(t, 4);
+      }
+      if (k != 'both') await t.tap(find.byKey(ValueKey('kind-$k')));
       await _wait(t, 4);
       expect(find.byType(PlanBadge), findsWidgets);
       expect(find.text(k == 'wa' ? 'Rs. 350' : k == 'tg' ? 'Rs. 300' : 'Rs. 500'), findsOneWidget);
@@ -1451,7 +1503,7 @@ void main() {
   shot('v2ray_usedup', () { VC.apply(true); _v2ray = {..._v2rayUsedUp, 'now': _now2, 'endsAt': _now2 - 1000}; return const V2RayPage(); }, then: (t) async {
     addTearDown(() => VC.apply(false));
     expect(find.text('Data is used up'), findsOneWidget);
-    expect(find.text('Get Pro'), findsOneWidget);
+    expect(find.text('Get Premium'), findsOneWidget);
   });
   shot('v2ray_notready', () { _v2ray = {'ok': true, 'on': false}; return const V2RayPage(); }, then: (t) async {
     expect(find.text('Coming soon'), findsOneWidget);
@@ -1589,14 +1641,10 @@ void main() {
   for (final l in const ['en', 'si', 'ta']) {
     shot('p3_buy_$l', () { Lang.I.code = l; return const BuyScreen(); }, then: (t) async {
       addTearDown(() => Lang.I.code = 'en');
-      expect(find.byType(FeatureCard), findsNWidgets(2)); // WhatsApp and Telegram: everything
+      expect(find.byKey(const ValueKey('side-both')), findsOneWidget); // only Premium is sold here: what is in it
       expect(find.byType(PlanBadge), findsWidgets);
       if (l != 'en') expect(find.text('No double tick'), findsNothing);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p3_buy_${l}_1.png'));
-      await t.ensureVisible(find.byType(FeatureCard).last);
-      await _wait(t, 2);
-      await t.tap(find.byType(FeatureCard).last);
-      await _wait(t, 3);
     });
     shot('p4_pro_$l', () { Lang.I.code = l; return const ProPage(); }, then: (t) async => addTearDown(() => Lang.I.code = 'en'));
   }

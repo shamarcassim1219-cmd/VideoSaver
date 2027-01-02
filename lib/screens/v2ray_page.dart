@@ -293,14 +293,14 @@ class _V2RayPageState extends State<V2RayPage> {
     return _card(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Expanded(child: Text('Pro', style: TextStyle(fontSize: big ? 19 : 15.5, fontWeight: FontWeight.w700, color: VC.text))),
+          Expanded(child: Text('Premium', style: TextStyle(fontSize: big ? 19 : 15.5, fontWeight: FontWeight.w700, color: VC.text))),
           Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3), decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFFFDF95), Color(0xFFE0A02B)]), borderRadius: BorderRadius.circular(99)), child: const Text('PREMIUM', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF33240A), letterSpacing: .5))),
         ]),
         if (big) ...[
           const SizedBox(height: 12),
           Text('${pro['gb'] ?? 100} GB ${tx('every month')}', style: TextStyle(fontSize: 14.5, color: VC.text)),
           const SizedBox(height: 14),
-          _bigButton(tx('Get Pro'), () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()))),
+          _bigButton(tx('Get Premium'), () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()))),
         ] else
           Padding(padding: const EdgeInsets.only(top: 2), child: Text('${pro['gb'] ?? 100} GB ${tx('every month')}', style: TextStyle(fontSize: 13, color: VC.sub))),
       ]),
