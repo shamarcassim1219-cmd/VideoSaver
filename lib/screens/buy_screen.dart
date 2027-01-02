@@ -8,11 +8,15 @@ import 'package:flutter/services.dart';
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/chat_keep.dart';
+import '../core/game_mode.dart';
 import '../core/lang.dart';
+import '../core/native.dart';
 import '../core/packages.dart';
 import '../core/plan_badge.dart';
 import '../core/look.dart';
+import '../core/steady.dart';
 import '../core/theme.dart';
+import '../core/v2ray_state.dart';
 import 'pro_page.dart';
 import 'days_card.dart';
 import 'pay_parts.dart';
@@ -122,6 +126,61 @@ class _BuyScreenState extends State<BuyScreen> {
     if (_shown != null && have.contains(_shown)) return _shown!;
     final f = widget.feature, own = f == null ? 'both' : f == 'tg' ? 'tg' : 'wa';
     return have.contains(own) ? own : have.contains('both') ? 'both' : have.isEmpty ? 'both' : have.first;
+  }
+
+  /// What is in Pro and what is in Premium, side by side. Nothing else.
+  Widget _included() {
+    final have = _have, both = have.contains('both'), one = _now == 'tg' ? 'tg' : have.contains('wa') ? 'wa' : have.contains('tg') ? 'tg' : '';
+    final mine = [for (var i = 0; i < _offers.length; i++) if (_kind(i) == one) i];
+    bool pro(String k) => mine.isNotEmpty && mine.every((i) => _has(i, k));
+    bool sold(String k) => proTools.contains(k) && !toolsOff.contains(k) && !(isIos && k == 'callrec');
+    final more = [for (final k in proKnown) if (sold(k) && !const {'chats', 'statuses', 'voice', 'vcall'}.contains(k)) k];
+    final rows = <(IconData, String, bool)>[
+      (Icons.smart_toy_rounded, tx('WhatsApp bot'), pro('wa')),
+      if (sold('chats')) ...[
+        (Icons.visibility_off_rounded, tx('Read without blue ticks'), pro('chats')),
+        (Icons.delete_rounded, tx('Deleted messages'), pro('chats')),
+      ],
+      if (sold('statuses')) (Icons.donut_large_rounded, tx('See and save statuses'), pro('statuses')),
+      if (sold('voice')) (Icons.record_voice_over_rounded, tx('Voice changer'), pro('voice')),
+      if (sold('vcall')) (Icons.video_call_rounded, tx('Video call'), pro('vcall')),
+      if (more.isNotEmpty) (Icons.handyman_rounded, tx('{n} more tools', {'n': '${more.length}'}), more.every(pro)),
+      (Icons.telegram_rounded, tx('All of Telegram'), pro('tg')),
+      if (Steady.here && !isIos) (Icons.network_check_rounded, 'SteadyNet Pro', true),
+      if (GameMode.here && const ['data', 'wifi', 'stuck'].any((t) => GameMode.rule(t) == 'pro')) (Icons.sports_esports_rounded, 'Game Mode Pro', true),
+      if (!isIos && V2RayState.on.value) (Icons.vpn_lock_rounded, tx('More V2Ray data'), false),
+    ];
+    Widget mark(bool on, bool lit) => SizedBox(width: 88, child: Icon(on ? Icons.check_circle_rounded : Icons.remove_rounded, size: 21, color: on ? (lit ? VC.green : VC.green.withAlpha(150)) : VC.chevron));
+    return Container(
+      key: const ValueKey('included'),
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(16, 15, 8, 11),
+      decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(26)),
+      child: Column(children: [
+        Row(children: [
+          Expanded(child: Text(tx('What you get'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: VC.text))),
+          if (one.isNotEmpty) const SizedBox(width: 88, child: Center(child: FittedBox(child: PlanBadge(premium: false, size: 20)))),
+          if (both) const SizedBox(width: 88, child: Center(child: FittedBox(child: PlanBadge(premium: true, size: 20)))),
+        ]),
+        const SizedBox(height: 7),
+        for (final (icon, t, inPro) in rows)
+          MergeSemantics(
+            child: Semantics(
+              value: [if (one.isNotEmpty && inPro) 'Pro', if (both) 'Premium'].join(', '),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6.5),
+                child: Row(children: [
+                  Icon(icon, size: 19, color: VC.icon),
+                  const SizedBox(width: 11),
+                  Expanded(child: Text(t, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, height: 1.2, fontWeight: FontWeight.w500, color: VC.text))),
+                  if (one.isNotEmpty) mark(inPro, _now != 'both'),
+                  if (both) mark(true, _now == 'both'),
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
   }
 
   Widget _tabs() {
@@ -491,12 +550,10 @@ class _BuyScreenState extends State<BuyScreen> {
         _promoCard(),
         const SizedBox(height: 10),
         _tabs(),
+        if (_offers.isNotEmpty) _included(),
         if (_err == null && _offers.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text(tx('No package has this right now.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
         for (var i = 0; i < _offers.length; i++)
           if (_kind(i) == _now) _package(i),
-        // what is in it
-        if (_offers.isNotEmpty && _now != 'tg') const Padding(padding: EdgeInsets.only(bottom: 10), child: FeatureCard(pro: true, small: true)),
-        if (_offers.isNotEmpty && _now != 'wa') const Padding(padding: EdgeInsets.only(bottom: 16), child: FeatureCard(pro: true, small: true, tg: true)),
       ]);
 
   /// A ticket (to claim, or the code this phone has), and a way to type a code.
@@ -586,10 +643,9 @@ class _BuyScreenState extends State<BuyScreen> {
                   _tag(i, color: accent),
                 ]),
               ]),
-              const SizedBox(height: 6),
-              if (all)
-                line(true, tx('Everything: WhatsApp, Telegram and all tools'))
-              else ...[
+              // the table above says what the usual ones hold; only a package with some of the tools says it itself
+              if (!all && !(_kind(i) == 'tg' || proKnown.every((k) => !proTools.contains(k) || toolsOff.contains(k) || tools.contains(k)))) ...[
+                const SizedBox(height: 6),
                 for (final b in packageBots) if (_has(i, b.$1)) line(true, b.$1 == 'tg' ? tx('Telegram and all its tools') : b.$2),
                 if (tools.isNotEmpty) line(true, tools.length > 9 && !proKnown.any((k) => proTools.contains(k) && !toolsOff.contains(k) && !tools.contains(k)) ? tx('All WhatsApp tools') : tools.map(featureName).join(', ')) else if (_has(i, 'wa')) line(false, tx('WhatsApp Pro tools')),
               ],

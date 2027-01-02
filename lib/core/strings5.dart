@@ -1662,4 +1662,6 @@ const Map<String, List<String>> kUi = {
   'Small bugs are gone': ['පොඩි bugs ටික ගියා', 'சிறிய bugs போய்விட்டன'],
   'New update': ['අලුත් update එකක්', 'புதிய update'],
   'For you': ['ඔයාට', 'உங்களுக்காக'],
+  'What you get': ['මොනවද ලැබෙන්නේ', 'என்ன கிடைக்கும்'],
+  'More V2Ray data': ['V2Ray data වැඩියෙන්', 'அதிக V2Ray data'],
 };

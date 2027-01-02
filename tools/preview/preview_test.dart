@@ -1612,14 +1612,10 @@ void main() {
   for (final l in const ['en', 'si', 'ta']) {
     shot('p3_buy_$l', () { Lang.I.code = l; return const BuyScreen(); }, then: (t) async {
       addTearDown(() => Lang.I.code = 'en');
-      expect(find.byType(FeatureCard), findsNWidgets(2)); // WhatsApp and Telegram: everything
+      expect(find.byKey(const ValueKey('included')), findsOneWidget); // what is in Pro and in Premium
       expect(find.byType(PlanBadge), findsWidgets);
       if (l != 'en') expect(find.text('No double tick'), findsNothing);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p3_buy_${l}_1.png'));
-      await t.ensureVisible(find.byType(FeatureCard).last);
-      await _wait(t, 2);
-      await t.tap(find.byType(FeatureCard).last);
-      await _wait(t, 3);
     });
     shot('p4_pro_$l', () { Lang.I.code = l; return const ProPage(); }, then: (t) async => addTearDown(() => Lang.I.code = 'en'));
   }
