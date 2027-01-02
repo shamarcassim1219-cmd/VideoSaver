@@ -753,6 +753,11 @@ void main() {
     await t.tap(find.text('Log out').first);
     await _wait(t, 3);
   });
+  shot('gm_howto', () { _how = [{'id': 'a', 'title': 'Other', 'text': '', 'w': 9, 'h': 16, 'secs': 30, 'cover': 'x', 'files': []}, {'id': 'b', 'title': 'Game Mode', 'text': '', 'game': true, 'w': 9, 'h': 16, 'secs': 90, 'cover': 'x', 'files': []}]; return const GamePage(); }, then: (t) async {
+    addTearDown(() => _how = null);
+    await _wait(t, 4);
+    expect(find.text('How to use'), findsOneWidget);
+  });
   shot('gm_home', () => const GamePage(), then: (t) async {
     await _wait(t, 8);
     expect(find.text('36°'), findsOneWidget);
@@ -1053,6 +1058,21 @@ void main() {
     await t.tap(find.text('Downloads').first); // the same again: they go away
     await _wait(t, 16);
     expect(find.text('Paste a link'), findsNothing);
+  });
+  shot('Z1_other', () { Music.I.test([]); Music.I.recent = songsNow().take(6).toList(); return const Scaffold(body: HomeScreen()); }, then: (t) async {
+    final first = Music.I.recent.first.title;
+    expect(find.text('Last played'), findsOneWidget);
+    var was = first;
+    for (var i = 0; i < 4; i++) {
+      activeTab.value = 'chats';
+      await _wait(t, 2);
+      activeTab.value = 'home';
+      await _wait(t, 9);
+      final now = Music.I.recent.map((s) => s.title).firstWhere((x) => x != was && find.text(x).evaluate().isNotEmpty);
+      expect(now, isNot(was)); // another one each time
+      was = now;
+    }
+    addTearDown(() => Music.I.recent = []);
   });
   shot('Z1_light', () { _managing = true; VC.apply(false); Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async => addTearDown(() => _managing = false));
   shot('Z1_dark', () { _managing = true; VC.apply(true); Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async {

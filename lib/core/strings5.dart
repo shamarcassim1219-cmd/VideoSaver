@@ -1661,4 +1661,5 @@ const Map<String, List<String>> kUi = {
   'Save your own sounds': ['ඔයාගේම sounds save කරන්න', 'உங்கள் சொந்த sounds-ஐ சேமியுங்கள்'],
   'Small bugs are gone': ['පොඩි bugs ටික ගියා', 'சிறிய bugs போய்விட்டன'],
   'New update': ['අලුත් update එකක්', 'புதிய update'],
+  'For you': ['ඔයාට', 'உங்களுக்காக'],
 };

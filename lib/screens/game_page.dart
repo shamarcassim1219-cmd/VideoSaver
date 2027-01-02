@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/game_mode.dart';
+import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/pill_nav.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import 'game_access.dart';
+import 'howto_page.dart' show HowToVideo;
 import 'game_practice.dart';
 import 'game_tools.dart';
 
@@ -28,9 +30,15 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   Timer? _t;
   int _tick = 0;
 
+  Map<String, dynamic>? _howTo; // the video from Shamar for this page
+
   @override
   void initState() {
     super.initState();
+    BotApi.I.howTo().then((l) {
+      final v = l.where((x) => x['game'] == true).firstOrNull;
+      if (mounted && v != null) setState(() => _howTo = v);
+    }).catchError((_) {});
     WidgetsBinding.instance.addObserver(this);
     GameMode.start();
     _look();
@@ -137,7 +145,13 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => LangBuilder(
         builder: (context) => Scaffold(
-          appBar: AppBar(title: Text(tx('Game Mode'))),
+          appBar: AppBar(title: Text(tx('Game Mode')), actions: [
+            if (_howTo != null)
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: TextButton.icon(onPressed: () => _go(HowToVideo(video: _howTo!)), icon: const Icon(Icons.play_circle_fill_rounded, size: 22), label: Text(tx('How to use'))),
+              ),
+          ]),
           body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 28), children: [
             _phone(),
             const SizedBox(height: 14),
