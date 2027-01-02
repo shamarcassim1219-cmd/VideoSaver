@@ -10,7 +10,8 @@ const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.lengt
 /**
  * o.phones()            the saved phones { id: { key, msg, grp, txt, onl, at } } (kept in the bot's settings)   o.save()
  * o.chats()             all chats: { jid, unread, at, msgs }        o.name(jid)      o.quiet(jid)  muted, archived or locked
- * o.wake(phone, quiet, again)  tells one phone to ask. quiet: only something was read; again: 1, 2, 3 = it did not ask after the time before
+ * o.why(jid)         why a chat is quiet, in one word
+ * o.wake(phone, quiet, again)  tells one phone to ask; may answer later whether Google took it. quiet: only something was read; again: 1, 2, 3 = it did not ask after the time before
  */
 const SIGN = { image: ['📷', 'Photo'], video: ['🎥', 'Video'], audio: ['🎤', 'Voice message'], sticker: ['🖼️', 'Sticker'], document: ['📄', 'File'], location: ['📍', 'Location'], contact: ['👤', 'Contact'], poll: ['📊', 'Poll'] }
 function words(m) {
@@ -23,17 +24,26 @@ function words(m) {
 export function createPush(o, { gap = 3500, now = () => Date.now(), again = [20_000, 90_000, 300_000] } = {}) {
   const last = new Map(), timers = new Map(), waits = new Map(), told = new Set()   // told: chats a phone was woken for and that are not read yet
   let alerts = []
+  // for the Test button: when the last message came, was left out, and for each phone when it was woken and when it asked
+  let came = 0, left = null
+  const woke = new Map(), asked = new Map()
+  const tell = (d, quiet, again) => {
+    const at = now(), r = o.wake(d, quiet, again)
+    if (quiet) return
+    woke.set(d, { at, ok: null })
+    Promise.resolve(r).then((ok) => { if (woke.get(d)?.at === at) woke.set(d, { at, ok: ok !== false }) }, () => woke.set(d, { at, ok: false }))
+  }
   const isGroup = (jid) => String(jid).endsWith('@g.us')
 
   const calm = (d) => { clearTimeout(waits.get(d)); waits.delete(d) }
   /** Wakes a phone; one that does not ask then is woken again some times (the push got lost, or the phone slept on). */
   function go(d, quiet) {
-    o.wake(d, quiet, 0)
+    tell(d, quiet, 0)
     if (quiet || /^(ios|web)-/.test(d)) return
     calm(d)
     const step = (i) => {
       if (i >= again.length) return waits.delete(d)
-      const t = setTimeout(() => { if (!o.phones()[d]) return calm(d); o.wake(d, false, i + 1); step(i + 1) }, again[i])
+      const t = setTimeout(() => { if (!o.phones()[d]) return calm(d); tell(d, false, i + 1); step(i + 1) }, again[i])
       t.unref?.()
       waits.set(d, t)
     }
@@ -54,11 +64,15 @@ export function createPush(o, { gap = 3500, now = () => Date.now(), again = [20_
   }
   return {
     /** The phone asked: it is awake. */
-    asked: calm,
+    asked: (d) => { asked.set(d, now()); calm(d) },
+    state(d) {
+      return { msg: came, left, woke: woke.get(d)?.at || 0, sent: woke.get(d)?.ok ?? null, asked: asked.get(d) || 0 }
+    },
+    acc: (d) => o.phones()[d]?.acc || '',
     any: (k) => Object.values(o.phones()).some((p) => p[k]),
-    set(d, { msg = true, grp = true, txt = true, onl = true, token = '' } = {}) {
+    set(d, { msg = true, grp = true, txt = true, onl = true, token = '', acc = '' } = {}) {
       const all = o.phones(), old = all[d]
-      all[d] = { key: old?.key || crypto.randomBytes(24).toString('hex'), msg: !!msg, grp: !!grp, txt: !!txt, onl: !!onl, at: now(), ...(/^[\w:-]{20,400}$/.test(token) ? { token } : {}) }
+      all[d] = { key: old?.key || crypto.randomBytes(24).toString('hex'), msg: !!msg, grp: !!grp, txt: !!txt, onl: !!onl, at: now(), ...(/^[\w:-]{20,400}$/.test(token) ? { token } : {}), ...(/^acc-[\w-]{4,80}$/.test(acc) ? { acc } : {}) }
       const ids = Object.keys(all).sort((a, b) => all[b].at - all[a].at)
       for (const x of ids.slice(PHONES)) delete all[x]
       o.save()
@@ -68,7 +82,9 @@ export function createPush(o, { gap = 3500, now = () => Date.now(), again = [20_
     ok: (d, key) => same(o.phones()[d]?.key, String(key || '')),
     /** A message came in just now. */
     message(jid, at) {
-      if (now() - at > 10 * 60_000 || o.quiet(jid)) return
+      if (now() - at > 10 * 60_000) return
+      if (o.quiet(jid)) { left = { at: now(), why: o.why?.(jid) || 'quiet' }; return }
+      came = now()
       told.add(jid)
       wake((p) => isGroup(jid) ? p.grp : p.msg)
     },

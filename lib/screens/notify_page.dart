@@ -58,6 +58,7 @@ class _NotifyPageState extends State<NotifyPage> with WidgetsBindingObserver {
       context: context,
       builder: (c) => AlertDialog(
         title: Text(tx('Test notification')),
+        scrollable: true,
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           for (final x in r)
             Padding(
