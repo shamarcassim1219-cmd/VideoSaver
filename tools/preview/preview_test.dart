@@ -1059,7 +1059,7 @@ void main() {
     await _wait(t, 16);
     expect(find.text('Paste a link'), findsNothing);
   });
-  shot('Z1_other', () { Music.I.test([]); Music.I.liked = []; Music.I.recent = songsNow().take(6).toList(); return const Scaffold(body: HomeScreen()); }, then: (t) async {
+  shot('Z1_other', () { _managing = true; Music.I.test([]); Music.I.liked = []; Music.I.recent = songsNow().take(6).toList(); return const Scaffold(body: HomeScreen()); }, then: (t) async {
     Music.I.recent = songsNow().take(6).toList(); // after the start, which reads what is kept
     Music.I.setSound((_) {});
     await _wait(t, 9);
@@ -1075,7 +1075,7 @@ void main() {
       expect(now, isNot(was)); // another one each time
       was = now;
     }
-    addTearDown(() => Music.I.recent = []);
+    addTearDown(() { Music.I.recent = []; SongStage.pick = null; _managing = false; });
   });
   shot('Z1_light', () { _managing = true; VC.apply(false); Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async => addTearDown(() => _managing = false));
   shot('Z1_dark', () { _managing = true; VC.apply(true); Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async {

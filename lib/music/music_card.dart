@@ -52,7 +52,7 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final m = Music.I, f = widget.fold, s = m.now ?? (m.recent.isEmpty ? null : m.recent.first);
+    final m = Music.I, f = widget.fold, s = m.now ?? SongStage.pick ?? (m.recent.isEmpty ? null : m.recent.first);
     double mix(double a, double b) => a + (b - a) * f;
     final r = BorderRadius.circular(mix(32, 26)), here = m.now != null;
     return _calm(context, LayoutBuilder(
@@ -117,6 +117,9 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
 class SongStage extends StatefulWidget {
   final double over; // how far it goes up behind the clock
   const SongStage({super.key, this.over = 0});
+
+  /// Nothing plays: the song that stands on top now (null = the last one). The small card shows the same.
+  static Song? pick;
   @override
   State<SongStage> createState() => _SongStageState();
 }
@@ -133,12 +136,11 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
   }
 
   /// Nothing plays: every time somebody comes back here another one of the own songs stands on top.
-  Song? _pick;
   bool _away = false;
   List<Song> get _own => {...Music.I.recent.take(30), ...Music.I.liked.take(30)}.toList();
   void _other() {
-    final l = [for (final s in _own) if (s != (_pick ?? Music.I.recent.firstOrNull) && !s.isLocal) s];
-    if (l.isNotEmpty) _pick = l[math.Random().nextInt(l.length)];
+    final l = [for (final s in _own) if (s != (SongStage.pick ?? Music.I.recent.firstOrNull) && !s.isLocal) s];
+    if (l.isNotEmpty) SongStage.pick = l[math.Random().nextInt(l.length)];
   }
 
   void _back() {
@@ -183,7 +185,7 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
-    final m = Music.I, here = m.now != null, s = m.now ?? _pick ?? (m.recent.isEmpty ? null : m.recent.first);
+    final m = Music.I, here = m.now != null, s = m.now ?? SongStage.pick ?? (m.recent.isEmpty ? null : m.recent.first);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: barsFor(true), // the clock stands on the dark picture, also in the light look
       child: _calm(
@@ -229,7 +231,7 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
                 right: 16,
                 bottom: VC.dark ? 6 : 16,
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(here && m.playing ? tx('Now playing') : s == null ? '' : tx(here || _pick == null || s == m.recent.firstOrNull ? 'Last played' : 'For you'), style: TextStyle(color: _white.withAlpha(190), fontSize: 13.5, height: 1.2)),
+                  Text(here && m.playing ? tx('Now playing') : s == null ? '' : tx(here || SongStage.pick == null || s == m.recent.firstOrNull ? 'Last played' : 'For you'), style: TextStyle(color: _white.withAlpha(190), fontSize: 13.5, height: 1.2)),
                   const SizedBox(height: 2),
                   Text(s?.title ?? tx('Music'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 28, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -.9)),
                   if (here && b.maxHeight - widget.over > 235) Padding(padding: const EdgeInsets.only(top: 7, right: 6), child: SizedBox(height: 24, width: double.infinity, child: _Wave(s, bars: 46))),
