@@ -18,6 +18,7 @@ adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 3 # the app is open
 adb shell "${L}lib/x86_64/libshizuku.so" > $D/shizuku.txt 2>&1 || adb shell sh /sdcard/Android/data/$S/start.sh >> $D/shizuku.txt 2>&1
 sleep 3; pic 02_ask
 # Shizuku's own question: "Allow all the time"
+adb shell settings put global hide_error_dialogs 1 # the home page of the emulator is sometimes too slow and covers everything
 allow() { # the page behind it moves, so its words cannot be read: it is tapped where it is
   for i in $(seq 1 10); do
     adb shell dumpsys window | grep -E "mCurrentFocus" | grep -qi "shizuku" && { sleep 1.5; pic 03_question; adb shell input tap 540 1202; sleep 4; return 0; }; sleep 2
@@ -32,7 +33,7 @@ adb logcat -d | grep GAMETEST | tail -5 >> $R
 pic 10_game
 has "$(adb logcat -d | grep GAMETEST)" "Fake Game" "the game was found by itself"
 adb logcat -d | grep -q 'GAMETEST play true' || { echo 'the game never started' >> $R; pic 10_stuck; adb logcat -d | grep -E 'ZonaraGame|Shizuku|AndroidRuntime' | tail -60 > $D/log.txt; exit 0; }
-T() { adb logcat -d -s GAMESLOW:W | grep GAMESLOW >> $D/slow.txt; adb logcat -c; adb shell am startservice -a tell -n $P/.GameService > /dev/null 2>&1 || adb shell am start-foreground-service -a tell -n $P/.GameService > /dev/null; for q in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep .5; adb logcat -d -s GAMEPOS:I | grep -q -- "---" && break; done; sleep .7; adb logcat -d -s GAMEPOS:I | sed 's/^.*GAMEPOS *: //' | tr -d '\r'; }
+T() { adb logcat -d -s GAMESLOW:W | grep GAMESLOW >> $D/slow.txt; adb logcat -c; adb shell am startservice -a tell -n $P/.GameService > /dev/null 2>&1 || adb shell am start-foreground-service -a tell -n $P/.GameService > /dev/null; for q in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep .5; adb logcat -d -s GAMEPOS:I | grep -q -- "---" && break; done; sleep .7; adb logcat -d -s GAMEPOS:I | sed 's/^.*GAMEPOS *: //' | tr -d '\r' | awk '/^---/{b=""} {b=b $0 "\n"} END{printf "%s", b}'; }
 # tap NAME: taps the word where it is
 tap() { local l; l=$(T | grep -F -- "$1|" | head -1); [ -n "$l" ] || { echo "     (not on the screen: $1)" >> $R; return 1; }; adb shell input tap $(echo "$l" | cut -d'|' -f2) $(echo "$l" | cut -d'|' -f3); sleep ${2:-1}; }
 tool() { tap "ball:Z" 1.2; tap "$1" ${2:-1.5}; }
