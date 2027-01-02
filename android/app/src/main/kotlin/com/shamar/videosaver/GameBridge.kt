@@ -36,7 +36,9 @@ object GameBridge {
                     "on" to (GameService.me?.game ?: ""), "set" to GameStore.all(a), "sessions" to GameStore.sessions(a)))
             }
             "lang" -> { GameStore.prefs(a).edit().putString("lang", call.argument<String>("lang") ?: "en").apply(); result.success(true) }
-            "set" -> { for ((k, v) in (call.arguments as? Map<*, *>) ?: emptyMap<Any, Any>()) GameStore.set(a, "$k", v); GameService.me?.draw(); result.success(true) }
+            "set" -> { for ((k, v) in (call.arguments as? Map<*, *>) ?: emptyMap<Any, Any>()) GameStore.set(a, "$k", v); GameService.me?.ruled(); result.success(true) }
+            "rules" -> { GameStore.prefs(a).edit().putString("rules", call.argument<String>("rules") ?: "{}").apply(); GameService.me?.ruled(); result.success(true) }
+            "stay" -> { call.argument<List<String>>("ids")?.let { GameStore.stay(a, it) }; result.success(GameStore.stay(a)) }
             "ping" -> Thread { var best = -1; for (h in listOf("1.1.1.1", "8.8.8.8")) try { Socket().use { s -> val t = System.nanoTime(); s.connect(InetSocketAddress(h, 443), 2500); val ms = ((System.nanoTime() - t) / 1_000_000).toInt().coerceAtLeast(1); if (best < 0 || ms < best) best = ms } } catch (_: Exception) {}; main.post { result.success(best) } }.start()
             // the games that were added (the first time: all games Android knows of), and with "all" every app that can be opened
             "games" -> Thread {

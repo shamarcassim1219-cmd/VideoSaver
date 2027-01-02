@@ -363,13 +363,15 @@ class GameReport extends StatelessWidget {
   Widget build(BuildContext context) {
     final temps = [for (final t in (s['temps'] as List? ?? const [])) (t as num).toDouble()], top = (s['top'] as num?)?.toDouble() ?? 0;
     final ping = (s['ping'] as num?)?.toInt() ?? -1, fps = (s['fps'] as num?)?.toInt() ?? -1, used = (s['battery'] as num?)?.toInt() ?? 0, min = ((s['ms'] as num) / 60000);
+    final nets = [for (final n in (s['nets'] as List? ?? const [])) (n as num).toInt()], lost = (s['lost'] as num?)?.toInt() ?? -1, stuck = (s['stuck'] as num?)?.toInt() ?? 0;
+    final most = nets.fold(120, (a, b) => b > a ? b : a);
     final low = temps.isEmpty ? 0.0 : temps.reduce((a, b) => a < b ? a : b) - 2, high = top + 1;
     Widget box(String t, String v) => Expanded(child: VCard(padding: const EdgeInsets.fromLTRB(16, 14, 12, 14), radius: 24, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(t, style: TextStyle(fontSize: 13.5, color: VC.sub)), FittedBox(child: Text(v, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -.5, color: VC.text)))])));
     final tip = top >= 43
         ? tx('The phone got very hot. Lower the graphics, and take the cover off while you play.')
         : min > 5 && used / min > .7
             ? tx('The battery went down fast. A lower refresh rate helps.')
-            : ping > 120
+            : ping > 120 || lost >= 5 || stuck > 0
                 ? tx('The line was slow. Try Wi-Fi, or another place.')
                 : tx('Everything was fine.');
     return Scaffold(
@@ -392,6 +394,25 @@ class GameReport extends StatelessWidget {
               ),
             ]),
           ),
+        if (nets.length > 1) ...[
+          const SizedBox(height: 12),
+          VCard(
+            padding: const EdgeInsets.fromLTRB(18, 15, 18, 18),
+            radius: 28,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [Expanded(child: Text(tx('Network'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: VC.text))), Text(tx('highest {n} ms', {'n': '${nets.fold(0, (a, b) => b > a ? b : a)}'}), style: TextStyle(fontSize: 14, color: VC.sub))]),
+              const SizedBox(height: 14),
+              SizedBox(
+                height: 76,
+                child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  for (final n in nets) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 1.2), child: FractionallySizedBox(heightFactor: n < 0 ? 1 : (n / most).clamp(.06, 1.0), child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), color: n < 0 ? const Color(0xFFE0705F) : VC.green))))),
+                ]),
+              ),
+              const SizedBox(height: 12),
+              Text('${tx('Lost answers')}: ${lost < 0 ? '-' : '$lost%'}   ·   ${stuck == 0 ? tx('Never stuck') : tx('Stuck {n} times', {'n': '$stuck'})}', style: TextStyle(fontSize: 14, color: VC.sub)),
+            ]),
+          ),
+        ],
         const SizedBox(height: 12),
         Row(children: [box(tx('Battery used'), '$used%'), const SizedBox(width: 12), box(tx('Ping'), ping < 0 ? '-' : '$ping ms')]),
         const SizedBox(height: 12),

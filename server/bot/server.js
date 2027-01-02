@@ -15,6 +15,7 @@ import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './sp
 import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
 import { once } from './once.js'
+import { initGame, gameState, gameAdmin } from './gamemode.js'
 import { v2rayStatus, v2rayMake, v2rayReport, v2rayLive, v2rayAdmin } from './v2ray.js'
 const V2RAY_AGENT_KEY = process.env.V2RAY_AGENT_KEY || ''
 import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
@@ -783,6 +784,10 @@ async function adminRoute(req, res, url, clientIp) {
       const out = pollAdmin(req.method === 'POST' ? await readBody(req) : null)
       return send(res, out.error ? 400 : 200, out)
     }
+    if (url.pathname === '/admin/game') {
+      const out = gameAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
+    }
     if (url.pathname === '/admin/v2ray') {
       const out = v2rayAdmin(req.method === 'POST' ? await readBody(req) : null)
       return send(res, out.error ? 400 : 200, out)
@@ -1357,6 +1362,7 @@ async function handle(req, res) {
   if (url.pathname === '/api/logo' || url.pathname === '/api/logo/info') { if (logoRoute(req, res, url)) return }   // public: only the picture the admin chose
   // which Bots boxes are on, and their logos (public: nothing private in it)
   if (url.pathname === '/api/platforms') return send(res, 200, { ok: true, platforms: pubPlatforms() })
+  if (url.pathname === '/api/game') return send(res, 200, { ok: true, ...gameState() })   // Game Mode: which tool is free, Pro or off
   if (url.pathname === '/api/links') return send(res, 200, { ok: true, links: pubLinks() })
   if (url.pathname === '/api/platforms/logo') return sendPlatformLogo(res, send, url.searchParams.get('k'))
   // the iPhone app: no APK signature, a signed hello and a ticket instead (see ios.js)
@@ -2963,6 +2969,7 @@ async function handle(req, res) {
 
 runner.initRunner(path.resolve(SESSIONS_DIR, '..'))
 initSite(path.resolve(SESSIONS_DIR, '..'))
+initGame(path.resolve(SESSIONS_DIR, '..'))
 
 // ---------- extra servers ----------
 {

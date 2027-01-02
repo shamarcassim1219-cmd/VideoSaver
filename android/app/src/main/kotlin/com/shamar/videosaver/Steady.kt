@@ -57,10 +57,14 @@ object Steady {
     @Volatile var state = "off"
     @Volatile var ping = -1
     @Volatile var gap = 0
+    /** A game of Game Mode is running: a question every second, also on Wi-Fi. Only in memory: when the app is gone it is over. */
+    @Volatile var match = false
+    @Volatile var seq = 0                          // how many answers there were
+    @Volatile var stucks = 0
     private val pings = ArrayDeque<Int>()          // the last ones, -1 = no answer
     private val log = ArrayDeque<Pair<Long, String>>()
 
-    @Synchronized fun add(ms: Int) { ping = ms; pings.addLast(ms); while (pings.size > 40) pings.removeFirst(); note(if (ms < 0) "-" else "$ms ms") }
+    @Synchronized fun add(ms: Int) { ping = ms; seq++; pings.addLast(ms); while (pings.size > 40) pings.removeFirst(); note(if (ms < 0) "-" else "$ms ms") }
     @Synchronized fun note(t: String) { log.addFirst(System.currentTimeMillis() to t); while (log.size > 80) log.removeLast() }
     @Synchronized fun clear() { pings.clear(); ping = -1 }
 
@@ -130,7 +134,21 @@ object Steady {
         true
     } catch (e: Exception) { false }
 
+    fun matchOn(c: Context) {
+        if (match && running) return
+        match = true
+        if (running) { SteadyService.me?.again(0); return }
+        try { val i = Intent(c, SteadyService::class.java); if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) } catch (e: Exception) { match = false; android.util.Log.w("SteadyNet", "match", e) }
+    }
+    /** The game is over: as it was before. */
+    fun matchOff(c: Context) {
+        if (!match) return
+        match = false
+        if (on(c)) SteadyService.me?.again(0) else { c.stopService(Intent(c, SteadyService::class.java)); tile(c) }
+    }
+
     fun stop(c: Context) {
+        match = false
         prefs(c).edit().putBoolean("on", false).putLong("game", 0L).apply()
         c.stopService(Intent(c, SteadyService::class.java))
         tile(c)
@@ -204,7 +222,7 @@ class SteadyService : Service() {
             STOP -> { Steady.stop(this); return START_NOT_STICKY }
             REFRESH -> { if (Steady.pro(this)) refresh(true) else open(); }
         }
-        if (!Steady.on(this)) { stopSelf(); return START_NOT_STICKY }
+        if (!Steady.on(this) && !Steady.match) { stopSelf(); return START_NOT_STICKY }
         if (!Steady.running) { Steady.running = true; Steady.state = "live"; Steady.clear() }
         Steady.tile(this)
         again(0)
@@ -264,9 +282,9 @@ class SteadyService : Service() {
     /** One question, and how long until the next one. */
     private fun step(): Long {
         val lit = power.isInteractive
-        val game = Steady.game(this)
+        val game = Steady.match || Steady.game(this)
         if (Steady.state == "refresh") return 1000
-        if (low()) return rest("battery", 60_000)
+        if (!Steady.match && low()) return rest("battery", 60_000)
         // in its deep sleep Android lets nothing through (only when the battery question was not allowed): that is not a stuck line
         if (!lit && Build.VERSION.SDK_INT >= 23 && power.isDeviceIdleMode && !power.isIgnoringBatteryOptimizations(packageName)) { bad = 0; return rest("screen", 60_000) }
         if (wifi && !game) { bad = 0; return rest("wifi", 60_000) }
@@ -304,7 +322,7 @@ class SteadyService : Service() {
         // nothing answers for about ten seconds: Android is asked to look at this line again, and then it is made new
         if (bad == 3) {
             stuckAt = SystemClock.elapsedRealtime()
-            Steady.count(this, "stuck"); Steady.note("stuck")
+            Steady.count(this, "stuck"); Steady.note("stuck"); Steady.stucks++
             say("stuck")
             try { net?.let { cm.reportNetworkConnectivity(it, false) } } catch (_: Exception) {}
             return 3000
@@ -388,6 +406,7 @@ class SteadyService : Service() {
     /** By itself, when that was switched on: only with the phone in use, never during a call. True = it began. */
     private fun fix(): Boolean {
         val s = Steady.prefs(this)
+        if (Steady.match) return false   // never by itself in the middle of a game: the line is gone for some seconds
         if (!Steady.pro(this) || !s.getBoolean("auto", false) || SystemClock.elapsedRealtime() < nextFix) return false
         if (stuckAt == 0L || SystemClock.elapsedRealtime() - stuckAt < 8000) return false
         return refresh(false)

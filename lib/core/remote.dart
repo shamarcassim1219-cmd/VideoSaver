@@ -8,6 +8,7 @@ import 'account_api.dart';
 import 'bot_api.dart';
 import 'config.dart';
 import 'ios_gate.dart';
+import 'game_mode.dart';
 import 'native.dart';
 import 'nav.dart';
 import '../screens/blocked_screen.dart';
@@ -60,14 +61,19 @@ class Remote extends ChangeNotifier {
     }
   }
 
+  /// Another part changed what is shown.
+  void poke() => notifyListeners();
+
   /// Checks again every minute while the app is open.
   void startPolling() {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(minutes: 1), (_) {
       refresh();
+      GameMode.rules();
       _here();
     });
     _here();
+    GameMode.rules();
   }
 
   void _here({bool off = false}) {

@@ -317,6 +317,8 @@ class BotApi {
   static Map<String, dynamic> platformCache = const {};
   Future<Map<String, dynamic>> platforms() async =>
       platformCache = ((await _call('/api/platforms'))['platforms'] as Map).cast<String, dynamic>();
+  /// Game Mode: which tool is free, Pro or off.
+  Future<Map<String, dynamic>> game() => _call('/api/game');
   // ---- the Contact page: links set by the admin ----
   static List<Map<String, dynamic>> linkCache = const [];
   Future<List<Map<String, dynamic>>> links() async =>

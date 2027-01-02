@@ -93,13 +93,13 @@ class GameService : Service() {
         if (began == 0L || g != game) {
             game = g
             name = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(g, 0)).toString() } catch (_: Exception) { g }
-            began = System.currentTimeMillis(); battery0 = -1; rested = began; seen = began; temps.clear(); pings.clear(); rates.clear(); videos = 0; hot = false
+            began = System.currentTimeMillis(); battery0 = -1; rested = began; seen = began; temps.clear(); pings.clear(); rates.clear(); videos = 0; hot = false; nets.clear(); last.clear(); stuck0 = Steady.stucks; seqs = Steady.seq; told = 0L
             main.removeCallbacks(beat); main.post(beat)
         }
         front(false)
         if (ball == null) makeBall()
-        GameAccess.connect(this) { ok -> if (ok && me === this) { GameAccess.undo(GameStore.undo(this)); if (GameStore.bool(this, "silence")) silence(true) } }
-        draw()
+        GameAccess.connect(this) { ok -> if (ok && me === this) { GameAccess.undo(GameStore.undo(this)); if (GameStore.bool(this, "silence") && GameStore.can(this, "silence")) silence(true); line() } }
+        line(); draw()
         return START_NOT_STICKY
     }
 
@@ -122,7 +122,8 @@ class GameService : Service() {
         if (began == 0L || ms < 20_000) return
         fun cut(l: List<Number>, n: Int) = if (l.size <= n) l else (0 until n).map { l[it * l.size / n] }
         GameStore.session(this, JSONObject().put("game", game).put("name", name).put("at", began).put("ms", ms).put("battery", if (battery0 < 0) 0 else (battery0 - battery).coerceAtLeast(0))
-            .put("temps", JSONArray(cut(temps, 24).map { Math.round(it.toFloat() * 10) / 10.0 })).put("top", (temps.maxOrNull() ?: 0f).toDouble()).put("ping", if (pings.isEmpty()) -1 else pings.sorted()[pings.size / 2]).put("fps", if (rates.isEmpty()) -1 else rates.average().toInt()).put("videos", videos))
+            .put("temps", JSONArray(cut(temps, 24).map { Math.round(it.toFloat() * 10) / 10.0 })).put("top", (temps.maxOrNull() ?: 0f).toDouble()).put("ping", if (pings.isEmpty()) -1 else pings.sorted()[pings.size / 2]).put("fps", if (rates.isEmpty()) -1 else rates.average().toInt()).put("videos", videos)
+            .put("nets", JSONArray(worst(nets, 40))).put("lost", if (nets.isEmpty()) -1 else Math.round(nets.count { it < 0 } * 100f / nets.size)).put("jitter", wobble(nets)).put("stuck", (Steady.stucks - stuck0).coerceAtLeast(0)))
     }
 
     fun end() {
@@ -131,6 +132,7 @@ class GameService : Service() {
         rec?.finish(); closeLens()
         GameAccess.stop()
         try { eq?.release() } catch (_: Exception) {}; eq = null
+        Steady.matchOff(this); boost(false)
         val u = GameStore.undo(this)
         if (u.isNotEmpty()) GameAccess.sh(u) { if (it != null) { GameStore.undone(this); GameAccess.undo("") } }
         for (v in places.keys.toList()) off(v)
@@ -176,11 +178,11 @@ class GameService : Service() {
         if (began == 0L) return
         val s = size()
         // the numbers on top
-        if (GameStore.bool(this, "stats") && bar == null) bar = GameLook.words(this, "", 12f, GameLook.TEXT, true).apply { background = GameLook.round(0xE6141415.toInt(), dp(14).toFloat()); setPadding(dp(13), dp(6), dp(13), dp(6)); on(this, -2, -2, 0, dp(4), false) { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL } }
-        else if (!GameStore.bool(this, "stats") && bar != null) { off(bar); bar = null }
+        if (shows("stats") && bar == null) bar = GameLook.words(this, "", 12f, GameLook.TEXT, true).apply { background = GameLook.round(0xE6141415.toInt(), dp(14).toFloat()); setPadding(dp(13), dp(6), dp(13), dp(6)); on(this, -2, -2, 0, dp(4), false) { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL } }
+        else if (!shows("stats") && bar != null) { off(bar); bar = null }
         numbers()
         // the sign in the middle
-        if (GameStore.bool(this, "cross")) {
+        if (shows("cross")) {
             val d = dp(18 + GameStore.int(this, "crossSize") * .5f)
             if (cross == null) cross = GameCross(this).also { on(it, d, d, (s.x - d) / 2, (s.y - d) / 2, false) }
             val mx = GameStore.int(this, "crossX"); val my = GameStore.int(this, "crossY")
@@ -188,7 +190,7 @@ class GameService : Service() {
             places[cross!!]?.let { it.width = d; it.height = d; it.x = (s.x - d) / 2 + mx; it.y = (s.y - d) / 2 + my }; upd(cross!!)
         } else { off(cross); cross = null }
         // the buttons of the macros
-        val l = GameStore.macros(this, game).filter { it.optBoolean("on", true) }
+        val l = GameStore.macros(this, game).filter { it.optBoolean("on", true) && GameStore.can(this, if (it.optString("kind") == "combo") "combo" else "macro") }
         for (k in keys.keys.toList()) if (l.none { it.optString("id") == k }) { off(keys.remove(k)) }
         for (m in l) if (keys[m.optString("id")] == null) macroKey(m, s)
         hide(hidden)
@@ -211,8 +213,10 @@ class GameService : Service() {
             val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             if (b != null) { temp = b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f; battery = b.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / b.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1); if (battery0 < 0) battery0 = battery }
             if (tick % 20 == 1 && temps.size < 2000) temps.add(temp)
-            if (tick % 3 == 1) net.execute { val p = measure(); main.post { ping = p; if (p > 0 && pings.size < 3000) pings.add(p); numbers() } }
+            if (Steady.match && Steady.running) { if (Steady.seq != seqs) { seqs = Steady.seq; came(Steady.ping) }; stuckNow() }
+            else if (tick % 3 == 1) net.execute { val p = measure(); main.post { came(p) } }
             if (GameAccess.ready) { if (!hidden) GameAccess.work.execute { val x = frames(); main.post { fps = x; if (x > 0 && rates.size < 9000) rates.add(x); numbers() } }; if (tick % 3 == 0) watch() } else fps = -1
+            if (page == "net") netLook?.invoke()
             numbers(); warm(); rest()
             rec?.let { r -> val n = (System.currentTimeMillis() - r.started) / 1000; if (dot == null) dot = GameLook.words(this@GameService, "", 11f, GameLook.RED, true).apply { background = GameLook.round(0xE6141415.toInt(), dp(12).toFloat()); setPadding(dp(10), dp(5), dp(10), dp(5)); on(this, -2, -2, dp(10), dp(6), false) }; dot?.text = "● ${n / 60}:${"%02d".format(n % 60)}" }
         }
@@ -258,13 +262,13 @@ class GameService : Service() {
     }
 
     private fun warm() {
-        if (!GameStore.bool(this, "heat")) { hot = false; return }
+        if (!GameStore.bool(this, "heat") || !GameStore.can(this, "heat")) { hot = false; return }
         val at = GameStore.int(this, "heatAt")
         if (!hot && temp >= at) { hot = true; say("heat", t("The phone is hot: ${Math.round(temp)}°", "Phone එක රත් වෙලා: ${Math.round(temp)}°", "Phone சூடாக உள்ளது: ${Math.round(temp)}°"), t("Lower the graphics or take a short break.", "Graphics අඩු කරන්න, නැත්නම් පොඩි විවේකයක් ගන්න.", "Graphics-ஐக் குறைக்கவும் அல்லது சிறிது ஓய்வெடுக்கவும்.")) }
         else if (hot && temp < at - 2) hot = false
     }
     private fun rest() {
-        val m = GameStore.int(this, "rest"); if (m <= 0) { rested = System.currentTimeMillis(); return }
+        val m = GameStore.int(this, "rest"); if (m <= 0 || !GameStore.can(this, "rest")) { rested = System.currentTimeMillis(); return }
         if (System.currentTimeMillis() - rested >= m * 60_000L) { rested = System.currentTimeMillis(); say("rest", t("Break time", "විවේක වෙලාව", "ஓய்வு நேரம்"), t("You played $m minutes. Look away from the screen for a moment.", "විනාඩි ${m}ක් සෙල්ලම් කළා. ටිකක් තිරයෙන් ඈත බලන්න.", "$m நிமிடம் விளையாடினீர்கள். சிறிது திரையிலிருந்து விலகிப் பாருங்கள்.")) }
     }
 
@@ -309,14 +313,14 @@ class GameService : Service() {
     private fun open(route: String) { try { startActivity(Intent(this, MainActivity::class.java).putExtra("route", route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) } catch (_: Exception) {} }
 
     // ---------------- the panel ----------------
-    private fun closePanel() { off(panel); panel = null; page = "" }
+    private fun closePanel() { off(panel); panel = null; page = ""; netLook = null }
 
     fun openPanel(p: String) {
         page = p
         val s = size(); val wide = s.x > s.y; val free = p == "cross"   // the sign in the middle has to be seen while it is chosen
         val w = if (wide && free) minOf(dp(372), s.x / 2 - dp(58) - dp(40)).coerceAtLeast(dp(230)) else minOf(s.x - dp(20), dp(if (wide) 372 else 340))
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = GameLook.round(GameLook.BG, dp(30).toFloat()); setPadding(dp(14), dp(13), dp(14), dp(13)) }
-        val title = when (p) { "sound" -> t("Game sound", "Game එකේ සද්දේ", "Game ஒலி"); "hz" -> t("Refresh rate", "Refresh rate", "Refresh rate"); "size" -> t("Screen size", "Screen size", "Screen size"); "cross" -> t("Crosshair", "Crosshair", "Crosshair"); "macro" -> t("Macros", "Macros", "Macros"); "rest" -> t("Break time", "විවේක වෙලාව", "ஓய்வு நேரம்"); else -> name }
+        val title = when (p) { "sound" -> t("Game sound", "Game එකේ සද්දේ", "Game ஒலி"); "hz" -> t("Refresh rate", "Refresh rate", "Refresh rate"); "size" -> t("Screen size", "Screen size", "Screen size"); "cross" -> t("Crosshair", "Crosshair", "Crosshair"); "macro" -> t("Macros", "Macros", "Macros"); "net" -> t("Network", "Network", "Network"); "rest" -> t("Break time", "විවේක වෙලාව", "ஓய்வு நேரம்"); else -> name }
         box.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             if (p.isNotEmpty()) addView(round("back") { openPanel("") })
@@ -324,7 +328,7 @@ class GameService : Service() {
             if (p.isEmpty()) { val m = (System.currentTimeMillis() - began) / 60000; addView(GameLook.words(context, if (m < 60) "$m min" else "${m / 60} h ${m % 60} min", 12f, GameLook.SUB).apply { setPadding(0, 0, dp(10), 0) }); addView(GameLook.words(context, t("End", "නවත්වන්න", "முடி"), 12.5f, GameLook.INK, true).apply { background = GameLook.pearl(dp(15).toFloat()); setPadding(dp(14), dp(8), dp(14), dp(8)); setOnClickListener { end() } }) }
         }, LinearLayout.LayoutParams(-1, -2))
         val inside = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, 0) }
-        when (p) { "sound" -> sound(inside); "hz" -> hz(inside); "size" -> sizes(inside); "cross" -> crosses(inside); "macro" -> macros(inside); "rest" -> rests(inside); else -> tiles(inside, if (wide) 5 else 4) }
+        when (p) { "sound" -> sound(inside); "hz" -> hz(inside); "size" -> sizes(inside); "cross" -> crosses(inside); "macro" -> macros(inside); "rest" -> rests(inside); "net" -> lines(inside); else -> tiles(inside, if (wide) 5 else 4) }
         val scroll = object : ScrollView(this) { override fun onMeasure(a: Int, b: Int) = super.onMeasure(a, View.MeasureSpec.makeMeasureSpec((size().y * .74f).toInt(), View.MeasureSpec.AT_MOST)) }.apply { isVerticalScrollBarEnabled = false; addView(inside) }
         box.addView(scroll, LinearLayout.LayoutParams(-1, -2))
         // a tap beside the panel closes it. When only the page changes the window stays, else everything would blink
@@ -355,18 +359,20 @@ class GameService : Service() {
             Tool("hz", "hz", t("Refresh rate", "Refresh rate", "Refresh rate"), hzNow > 0, true, t("How often the screen draws in a second. Higher is smoother and uses more battery.", "Screen එක තත්පරේකට අඳින වාර ගාන. වැඩි වෙද්දී smooth, battery වැඩියෙන් යනවා.", "ஒரு நொடியில் திரை வரையும் முறை. அதிகம் என்றால் smooth, battery அதிகம் செலவாகும்.")) { openPanel("hz") },
             Tool("size", "size", t("Screen size", "Screen size", "Screen size"), sized, true, t("Fewer pixels make the game lighter. Stretch makes things wider.", "Pixels අඩු වෙද්දී game එක සැහැල්ලුයි. Stretch එකෙන් දේවල් පළල් වෙනවා.", "குறைந்த pixels என்றால் game இலகுவாகும். Stretch அகலமாக்கும்.")) { openPanel("size") },
             Tool("dns", "dns", "DNS", dns, true, t("Cloudflare finds addresses faster. It does not change the ping of the game.", "Addresses ඉක්මනට හොයනවා (Cloudflare). Game එකේ ping එක වෙනස් වෙන්නේ නෑ.", "முகவரிகளை வேகமாகக் கண்டறியும். Game ping மாறாது.")) { dns(!dns); openPanel("") },
+            Tool("net", "net", t("Network", "Network", "Network"), Steady.match, false, t("Keeps the network awake, and shows how good it is.", "Network එක sleep වෙන්න නොදී තියාගන්නවා. ඒක කොහොමද කියලත් පෙන්වනවා.", "Network-ஐ விழித்திருக்க வைத்து அதன் நிலையைக் காட்டும்.")) { openPanel("net") },
             Tool("rest", "rest", t("Break", "විවේකය", "ஓய்வு"), GameStore.int(a, "rest") > 0, false, t("Tells you when you played long enough.", "ගොඩක් වෙලා සෙල්ලම් කළාම කියනවා.", "நீண்ட நேரம் விளையாடினால் சொல்லும்.")) { openPanel("rest") },
             Tool("stats", "stats", t("Numbers", "අගයන්", "எண்கள்"), GameStore.bool(a, "stats"), false, t("FPS, internet ping, heat and battery on top of the screen. FPS needs Shizuku.", "FPS, internet ping, heat, battery උඩින් පෙන්වනවා. FPS වලට Shizuku ඕන.", "FPS, internet ping, வெப்பம், battery. FPS-க்கு Shizuku தேவை.")) { GameStore.set(a, "stats", !GameStore.bool(a, "stats")); draw(); openPanel("") }
         )
     }
     private fun tiles(v: LinearLayout, n: Int) {
         var row: LinearLayout? = null
-        for ((i, x) in tools().withIndex()) {
+        val l = tools().filter { GameStore.rule(this, it.id) != "off" }
+        for ((i, x) in l.withIndex()) {
             if (i % n == 0) { row = LinearLayout(this); v.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }) }
-            val no = x.shell && !GameAccess.ready
-            row!!.addView(GameTile(this, x.icon, x.name, x.on, no, { if (no) needs() else x.go() }, { closePanel(); say(x.icon, x.name, x.tip, 7000) }), LinearLayout.LayoutParams(0, -2, 1f))
+            val pay = !GameStore.can(this, x.id); val no = pay || (x.shell && !GameAccess.ready)
+            row!!.addView(GameTile(this, x.icon, x.name, x.on, no, { if (pay) buy(x.icon, x.name) else if (no) needs() else x.go() }, { closePanel(); say(x.icon, x.name, x.tip, 7000) }), LinearLayout.LayoutParams(0, -2, 1f))
         }
-        val more = tools().size % n; if (more != 0) repeat(n - more) { row!!.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
+        val more = l.size % n; if (more != 0) repeat(n - more) { row!!.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
         hint(v, t("Hold a tool to see what it does", "Tool එකක් ඔබාගෙන ඉන්න, මොකටද කියලා පේනවා", "ஒரு tool-ஐ அழுத்திப் பிடித்தால் விளக்கம் வரும்"))
     }
     private fun hint(v: LinearLayout, s: String) = v.addView(GameLook.words(this, s, 11.5f, GameLook.SUB).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.15f); setPadding(dp(4), dp(2), dp(4), dp(2)) }, LinearLayout.LayoutParams(-1, -2))
@@ -397,6 +403,103 @@ class GameService : Service() {
             e.enabled = true; eqKind = k
         } catch (e: Exception) { eq = null; eqKind = 0; say("sound", t("This phone does not allow it", "මේ phone එක ඉඩ දෙන්නේ නෑ", "இந்த phone அனுமதிக்காது")) }
     }
+
+    // ---------------- the network ----------------
+    private val nets = ArrayList<Int>(); private val last = ArrayDeque<Int>()   // -1 = nothing came back
+    private var seqs = 0; private var stuck0 = 0; private var told = 0L; private var netLook: (() -> Unit)? = null
+    private var air: android.net.wifi.WifiManager.WifiLock? = null
+    private fun came(p: Int) {
+        ping = p; if (p > 0 && pings.size < 12_000) pings.add(p); if (nets.size < 12_000) nets.add(p)
+        last.addLast(p); while (last.size > 40) last.removeFirst()
+        numbers()
+    }
+    /** How much one answer differs from the one before, on average. */
+    private fun wobble(l: List<Int>): Int { val x = l.filter { it > 0 }; return if (x.size < 2) -1 else Math.round(x.zipWithNext { a, b -> Math.abs(a - b) }.average()).toInt() }
+    /** In each part of the game the worst moment: a middle value would hide what was felt. */
+    private fun worst(l: List<Int>, n: Int): List<Int> = if (l.size <= n) l.toList() else (0 until n).map { i -> val a = l.subList(i * l.size / n, (i + 1) * l.size / n); if (a.any { it < 0 }) -1 else a.maxOrNull() ?: -1 }
+    private fun shows(k: String) = GameStore.bool(this, k) && GameStore.can(this, k)
+
+    /** What is switched on for the network begins (again). */
+    private fun line() {
+        if (began == 0L) return
+        if (shows2("steady", "net")) Steady.matchOn(this) else Steady.matchOff(this)
+        boost(shows2("boost", "wifi"))
+        if (GameAccess.ready && shows2("saver", "data") != saving) saver(!saving)
+    }
+    private fun shows2(k: String, rule: String) = GameStore.bool(this, k) && GameStore.can(this, rule)
+    /** The admin changed what is free, or the app a setting. */
+    fun ruled() { if (began != 0L) { line(); draw() } }
+
+    /** Wi-Fi goes to sleep between two packets to save battery; while this is held it does not. */
+    private fun boost(on: Boolean) {
+        try {
+            if (on && air == null) { val w = applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
+                @Suppress("DEPRECATION") air = w.createWifiLock(if (Build.VERSION.SDK_INT >= 29) android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY else android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "zonara:game").apply { setReferenceCounted(false); acquire() } }
+            if (!on) { air?.release(); air = null }
+        } catch (e: Exception) { android.util.Log.w("ZonaraGame", "wifi", e); air = null }
+    }
+
+    private var saving = false
+    /** Android's own Data Saver: apps behind the game wait with mobile data. The game, Zonara and the chosen apps go on. */
+    private fun saver(on: Boolean) {
+        saving = on
+        if (!on) return back("saver")
+        GameAccess.sh("cmd netpolicy get restrict-background; cmd netpolicy list restrict-background-whitelist") { o ->
+            if (o == null || !o.contains("status", true)) { saving = false; return@sh }
+            val first = try { JSONObject(GameStore.prefs(this).getString("undo", "{}")!!).optString("saver") } catch (_: Exception) { "" }
+            if (first.isEmpty() && o.lines().first().contains("enabled")) return@sh   // the person uses it all the time: not touched
+            val has = Regex("\\d{5,}").findAll(o.lines().drop(1).joinToString(" ")).map { it.value }.toSet()
+            val stay = (listOf(packageName, game) + GameStore.stay(this)).mapNotNull { try { packageManager.getApplicationInfo(it, 0).uid.toString() } catch (_: Exception) { null } }.distinct().filter { it !in has }
+            change("saver", stay.joinToString("") { "cmd netpolicy add restrict-background-whitelist $it; " } + "cmd netpolicy set restrict-background true",
+                first.ifEmpty { "cmd netpolicy set restrict-background false" + stay.joinToString("") { "; cmd netpolicy remove restrict-background-whitelist $it" } })
+        }
+    }
+
+    /** Nothing comes through for some seconds: a new line is offered, never made by itself in a game. */
+    private fun stuckNow() {
+        val bad = Steady.state == "stuck" || Steady.state == "none"
+        if (!bad) { if (told > 0 && System.currentTimeMillis() - told > 60_000) told = 0L; return }
+        if (told != 0L || cover != null || hidden || !GameStore.can(this, "stuck")) return
+        told = System.currentTimeMillis()
+        val title = t("The network is stuck", "Network එක හිරවෙලා", "Network சிக்கியுள்ளது")
+        if (SteadyAssist.allowed(this) && Steady.pro(this)) say("net", title, t("Refresh makes a new line. The net is gone for some seconds.", "Refresh එකෙන් අලුත් line එකක් ගන්නවා. තත්පර කිහිපයක් net නැති වෙනවා.", "Refresh புதிய இணைப்பை உருவாக்கும். சில வினாடிகள் net இருக்காது."), 12_000, listOf("Refresh" to { renew() }))
+        else say("net", title, t("It usually comes back by itself.", "ගොඩක් වෙලාවට ඉබේම හරි යනවා.", "பெரும்பாலும் தானாகவே சரியாகும்."), 5000)
+    }
+    private fun renew() { closePanel(); if (SteadyService.me?.refresh(true) != true) say("net", t("It did not work. Try again.", "හරි ගියේ නෑ. ආයේ බලන්න.", "சரியாகவில்லை. மீண்டும் முயலவும்.")) }
+
+    private fun lines(v: LinearLayout) {
+        val state = GameLook.words(this, "", 15f, GameLook.TEXT, true); v.addView(state, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(4); bottomMargin = dp(8) })
+        val wave = GameWave(this); v.addView(wave, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(10) })
+        val row = LinearLayout(this); val num = ArrayList<TextView>()
+        for (n in listOf("Ping", t("Changes", "වෙනස් වෙන", "மாற்றம்"), t("Lost", "නැති වුණ", "இழப்பு"))) row.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = GameLook.round(GameLook.CARD, dp(16).toFloat()); setPadding(0, dp(8), 0, dp(8))
+            addView(GameLook.words(context, "-", 14.5f, GameLook.TEXT, true).also { num.add(it) }); addView(GameLook.words(context, n, 11f, GameLook.SUB))
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (num.size > 1) leftMargin = dp(8) })
+        v.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        netLook = {
+            val l = last.toList(); val near = l.takeLast(20); val ok = near.filter { it > 0 }; val mid = if (ok.isEmpty()) -1 else ok.average().toInt(); val w = wobble(near); val lost = if (near.isEmpty()) -1 else near.count { it < 0 } * 100 / near.size
+            wave.l = l; num[0].text = if (mid < 0) "-" else "$mid ms"; num[1].text = if (w < 0) "-" else "$w ms"; num[2].text = if (lost < 0) "-" else "$lost%"
+            state.text = when { l.size < 4 -> t("Looking…", "බලනවා…", "பார்க்கிறது…"); mid < 0 || mid > 180 || w > 60 || lost >= 10 -> t("The network is weak", "Network එක හොඳ නෑ", "Network பலவீனம்"); mid > 90 || w > 25 || lost >= 3 -> t("The network is so-so", "Network එක මධ්‍යමයි", "Network சுமார்"); else -> t("The network is good", "Network එක හොඳයි", "Network நன்றாக உள்ளது") }
+        }
+        netLook?.invoke()
+        fun turn(key: String, rule: String, name: String, shell: Boolean) {
+            if (GameStore.rule(this, rule) == "off") return
+            val pay = !GameStore.can(this, rule); val lock = pay || (shell && !GameAccess.ready); val on = GameStore.bool(this, key) && !lock
+            v.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; background = GameLook.round(GameLook.CARD, dp(18).toFloat()); setPadding(dp(14), dp(7), dp(8), dp(7))
+                addView(GameLook.words(context, name, 13.5f, if (lock) GameLook.SUB else GameLook.TEXT, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(GameLook.words(context, if (pay) "Pro" else if (lock) "Shizuku" else if (on) "On" else "Off", 12f, if (on) GameLook.INK else GameLook.SUB, true).apply { background = if (on) GameLook.pearl(dp(14).toFloat()) else GameLook.round(0xFF3A3A3E.toInt(), dp(14).toFloat()); setPadding(dp(14), dp(8), dp(14), dp(8)) })
+                contentDescription = key
+                setOnClickListener { if (pay) buy("net", name) else if (lock) needs() else { GameStore.set(context, key, !on); line(); openPanel("net") } }
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+        turn("steady", "net", t("Keep it awake", "Sleep වෙන්න නොදී තියන්න", "விழித்திருக்க வை"), false)
+        turn("saver", "data", t("Other apps wait (mobile data)", "අනිත් apps නවත්තන්න (mobile data)", "மற்ற apps காத்திருக்கும் (mobile data)"), true)
+        turn("boost", "wifi", t("Faster Wi-Fi answers", "Wi-Fi ඉක්මන් කරන්න", "வேகமான Wi-Fi"), false)
+        if (GameStore.can(this, "stuck") && SteadyAssist.allowed(this) && Steady.pro(this)) chips(v, listOf(t("Refresh the network", "Network එක refresh කරන්න", "Network-ஐ refresh செய்") to false)) { renew() }
+        hint(v, t("This is your line to the internet, not the server of the game.", "මේ ඔයාගේ internet line එක. Game එකේ server එක නෙමෙයි.", "இது உங்கள் internet இணைப்பு, game server அல்ல."))
+    }
+    private fun buy(icon: String, name: String) { closePanel(); say(icon, name, t("This tool is in Zonara Pro.", "මේ tool එක Zonara Pro එකේ තියෙන්නේ.", "இந்த tool Zonara Pro-இல் உள்ளது."), 7000, listOf(t("See Pro", "Pro බලන්න", "Pro பார்") to { open("pro") })) }
 
     private var silent = false
     private fun silence(on: Boolean) {

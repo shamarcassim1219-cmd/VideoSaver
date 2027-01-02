@@ -8,7 +8,8 @@ s=s.replace(a,'''    private fun tell(v: View) {
         if (!w.isNullOrBlank()) android.util.Log.i("GAMEPOS", "$w|${o[0] + v.width / 2}|${o[1] + v.height / 2}")
         if (v is android.view.ViewGroup && v !is GameTile) for (n in 0 until v.childCount) tell(v.getChildAt(n))
     }
-'''+a+'''        if (i?.action == "tell") { front(false); android.util.Log.i("GAMEPOS", "---"); for (v in places.keys) tell(v); return START_NOT_STICKY }
+'''+a+'''        if (i?.action == "pro") { front(false); Steady.prefs(this).edit().putBoolean("pro", true).putLong("proUntil", 0L).commit(); ruled(); return START_NOT_STICKY }
+        if (i?.action == "tell") { front(false); android.util.Log.i("GAMEPOS", "---"); for (v in places.keys) tell(v); return START_NOT_STICKY }
 ''')
 b="    override fun onCreate() { super.onCreate(); me = this;"; assert s.count(b)==1
 s=s.replace(b,b+""" run { var at = 0L; var cpu = 0L; var w = ""; Looper.getMainLooper().setMessageLogging { l -> if (l.startsWith(">")) { at = android.os.SystemClock.uptimeMillis(); cpu = android.os.SystemClock.currentThreadTimeMillis(); w = l } else { val d = android.os.SystemClock.uptimeMillis() - at; if (d > 250) android.util.Log.w("GAMESLOW", "$d ms, work ${android.os.SystemClock.currentThreadTimeMillis() - cpu} ms: " + w.take(170)) } } };""")

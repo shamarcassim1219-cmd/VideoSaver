@@ -37,6 +37,7 @@ import 'chats_tab.dart';
 import 'home_screen.dart';
 import 'settings_screen.dart';
 import 'game_page.dart';
+import 'pro_page.dart';
 import 'steady_page.dart';
 import '../core/v2ray_state.dart';
 import 'v2ray_page.dart';
@@ -162,6 +163,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       chatsApp.value = 'tg';
     } else if (r == 'steady') {
       if (Steady.here) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SteadyPage()));
+    } else if (r == 'pro') {
+      openPro(context);
     } else if (r == 'game' || r == 'game:access') {
       if (GameMode.here) Navigator.of(context).push(MaterialPageRoute(builder: (_) => GamePage(access: r == 'game:access')));
     } else if (r == 'v2ray') {

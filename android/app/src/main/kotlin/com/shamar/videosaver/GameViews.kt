@@ -60,7 +60,7 @@ object GameLook {
         "stats" to "M4,18a9,9 0 1 1 16,0 M12,14l4,-5",
         "end" to "M12,3v9 M6.500,7a8,8 0 1,0 11,0",
         "back" to "M15,5l-7,7l7,7", "plus" to "M12,5v14 M5,12h14", "ok" to "M5,12l5,5L20,7", "no" to "M6,6l12,12 M18,6L6,18",
-        "heat" to "M14,14V5a2,2 0 1 0 -4,0v9a4,4 0 1 0 4,0z", "lock" to "M7,11V8a5,5 0 0 1 10,0v3 M6,11h12v9H6z", "play" to "M7,4l13,8l-13,8z", "stop" to "M7,7h10v10H7z"
+        "heat" to "M14,14V5a2,2 0 1 0 -4,0v9a4,4 0 1 0 4,0z", "net" to "M4,9.500a12,12 0 0 1 16,0 M7,13a7.500,7.500 0 0 1 10,0 M10,16.400a3,3 0 0 1 4,0 M12,19.500h0.01", "lock" to "M7,11V8a5,5 0 0 1 10,0v3 M6,11h12v9H6z", "play" to "M7,4l13,8l-13,8z", "stop" to "M7,7h10v10H7z"
     )
     private val paths = HashMap<String, Path>()
     fun path(n: String): Path = paths.getOrPut(n) { PathParser.createPathFromPathData(icons[n] ?: icons["plus"]!!) ?: Path() }
@@ -90,6 +90,21 @@ class GameTile(c: Context, icon: String, text: String, on: Boolean, locked: Bool
         isClickable = true
         setOnClickListener { tap() }
         setOnLongClickListener { hold(); true }
+    }
+}
+
+/** The last answers of the network: the longer the line, the slower; red = nothing came back. */
+class GameWave(c: Context) : View(c) {
+    var l: List<Int> = emptyList(); set(v) { field = v; invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(k: Canvas) {
+        val n = 40; val w = width / n.toFloat(); val most = maxOf(120, l.maxOrNull() ?: 0).toFloat()
+        for (i in 0 until n) {
+            val v = l.getOrNull(l.size - n + i)
+            val h = when { v == null -> w * .45f; v < 0 -> height.toFloat(); else -> (height * (v / most)).coerceIn(w * .7f, height.toFloat()) }
+            p.color = when { v == null -> 0xFF3A3A3E.toInt(); v < 0 -> GameLook.RED; v > 180 -> 0xFFE0A15F.toInt(); else -> GameLook.PEARL }
+            k.drawRoundRect(i * w + w * .18f, height - h, (i + 1) * w - w * .18f, height.toFloat(), w * .3f, w * .3f, p)
+        }
     }
 }
 

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/game_mode.dart';
+import '../core/steady.dart';
+import 'pro_page.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/pill_nav.dart';
@@ -36,12 +38,15 @@ class _GameToolsState extends State<GameTools> {
 
   static const _l = [
     _Tool('stats', 'Numbers', Icons.speed_rounded, 'FPS, ping, heat and battery on top of the screen.', ['They are there when the game starts.', 'FPS needs Shizuku. Ping is your internet line, not the server of the game.']),
+    _Tool('net', 'Steady network', Icons.network_check_rounded, 'Keeps your network awake while you play, and shows how good it is.', ['It begins with the game and ends with it.', 'Tap Z, then Network, to see ping, changes and lost answers.', 'It is your line to the internet, not the server of the game.']),
+    _Tool('wifi', 'Wi-Fi low latency', Icons.wifi_rounded, 'Your Wi-Fi does not sleep between two answers.', ['It works by itself while you play on Wi-Fi.', 'Not every phone can do it.']),
     _Tool('record', 'Record', Icons.fiber_manual_record_rounded, 'Records the screen and the sound of the game.', [_open, 'Tap Record and say yes to Android.', 'Tap Z and Stop. The video is in Movies/Zonara.']),
     _Tool('cross', 'Crosshair', Icons.filter_center_focus_rounded, 'A sign in the middle of the screen.', [_open, 'Tap Crosshair and choose shape, colour and size.']),
     _Tool('zoom', 'Magnifier', Icons.zoom_in_rounded, 'Shows the middle of the screen larger.', [_open, 'Tap Magnifier and say yes to Android.', 'Tap it again to close it. Not while you record.']),
     _Tool('heat', 'Heat alert', Icons.thermostat_rounded, 'Tells you when the phone gets too hot.', ['Choose the heat below.', 'A small card comes over the game.']),
     _Tool('rest', 'Break time', Icons.timer_rounded, 'Tells you when you played long enough.', ['Choose the time below.']),
     _Tool('sound', 'Sound', Icons.volume_up_rounded, 'Volume, clearer sound or more bass.', [_open, 'Tap Sound and choose one.', 'Some phones do not allow it.']),
+    _Tool('data', 'Game data first', Icons.data_saver_on_rounded, 'Other apps wait with their mobile data while you play.', ['It begins with the game and ends with it.', 'Calls and chats go on. You choose which apps.', 'It works on mobile data, not on Wi-Fi.'], shell: true),
     _Tool('macro', 'Macro', Icons.touch_app_rounded, 'One button that taps some places for you.', [_open, 'Tap Macro, then + Macro.', 'Tap the places in order and press Save.', 'A small button stays on the screen. Hold it to move it.'], shell: true),
     _Tool('combo', 'Combo', Icons.gesture_rounded, 'Records your fingers once and plays them again.', [_open, 'Tap Combo and touch the screen like in the game.', 'Press Save. Its button stays on the screen.'], shell: true),
     _Tool('shot', 'Screenshot', Icons.photo_camera_rounded, 'A picture of the game without the buttons.', [_open, 'Tap Screenshot. It is in Pictures/Zonara.'], shell: true),
@@ -78,16 +83,22 @@ class _GameToolsState extends State<GameTools> {
                 Expanded(child: Padding(padding: const EdgeInsets.only(top: 2), child: Text(tx(h), style: TextStyle(fontSize: 15.5, height: 1.35, color: VC.text)))),
               ]),
             ),
-          ..._settings(t, (k, v) async {
+          if (!GameMode.needsPro(t.id)) ..._settings(t, (k, v) async {
             await _set(k, v);
             if (c.mounted) set(() {});
           }),
           if (t.id == 'macro' || t.id == 'combo') Text(tx('Some games do not allow macros.'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: VC.sub)),
-          if (t.shell && !_ok) BigButton(tx('Set up Shizuku first'), () => Navigator.pop(c, true)) else BigButton(tx('OK'), () => Navigator.pop(c), soft: true),
+          if (GameMode.needsPro(t.id)) BigButton(tx('Get Pro'), () => Navigator.pop(c, false)) else if (t.shell && !_ok) BigButton(tx('Set up Shizuku first'), () => Navigator.pop(c, true)) else BigButton(tx('OK'), () => Navigator.pop(c), soft: true),
         ]),
       ),
     );
-    if (go != true || !mounted) return;
+    if (go == null || !mounted) return;
+    if (!go) {
+      await openPro(context);
+      await Steady.tellPro();
+      if (mounted) setState(() {});
+      return;
+    }
     await Navigator.of(context).push(smoothRoute(const GameAccessPage()));
     final v = await GameMode.view();
     if (mounted) setState(() => _ok = v['shizuku'] == 'ready');
@@ -112,6 +123,9 @@ class _GameToolsState extends State<GameTools> {
       'stats' => [chips('stats', [(true, tx('On')), (false, tx('Off'))])],
       'heat' => [chips('heatAt', [(41, '41°'), (43, '43°'), (45, '45°')]), chips('heat', [(true, tx('On')), (false, tx('Off'))])],
       'rest' => [chips('rest', [(0, tx('Off')), (30, '30 min'), (45, '45 min'), (60, '60 min'), (90, '90 min')])],
+      'net' => [chips('steady', [(true, tx('On')), (false, tx('Off'))])],
+      'wifi' => [chips('boost', [(true, tx('On')), (false, tx('Off'))])],
+      'data' => [chips('saver', [(true, tx('On')), (false, tx('Off'))]), BigButton(tx('Apps that go on'), () => Navigator.of(context).push(smoothRoute(const GameStay())), soft: true)],
       'zoom' => [chips('zoom', [(2, '2x'), (3, '3x'), (4, '4x')])],
       'record' => [chips('quality', [(0, '540p'), (1, '720p'), (2, '1080p')])],
       'silence' => [chips('silence', [(true, tx('On with every game')), (false, tx('Only when I tap it'))])],
@@ -144,7 +158,7 @@ class _GameToolsState extends State<GameTools> {
   }
 
   Widget _tile(_Tool t) {
-    final no = t.shell && !_ok;
+    final pro = GameMode.needsPro(t.id), no = pro || (t.shell && !_ok);
     return VCard(
       padding: EdgeInsets.zero,
       radius: 24,
@@ -162,7 +176,10 @@ class _GameToolsState extends State<GameTools> {
               ]),
             ),
           ),
-          if (no) Positioned(right: 10, top: 10, child: Icon(Icons.lock_rounded, size: 14, color: VC.chevron)),
+          if (pro)
+            Positioned(right: 9, top: 9, child: Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2), decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(9)), child: Text('Pro', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: VC.on))))
+          else if (no)
+            Positioned(right: 10, top: 10, child: Icon(Icons.lock_rounded, size: 14, color: VC.chevron)),
         ]),
       ),
     );
@@ -179,7 +196,7 @@ class _GameToolsState extends State<GameTools> {
           appBar: AppBar(title: Text(tx('Tools'))),
           body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 28), children: [
             Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12), child: Text(tx('Tap a tool to see how it is used.'), style: TextStyle(fontSize: 15, color: VC.sub))),
-            _grid(_l.where((t) => !t.shell)),
+            _grid(_l.where((t) => !t.shell && !GameMode.isOff(t.id))),
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 22, 4, 12),
               child: Row(children: [
@@ -197,9 +214,58 @@ class _GameToolsState extends State<GameTools> {
                   Icon(Icons.check_circle_rounded, color: VC.green),
               ]),
             ),
-            _grid(_l.where((t) => t.shell)),
+            _grid(_l.where((t) => t.shell && !GameMode.isOff(t.id))),
           ]),
         ),
+      );
+}
+
+/// Which apps go on with their mobile data while a game runs.
+class GameStay extends StatefulWidget {
+  const GameStay({super.key});
+  @override
+  State<GameStay> createState() => _GameStayState();
+}
+
+class _GameStayState extends State<GameStay> {
+  List<Map>? _l;
+  Set<String> _on = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final on = (await GameMode.stay()).toSet(), l = await GameMode.games(all: true);
+    if (!mounted) return;
+    setState(() {
+      _on = on;
+      _l = [...l.where((a) => on.contains(a['id'])), ...l.where((a) => !on.contains(a['id']))];
+    });
+  }
+
+  void _set(String id, bool v) {
+    setState(() => v ? _on.add(id) : _on.remove(id));
+    GameMode.stay(_on.toList());
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(tx('Apps that go on'))),
+        body: _l == null
+            ? Center(child: CircularProgressIndicator(color: VC.green))
+            : ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 28), children: [
+                for (final a in _l!)
+                  SwitchListTile(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                    secondary: a['icon'] is Uint8List ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(a['icon'] as Uint8List, width: 42, height: 42, gaplessPlayback: true)) : Icon(Icons.apps_rounded, color: VC.icon, size: 42),
+                    title: Text('${a['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, color: VC.text)),
+                    value: _on.contains(a['id']),
+                    onChanged: (v) => _set('${a['id']}', v),
+                  ),
+              ]),
       );
 }
 
@@ -353,6 +419,13 @@ class _DemoPaint extends CustomPainter {
           c.restore();
         }
         finger(Offset.lerp(Offset(mid.dx + 50, box.bottom), z, Curves.easeOut.transform(part(.05, .25)))!, part(.25, .36));
+      case 'net' || 'wifi' || 'data':
+        // the lines get calm
+        for (var i = 0; i < 18; i++) {
+          final calm = v > i / 18 * .8, h = calm ? 9.0 + (i * 7 % 4) : 12.0 + (i * 37 % 29);
+          final x = box.left + 16 + i * (box.width - 32) / 17;
+          c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTRB(x - 2.5, mid.dy + 18 - h, x + 2.5, mid.dy + 18), const Radius.circular(2.5)), Paint()..color = calm ? Look.pearl : (i % 5 == 2 ? const Color(0xFFE0705F) : const Color(0xFF8D8880)));
+        }
       case 'stats':
         final n = (v * 12).floor();
         chip(top, _ink.withAlpha(225));

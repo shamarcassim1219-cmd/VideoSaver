@@ -65,6 +65,18 @@ tool "Refresh rate" 1.5; pic 21_hz; L1=$(T | grep " Hz|" | head -1 | cut -d'|' -
 tool "Screen size" 1.5; pic 22_size; tap Light 4; pic 23_light; adb shell wm size | grep -q Override; ok $? "screen is smaller"; sleep 15; adb shell wm size | grep -q Override; [ $? = 1 ]; ok $? "screen went back by itself"; sleep 2
 tool "Screen size" 1.5; tap Stretch 3.5; pic 24_stretch; tap Keep 1; sleep 14; adb shell wm size | grep -q Override; ok $? "kept screen size stays"; pic 25_kept
 tool Sound 1.5; pic 26_sound; tap Bass 1.5; tap "ball:Z" 1
+# the network: SteadyNet runs with the game, and the page shows it
+adb shell dumpsys activity services $P | grep -q SteadyService; ok $? "SteadyNet runs with the game"
+tool Network 2.5; pic 26_net; N=$(T); echo "$N" | grep -i "net\|ms\|%\|pro" | sed 's/^/     /' | head -12 >> $R; has "$N" "The network is" "the network is judged"; has "$N" "0%" "lost answers are counted"
+has "$N" "Pro" "a Pro tool is marked for somebody without Pro"
+adb shell cmd netpolicy get restrict-background | grep -qi enabled; [ $? = 1 ]; ok $? "without Pro other apps are left alone"
+# with Pro: the data of other apps waits, Wi-Fi does not sleep
+adb shell am startservice -a pro -n $P/.GameService > /dev/null 2>&1; sleep 2; tap "ball:Z" 1; tool Network 2; tap saver 3; pic 26_netpro
+adb shell cmd netpolicy get restrict-background | tee -a $R | grep -qi enabled; ok $? "Pro: other apps wait"; adb shell cmd netpolicy list restrict-background-whitelist >> $R 2>&1
+adb shell dumpsys wifi | grep -i "zonara:game\|low.latency" | head -4 >> $R; adb shell dumpsys wifi | grep -q "zonara:game"; ok $? "Pro: Wi-Fi is held awake"
+tap "ball:Z" 1
+# nothing comes through any more
+adb shell svc wifi disable; adb shell svc data disable; sleep 14; pic 26_stuck; has "$(T)" "The network is stuck" "a dead line is told"; adb shell svc wifi enable; adb shell svc data enable; sleep 9
 # record: Android's own question is answered
 yes() { for i in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; B=$(adb shell cat /sdcard/u.xml | tr '>' '\n' | grep -E 'text="(Start now|Start|Share screen|START NOW|Start recording|Next)"|resource-id="android:id/button1"' | grep -v 'text="Cancel"' | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr -c '0-9' ' '); [ -n "$B" ] && { set -- $B; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); return 0; }; adb shell input swipe $CX $((CY + 200)) $CX $((CY - 250)) 300; sleep 1; done; return 1; }
 tool Record 2.5; pic 27_question; yes; ok $? "Android asks about the recording"; sleep 9; pic 28_recording; tool Stop 6; pic 29_saved
@@ -83,6 +95,9 @@ adb shell wm size | grep -q Override; [ $? = 1 ]; ok $? "screen size is back"
 [ "$(adb shell settings get global heads_up_notifications_enabled | tr -d '\r')" = 1 ]; ok $? "messages drop down again"
 [ "$(adb shell settings get global private_dns_mode | tr -d '\r')" != hostname ]; ok $? "DNS is back (was $A)"
 adb logcat -d | grep -cE "FATAL EXCEPTION" | grep -q '^0$'; ok $? "nothing crashed"
+adb shell cmd netpolicy get restrict-background | grep -qi enabled; [ $? = 1 ]; ok $? "other apps have their data back"
+adb shell dumpsys activity services $P | grep -q SteadyService; [ $? = 1 ]; ok $? "SteadyNet ended with the game"
+adb shell dumpsys wifi | grep -q "zonara:game.*held\|WifiLock{zonara:game"; [ $? = 1 ]; ok $? "Wi-Fi is let go"
 # the app is killed in the middle: Shizuku's side puts everything back
 adb logcat -c; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity > /dev/null; for i in $(seq 1 25); do adb logcat -d | grep -q "GAMETEST play" && break; sleep 2; done; sleep 9
 tool "Screen size" 1.5; tap Stretch 3.5; tap Keep 1; adb shell wm size | grep -q Override; ok $? "second game: stretched"; adb shell am force-stop $P; sleep 4; adb shell wm size | grep -q Override; [ $? = 1 ]; ok $? "killed in the middle: screen is back"

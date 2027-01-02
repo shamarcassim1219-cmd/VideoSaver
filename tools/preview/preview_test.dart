@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:videosaver/core/game_mode.dart';
 import 'package:videosaver/core/remote.dart';
 import 'package:videosaver/core/account_circle.dart';
 import 'package:videosaver/core/chat_keep.dart';
@@ -577,9 +578,10 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
   m.setMockMethodCallHandler(const MethodChannel('zane/game'), (c) async => switch (c.method) {
-        'view' => {'temp': 36.4, 'battery': 82, 'free': 3170, 'total': 7600, 'overlay': _gameOver, 'shizuku': _gameShell, 'connected': _gameShell == 'ready', 'sdk': 34, 'dev': _gameDev > 0, 'wireless': _gameDev > 1, 'wifi': _gameWifi, 'vpn': !_gameWifi, 'brand': _gameBrand, 'on': '', 'sessions': jsonEncode([{'name': 'Free Fire', 'ms': 5040000, 'battery': 21, 'temps': [34, 35, 36.2, 37, 38.1, 39, 40.2, 41, 42.4, 43.6, 43.1, 41.8, 40.9], 'top': 43.6, 'ping': 52, 'fps': 58, 'videos': 2}]),
+        'view' => {'temp': 36.4, 'battery': 82, 'free': 3170, 'total': 7600, 'overlay': _gameOver, 'shizuku': _gameShell, 'connected': _gameShell == 'ready', 'sdk': 34, 'dev': _gameDev > 0, 'wireless': _gameDev > 1, 'wifi': _gameWifi, 'vpn': !_gameWifi, 'brand': _gameBrand, 'on': '', 'sessions': jsonEncode([{'name': 'Free Fire', 'ms': 5040000, 'battery': 21, 'temps': [34, 35, 36.2, 37, 38.1, 39, 40.2, 41, 42.4, 43.6, 43.1, 41.8, 40.9], 'top': 43.6, 'ping': 52, 'fps': 58, 'nets': [for (var i = 0; i < 40; i++) i == 23 ? -1 : 44 + (i * 37 % 29) + (i == 22 || i == 24 ? 150 : 0)], 'lost': 2, 'jitter': 9, 'stuck': 1, 'videos': 2}]),
           'set': {'stats': true, 'heat': true, 'heatAt': 43, 'rest': 0, 'cross': false, 'crossStyle': 0, 'crossColor': 0, 'crossSize': 50, 'zoom': 2, 'silence': false, 'quality': 1}},
         'ping' => 48,
+        'stay' => ['a.b'],
         'games' => <Map>[{'id': 'a.b', 'name': 'Free Fire'}, {'id': 'c.d', 'name': 'PUBG MOBILE'}],
         _ => (() { _gameDid.add('${c.method} ${c.arguments ?? ''}'); return true; })(),
       });
@@ -806,6 +808,30 @@ void main() {
     }
     await _wait(t, 12);
     expect(find.text('Open Wireless debugging'), findsOneWidget);
+  });
+  // the admin's list: a Pro tool asks for Pro, one that is off is not there
+  shot('gm_rules', () { GameMode.take({'on': true, 'tools': {'macro': 'off', 'data': 'pro', 'wifi': 'free'}}); return const GameTools(shizuku: true, set: {}); }, then: (t) async {
+    addTearDown(() => GameMode.take({'on': true, 'tools': {'data': 'pro', 'wifi': 'pro', 'stuck': 'pro'}}));
+    await _wait(t, 4);
+    expect(find.byKey(const ValueKey('tool-macro')), findsNothing);
+    await t.ensureVisible(find.byKey(const ValueKey('tool-data')));
+    await _wait(t, 3);
+    await t.tap(find.byKey(const ValueKey('tool-data')));
+    await _wait(t, 10);
+    expect(find.text('Get Pro'), findsOneWidget);
+  });
+  shot('gm_net', () => const GameTools(shizuku: true, set: {'steady': true}), then: (t) async {
+    await _wait(t, 4);
+    await t.tap(find.byKey(const ValueKey('tool-net')));
+    await _wait(t, 10);
+    _gameDid.clear();
+    await t.tap(find.text('Off'));
+    await _wait(t, 2);
+    expect(_gameDid.join('|'), contains('set {steady: false}'));
+  });
+  shot('gm_stay', () => const GameStay(), then: (t) async {
+    await _wait(t, 4);
+    expect(find.text('PUBG MOBILE'), findsOneWidget);
   });
   shot('gm_report', () => const GamePage(), then: (t) async {
     await _wait(t, 8);
@@ -2486,6 +2512,7 @@ void main() {
     'settings': () => const Scaffold(body: SettingsScreen()),
     'game': () => const GamePage(),
     'gametools': () => const GameTools(shizuku: false, set: {}),
+    'gametools': () => const GameTools(shizuku: true, set: {}),
     'gameguide': () => const GameAccessPage(),
     'wallet': () => const WalletScreen(),
     'topup': () => const TopUpScreen(),
