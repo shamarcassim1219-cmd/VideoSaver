@@ -31,6 +31,8 @@ export function missLang(who, l) {
   if (!who || !LANGS.includes(l) || Object.getOwnPropertyDescriptor(db.lang, who)?.value === l) return
   db.lang[who] = l; dirty = true
 }
+/** The first of these that said its language; else English. */
+export const missLangOf = (...who) => who.map((w) => w && Object.getOwnPropertyDescriptor(db.lang, w)?.value).find(Boolean) || 'en'
 /** Is one of these days today for this phone or account? Then WhatsApp says nothing (planwatch.js). */
 export const missToday = (who, now = Date.now()) => db.on && now - (db.told[who]?.at || 0) < DAY
 

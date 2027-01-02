@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../core/steady.dart';
 import '../core/wake.dart';
 import '../core/christmas.dart';
@@ -92,10 +93,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     Steady.listen();
     V2RayState.refresh();
     BotApi.I.plan_.addListener(Steady.tellPro);
-    // Update checks no longer run just from opening/resuming the app (that was popping the
-    // sheet up too often). They now only show when this launch came from tapping the
-    // "update ready" notification (see MainActivity.kt / PushService.kt) or from the
-    // Settings > "Check for updates" button. A forced (admin "must update now") block still
+    // A new version is asked about on the home page (_offer), at most every 30 minutes. A forced (admin "must update now") block still
     // shows on its own in Gate/_onRemote via BlockedScreen, regardless of this.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       LoginAsks.I.start(Navigator.of(context));
@@ -116,6 +114,20 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       if (mounted) await askAwake(context);
       if (mounted) await PollAsk.check(() => context, () => mounted); // what should come next?
       PollAsk.later = false;
+      _offers = true;
+      _offer();
+    });
+    _offerT = Timer.periodic(const Duration(minutes: 1), (_) => _offer());
+  }
+
+  Timer? _offerT;
+  bool _offers = false; // not before the messages of a start are over
+
+  /// A new version: asked on the home page only, again 30 minutes after "Later".
+  void _offer() {
+    if (!mounted || !_offers || _tab != 0 || appBlocked || WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) return;
+    appUpdater.probe().then((_) {
+      if (mounted && _tab == 0) appUpdater.offer(context);
     });
   }
 
@@ -273,6 +285,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
 
   @override
   void dispose() {
+    _offerT?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     Remote.I.removeListener(_onRemote);
     BotApi.I.plan_.removeListener(Steady.tellPro);

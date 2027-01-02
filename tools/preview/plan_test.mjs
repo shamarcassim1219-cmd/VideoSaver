@@ -46,5 +46,10 @@ for (const l of ['en', 'si', 'singlish', 'ta', 'tanglish', 'xx']) ok(endedText(l
 // Pro that ended for the account ends the bot too
 let acc = true
 P.setAccountPro((x) => x === B && acc); P.expireNow(B); ok(!P.planOf(B).locked, 'the account has Pro'); acc = false; ok(P.planOf(B).locked === true, 'and when it is over the bot is locked')
+// ---- Shamar adds time as Pro or as Premium ----
+{ const C = '94733333333'; P.addTime(C, 3600_000, false, 'pro'); ok(P.planOf(C).tier === 'pro', 'Pro was chosen')
+  P.addTime(C, 3600_000, false, 'premium'); ok(P.planOf(C).tier === 'premium', 'up to Premium')
+  const u = P.planOf(C).until; P.addTime(C, 3600_000, false, 'pro'); ok(P.planOf(C).tier === 'premium' && P.planOf(C).until === u + 3600_000, 'Premium that is running is not taken away')
+  P.addTime(C, 3600_000); ok(P.planOf(C).tier === 'premium', 'nothing chosen: stays') }
 console.log(bad ? `PLAN FAILED: ${bad} of ${n}` : `PLAN PASSED: ${n} checks, 0 bad`)
 process.exit(bad ? 1 : 0)

@@ -1344,7 +1344,7 @@ void main() {
     BotApi.platformCache = {'tg': {'on': false}};
     return const WhatsNewPage();
   }, then: (t) async {
-    for (var i = 1; i < 5; i++) {
+    for (var i = 1; i < 3; i++) {
       expect(find.text('All of Telegram'), findsNothing);
       expect(find.text('Pro and Premium'), findsNothing);
       await t.tap(find.text('Next'));
@@ -1356,7 +1356,7 @@ void main() {
     BotApi.platformCache = {'tg': {'on': true}};
     return const WhatsNewPage();
   }, then: (t) async {
-    for (var i = 1; i < 5; i++) {
+    for (var i = 1; i < 3; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));
@@ -2583,6 +2583,24 @@ void main() {
   });
   shot('8_support', () => const ThreadScreen(threadId: 'x', helpMode: true));
   shot('4_wallet', () => const WalletScreen());
+  shot('5_offer', () { appUpdater.available.value = {'code': 999, 'name': '9.9.9', 'notes': '', 'url': 'https://worker.test/apk'}; return Scaffold(body: Builder(builder: (c) => Center(child: TextButton(onPressed: () => appUpdater.offer(c), child: const Text('go'))))); }, then: (t) async {
+    addTearDown(() => appUpdater.available.value = null);
+    final p = await SharedPreferences.getInstance();
+    await p.remove('upd_later_at');
+    Future<void> go() async { await t.tap(find.text('go'), warnIfMissed: false); await _wait(t, 6); }
+    await go();
+    expect(find.byType(UpdateAsk), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/5_offer_open.png'));
+    await t.tap(find.text('Later'));
+    await _wait(t, 6);
+    await go();
+    expect(find.byType(UpdateAsk), findsNothing); // not at once again
+    await p.setInt('upd_later_at', DateTime.now().millisecondsSinceEpoch - 31 * 60000);
+    await go();
+    expect(find.byType(UpdateAsk), findsOneWidget); // after 30 minutes
+    await t.tap(find.text('Later'));
+    await _wait(t, 6);
+  });
   shot('5_update_new', () => IphoneUpdatePage(updater: appUpdater));
   shot('6_update_none', () {
     _latest = 14;

@@ -16,7 +16,7 @@ import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
 import { once } from './once.js'
 import { initGame, gameState, gameAdmin } from './gamemode.js'
-import { initMiss, missLang, missTick, missToday, missAdmin } from './missyou.js'
+import { initMiss, missLang, missTick, missToday, missLangOf, missAdmin } from './missyou.js'
 import { v2rayStatus, v2rayMake, v2rayReport, v2rayLive, v2rayAdmin } from './v2ray.js'
 const V2RAY_AGENT_KEY = process.env.V2RAY_AGENT_KEY || ''
 import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
@@ -1094,17 +1094,17 @@ async function adminRoute(req, res, url, clientIp) {
         } else if (body.action === 'adddays') {
           const days = Math.max(1, Math.min(3650, Math.floor(+body.days || 30)))
           if (!moveNumberTime(id, meta.acc, days * 86400_000, body.tier === 'premium' ? 'premium' : 'pro')) addDays(id, days, true, body.tier)
-          notifyNumber(id, 'Zonara', `${days} days were added to your plan.`)
           if (!sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
+          const p = shownPlan(id, meta.acc)
+          return send(res, 200, { ok: true, plan: p, told: await tellPlan(id, meta, days * 1440, p) })
         } else if (body.action === 'addtime') {
           // Shamar: + or - time, in minutes (negative takes time away)
           const ms = Math.max(-5256000, Math.min(5256000, Math.trunc(+body.minutes || 0))) * 60_000
-          if (!moveNumberTime(id, meta.acc, ms)) addTime(id, ms)
+          const tier = ms > 0 && ['pro', 'premium'].includes(body.tier) ? body.tier : undefined   // chosen in Shamar
+          if (!moveNumberTime(id, meta.acc, ms, tier)) addTime(id, ms, false, tier)
           const p = shownPlan(id, meta.acc)
           if (p.active && !sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
-          const mins = Math.trunc(+body.minutes || 0)
-          notifyNumber(id, 'Zonara', mins >= 0 ? `${fmtMins(mins)} was added to your plan.` : `${fmtMins(mins)} was taken off your plan.`)
-          return send(res, 200, { ok: true, plan: p })
+          return send(res, 200, { ok: true, plan: p, told: await tellPlan(id, meta, Math.round(ms / 60_000), p) })
         } else if (body.action === 'expire') {
           expireNow(id)
           cutAccountPlan(numberOwner(id))
@@ -1172,6 +1172,22 @@ const fmtMins = (m) => {
   m = Math.abs(m)
   const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mi = m % 60
   return [d && `${d} day${d > 1 ? 's' : ''}`, h && `${h}h`, mi && `${mi}m`].filter(Boolean).join(' ') || '0m'
+}
+/** Time was given or taken in Shamar: every phone that uses this number is told (the account its plan is on, the account its bot was linked
+ *  with, or the phone without an account). Gives back how many phones took the message, so that Shamar can say it; -1 = push is off. */
+async function tellPlan(n, meta, mins, p) {
+  if (!fcmReady()) return -1
+  const accs = [...new Set([numberOwner(n), meta?.acc])].filter((x) => x && isAcc(x))
+  const phones = new Set(accs.flatMap((a) => accountPhones(a)))
+  if (!phones.size) for (const d of accs.length ? [meta?.did] : [...devicesOf(n), meta?.did]) if (d && !isAcc(d)) phones.add(d)
+  const t = fmtMins(mins), name = p?.tier === 'premium' ? 'Premium' : p?.tier ? 'Pro' : 'plan'
+  const [title, body] = {
+    si: mins >= 0 ? [`🎉 ${t} ${name} ලැබුණා`, 'ඔයාගේ plan එකට time එකතු කළා. Zonara open කරලා බලන්න.'] : ['Zonara', `ඔයාගේ plan එකෙන් ${t} අඩු කළා.`],
+    ta: mins >= 0 ? [`🎉 ${t} ${name} கிடைத்தது`, 'உங்கள் plan-க்கு நேரம் சேர்க்கப்பட்டது. Zonara-வைத் திறந்து பாருங்கள்.'] : ['Zonara', `உங்கள் plan-இல் இருந்து ${t} குறைக்கப்பட்டது.`],
+    en: mins >= 0 ? [`🎉 You got ${t} of ${name}`, 'Time was added to your plan. Open Zonara to see it.'] : ['Zonara', `${t} was taken off your plan.`],
+  }[missLangOf(...accs, ...phones)]
+  const r = await Promise.allSettled([...phones].map((d) => Promise.race([sendFcmTopic(`dev_${d}`, { type: 'notice', title, body, at: Date.now() }), new Promise((ok) => setTimeout(ok, 8000, false).unref())])))
+  return r.filter((x) => x.status === 'fulfilled' && x.value).length
 }
 // Pro given / taken from the admin app: the notice goes to the account's own phones as a normal app notification
 // (FCM), never to a WhatsApp number. It also works when no WhatsApp number is tied to the phone (number reset / not linked).

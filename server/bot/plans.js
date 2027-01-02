@@ -620,17 +620,18 @@ export function endTrial(n) {
 
 // ---------------- Shamar: change time, expire, ban ----------------
 /** Adds (ms > 0) or takes away (ms < 0) time from a number's plan. The free day is shortened when there is no paid time. */
-export function addTime(n, ms, bonus = false) {
+export function addTime(n, ms, bonus = false, tier) {
   const now = Date.now()
   const r = rec(n)
   ms = Math.trunc(+ms || 0)
   if (ms > 0 && bonus && (r.paidUntil || 0) <= now) {
     // daily reward / invite on a bot without a plan: more free time for the bot, not a Pro plan
     r.bonusUntil = Math.max(now, r.feat?.wa || 0, r.bonusUntil || 0) + ms
-  } else if (ms > 0 && !bonus && (r.paidUntil || 0) <= now && Object.keys(liveFeats(r)).length) {
+  } else if (ms > 0 && !bonus && (r.paidUntil || 0) <= now && !tier && Object.keys(liveFeats(r)).length) {
     for (const k of Object.keys(liveFeats(r))) r.feat[k] += ms   // only WhatsApp or only Telegram: more time for that, not everything
   } else if (ms > 0) {
     if (!bonus) delete r.noPro
+    if (tier && ((r.paidUntil || 0) <= now || (RANK[tier] || 0) > (RANK[r.tier || 'pro'] || 0))) r.tier = tier
     r.paidUntil = Math.max(now, r.paidUntil || 0) + ms
     if (!r.trialStart) r.trialStart = now
   } else if (ms < 0) {

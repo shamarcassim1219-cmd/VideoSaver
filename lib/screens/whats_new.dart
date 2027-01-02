@@ -64,8 +64,6 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
           (_Round(_t, const Icon(Icons.sports_esports_rounded, color: Look.ink, size: 74), _shell, const [Icons.speed_rounded, Icons.thermostat_rounded, Icons.center_focus_strong_rounded, Icons.zoom_in_rounded, Icons.touch_app_rounded, Icons.network_check_rounded]), _a, _b, tx('Game Mode'), tx('Tools over your game: ping, heat, crosshair, macros and a steady network.')),
         (_Round(_t, const Icon(Icons.home_rounded, color: Look.ink, size: 74), _shell, const [Icons.music_note_rounded, Icons.play_arrow_rounded, Icons.chat_bubble_rounded, Icons.download_rounded, Icons.favorite_rounded, Icons.bolt_rounded]), _a, _b, tx('A new Home'), tx('Your song lives at the top and everything is one tap away.')),
         (_Round(_t, const Icon(Icons.mic_rounded, color: Look.ink, size: 74), _shell, const [Icons.lyrics_rounded, Icons.music_note_rounded, Icons.ios_share_rounded, Icons.translate_rounded, Icons.favorite_rounded, Icons.star_rounded]), _a, _b, tx('Karaoke and lyrics'), tx('Sing with big words, read them in English letters, share lines as a photo.')),
-        (_Round(_t, const Icon(Icons.bedtime_rounded, color: Look.ink, size: 74), _shell, const [Icons.person_pin_rounded, Icons.graphic_eq_rounded, Icons.schedule_rounded, Icons.tune_rounded, Icons.headphones_rounded, Icons.star_rounded]), _a, _b, tx('More in Music'), tx('Sleep timer, a song on your profile, your own sounds, and Wrapped as a photo.')),
-        (_More(_t), _a, _b, tx('And more'), tx('The app is faster and many bugs are gone.')),
       ];
 
   @override
@@ -222,34 +220,4 @@ class _Round extends StatelessWidget {
             child: _In(i + 1, _Float(t, phase: i / around.length, by: 6, child: _tile(x, _shell, 60))),
           ),
       ]);
-}
-
-/// The small things, one line each.
-class _More extends StatelessWidget {
-  final Animation<double> t;
-  const _More(this.t);
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final (i, (icon, k)) in const [
-            (Icons.search_rounded, 'SteadyNet has a new look'),
-            (Icons.groups_rounded, 'Save your own sounds'),
-            (Icons.vpn_lock_rounded, 'Small bugs are gone'),
-          ].indexed)
-            _In(
-              i,
-              Container(
-                width: 318,
-                margin: const EdgeInsets.only(bottom: 9),
-                padding: const EdgeInsets.fromLTRB(10, 9, 14, 9),
-                decoration: BoxDecoration(color: VC.dialog, borderRadius: BorderRadius.circular(22)),
-                child: Row(children: [
-                  Container(width: 36, height: 36, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _shell)), child: Icon(icon, size: 19, color: Look.ink)),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(tx(k), maxLines: 2, overflow: TextOverflow.ellipsis, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 14.5, height: 1.25, fontWeight: FontWeight.w600, color: VC.text))),
-                ]),
-              ),
-            ),
-        ]),
-      );
 }
