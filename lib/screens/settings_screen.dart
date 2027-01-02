@@ -305,17 +305,17 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
         ),
       ),
       const SizedBox(height: 10),
-      // one pearl card: the days that are left on one side, the wallet on the other
+      // one card: the days that are left on one side, the wallet on the other. Blue with Pro, gold with Premium, pearl without a plan
       DecoratedBox(
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card)),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: switch (over ? '' : planKind) { 'pro' => const [Color(0xFFF1F7FF), Color(0xFFA9C7E9)], 'premium' => const [Color(0xFFFFEFC7), Color(0xFFE0AC45)], _ => Look.card })),
         child: Material(
           type: MaterialType.transparency,
           child: IntrinsicHeight(
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _half(
-                planKind == 'pro' ? 'Pro' : 'Premium',
+                planKind == 'pro' ? 'Pro' : planKind == 'premium' || over ? 'Premium' : tx('Plan'),
                 over ? tx('Ended') : left != null ? _timeLeft(left) : pro ? tx('On') : tx('Buy package'),
-                () => _go(pro || over || hasPro ? const BuyScreen() : const ProPage()),
+                () => _go(const BuyScreen()),
                 const BorderRadius.horizontal(left: Radius.circular(28)),
                 bar: left == null || over ? (pro && left == null ? 1 : 0) : (left.inHours / (24 * 30)).clamp(0.03, 1.0),
               ),
@@ -325,6 +325,29 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
           ),
         ),
       ),
+      // who has Pro can go up to Premium
+      if (planKind == 'pro' && !over)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Material(
+            color: VC.card,
+            borderRadius: BorderRadius.circular(24),
+            child: InkWell(
+              key: const ValueKey('go-premium'),
+              borderRadius: BorderRadius.circular(24),
+              onTap: () => _go(const BuyScreen()),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                child: Row(children: [
+                  const PlanBadge(premium: true, size: 24),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(tx('WhatsApp and Telegram'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: VC.text))),
+                  Icon(Icons.chevron_right_rounded, color: VC.chevron),
+                ]),
+              ),
+            ),
+          ),
+        ),
     ]);
   }
 

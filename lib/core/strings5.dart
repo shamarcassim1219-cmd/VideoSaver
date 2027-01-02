@@ -1670,4 +1670,7 @@ const Map<String, List<String>> kUi = {
   'from {a}': ['{a} සිට', '{a} முதல்'],
   'Choose Premium': ['Premium තෝරන්න', 'Premium தேர்வு செய்'],
   'Choose Pro': ['Pro තෝරන්න', 'Pro தேர்வு செய்'],
+  'Get Premium': ['Premium ගන්න', 'Premium பெறுங்கள்'],
+  'Plan': ['Plan එක', 'Plan'],
+  'WhatsApp and Telegram': ['WhatsApp සහ Telegram', 'WhatsApp மற்றும் Telegram'],
 };

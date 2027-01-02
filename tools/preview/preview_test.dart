@@ -1191,6 +1191,19 @@ void main() {
   for (final l in const ['si', 'light']) {
     shot('p4_two_$l', () { _kinds3 = true; if (l == 'si') Lang.I.code = 'si'; else VC.apply(false); return const BuyScreen(); }, then: (t) async => addTearDown(() { _kinds3 = false; Lang.I.code = 'en'; }));
   }
+  for (final k in const ['none', 'pro', 'premium']) {
+    shot('pl_$k', () => const Scaffold(body: SettingsScreen()), then: (t) async {
+      final p = await SharedPreferences.getInstance();
+      await BotApi.I.setProCached(k == 'premium');
+      await p.setString('accountTier', k == 'premium' ? 'premium' : '');
+      await p.setStringList('botPacks', k == 'pro' ? const ['wa'] : const []);
+      await p.setInt('planUntil', k == 'none' ? 0 : DateTime.now().millisecondsSinceEpoch + 167 * 3600000);
+      await p.setString('planType', k == 'none' ? 'new' : 'paid');
+      BotApi.I.plan_.value++;
+      await _wait(t, 4);
+      expect(find.byKey(const ValueKey('go-premium')), k == 'pro' ? findsOneWidget : findsNothing);
+    });
+  }
   shot('p4_kinds', () {
     _kinds3 = true;
     return const BuyScreen();

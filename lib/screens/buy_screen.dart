@@ -322,6 +322,7 @@ class _BuyScreenState extends State<BuyScreen> {
   void initState() {
     super.initState();
     _first = _load();
+    loadProTools().then((_) => mounted ? setState(() {}) : null); // which tools are Pro now
     // the packages as they were the last time; nobody gets to the payment with them (see _go)
     PageKeep.get('packages').then((d) {
       if (!mounted || d == null || _step != _Step.loading) return;
