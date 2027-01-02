@@ -147,24 +147,22 @@ class _BuyScreenState extends State<BuyScreen> {
     ];
     final mine = [for (var i = 0; i < _offers.length; i++) if (_kind(i) == kind) i];
     bool has(String k) => proTools.contains(k) && !toolsOff.contains(k) && !(isIos && k == 'callrec') && mine.every((i) => _has(i, k));
-    final more = [for (final k in proKnown) if (has(k) && !const {'chats', 'statuses', 'voice', 'vcall'}.contains(k)) k].length;
+    final shown = kind == 'wa' ? const {'chats', 'statuses'} : const <String>{};
+    final more = [for (final k in proKnown) if (has(k) && !shown.contains(k)) k].length;
+    // six short lines at most: the rest is counted
     return [
       if (kind != 'tg') (Icons.chat_rounded, kind == 'both' ? tx('All of WhatsApp') : tx('WhatsApp bot')),
       if (kind != 'wa') (Icons.send_rounded, tx('All of Telegram')),
       if (kind == 'both') (Icons.group_rounded, tx('{n} accounts at once', {'n': '${Accounts.max}'})),
-      if (kind != 'tg') ...[
-        if (has('chats')) ...[(Icons.visibility_off_rounded, tx('Read without blue ticks')), (Icons.delete_rounded, tx('Deleted messages'))],
-        if (has('statuses')) (Icons.donut_large_rounded, tx('See and save statuses')),
-        if (has('voice')) (Icons.record_voice_over_rounded, tx('Voice changer')),
-        if (has('vcall')) (Icons.video_call_rounded, tx('Video call')),
-        if (more > 0) (Icons.handyman_rounded, tx('{n} more tools', {'n': '$more'})),
-      ] else ...[
+      if (kind == 'wa' && has('chats')) (Icons.delete_rounded, tx('Deleted messages')),
+      if (kind == 'wa' && has('statuses')) (Icons.donut_large_rounded, tx('See and save statuses')),
+      if (kind != 'tg' && more > 0) (Icons.handyman_rounded, tx('{n} more tools', {'n': '$more'})),
+      if (kind == 'tg') ...[
         (Icons.delete_rounded, tx('Deleted messages')),
         (Icons.visibility_off_rounded, tx('Ghost mode')),
         (Icons.amp_stories_rounded, tx('Stories')),
       ],
       ...extra,
-      if (kind == 'both' && !isIos && V2RayState.on.value) (Icons.vpn_lock_rounded, tx('More V2Ray data')),
     ];
   }
 
