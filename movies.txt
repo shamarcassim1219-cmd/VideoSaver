@@ -1,0 +1,2 @@
+total 1440
+-rw-rw---- 1 root sdcard_rw 1466918 2027-01-02 02:55 Zonara-1798858527651.mp4

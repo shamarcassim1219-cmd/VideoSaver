@@ -1,0 +1,2 @@
+total 28
+-rw-rw---- 1 root sdcard_rw 22876 2027-01-02 02:52 Zonara-1798858336567.png

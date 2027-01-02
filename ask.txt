@@ -1,0 +1,25 @@
+01-02 02:49:49.830  6280  6280 W shizuku_server: type=1400 audit(0.0:54): avc: denied { read } for name="u:object_r:device_config_runtime_native_boot_prop:s0" dev="tmpfs" ino=8356 scontext=u:r:shell:s0 tcontext=u:object_r:device_config_runtime_native_boot_prop:s0 tclass=file permissive=0
+01-02 02:49:49.830  6280  6280 W shizuku_server: type=1400 audit(0.0:56): avc: denied { read } for name="u:object_r:device_config_runtime_native_boot_prop:s0" dev="tmpfs" ino=8356 scontext=u:r:shell:s0 tcontext=u:object_r:device_config_runtime_native_boot_prop:s0 tclass=file permissive=0
+01-02 02:49:50.084  6280  6280 W shizuku_server: Unexpected CPU variant for X86 using defaults: x86_64
+01-02 02:49:50.105  6280  6280 W shizuku_server: JNI RegisterNativeMethods: attempt to register 0 native methods for android.media.AudioAttributes
+01-02 02:49:50.112  6280  6280 D AndroidRuntime: Calling main entry rikka.shizuku.server.ShizukuService
+01-02 02:49:50.134  6280  6280 I ConfigManager: no existing config file /data/user_de/0/com.android.shell/shizuku.json; starting empty
+01-02 02:49:51.401  4976  5565 D ShizukuProvider: binder received
+01-02 02:49:51.407  4976  5565 I ShizukuApplication: attachApplication
+01-02 02:49:51.440  6280  6280 V Service : Add 0:moe.shizuku.privileged.api to power save temp whitelist for 30s
+01-02 02:49:51.460  5457  5475 I ShizukuApplication: attachApplication
+01-02 02:49:51.460  6280  6280 I Service : send binder to user app moe.shizuku.privileged.api in user 0
+01-02 02:49:51.468  6280  6436 V Service : Add 0:moe.shizuku.privileged.api to power save temp whitelist for 30s
+01-02 02:49:51.497  6280  6436 I Service : send binder to user app moe.shizuku.privileged.api in user 0
+01-02 02:49:52.443  4976  4976 I flutter : GAMETEST ask connected false overlay false on  temp 25.0 dev false sessions []
+01-02 02:49:52.478  1948  2981 I ActivityTaskManager: START u0 {act=moe.shizuku.privileged.api.intent.action.REQUEST_PERMISSION flg=0x10080000 pkg=moe.shizuku.privileged.api cmp=moe.shizuku.privileged.api/moe.shizuku.manager.authorization.RequestPermissionActivity (has extras)} from uid 2000
+01-02 02:49:52.487  4976  4976 I flutter : GAMETEST asking true
+01-02 02:49:52.617  6280  6339 V Service : Add 0:moe.shizuku.privileged.api to power save temp whitelist for 30s
+01-02 02:49:52.632  6280  6339 I Service : send binder to user app moe.shizuku.privileged.api in user 0
+01-02 02:49:53.382  1948  1975 I ActivityTaskManager: Displayed moe.shizuku.privileged.api/moe.shizuku.manager.authorization.RequestPermissionActivity: +694ms
+01-02 02:49:54.500  4976  4976 I flutter : GAMETEST ask connected false overlay false on  temp 25.0 dev false sessions []
+01-02 02:49:56.525  4976  4976 I flutter : GAMETEST ask connected false overlay false on  temp 25.0 dev false sessions []
+01-02 02:49:56.638  1948  2983 E InputDispatcher: Window handle Window{cd9480f u0 moe.shizuku.privileged.api/moe.shizuku.manager.authorization.RequestPermissionActivity} has no registered input channel
+01-02 02:49:57.458  6680  6680 D AndroidRuntime: Calling main entry moe.shizuku.starter.ServiceStarter
+01-02 02:49:57.469  6680  6680 I ShizukuServiceStarter: starting service com.shamar.videosaver/com.shamar.videosaver.GameShell...
+01-02 02:49:57.555  6680  6680 I ShizukuServiceStarter: send binder to moe.shizuku.privileged.api in user 0
