@@ -87,6 +87,11 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
           SheetTitle(tx('Show tools over the game')),
           const SizedBox(height: 6),
           Text(tx('Find Zonara in the list and switch it on. Only needed once.'), textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.4, color: VC.sub)),
+          if (((_v['sdk'] as num?) ?? 34) >= 35)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(tx('Is the switch grey? Open App info, tap the three dots and "Allow restricted settings".'), textAlign: TextAlign.center, style: TextStyle(fontSize: 14, height: 1.4, color: VC.sub)),
+            ),
           BigButton(tx('Open settings'), () => Navigator.pop(c, true)),
         ]),
       );

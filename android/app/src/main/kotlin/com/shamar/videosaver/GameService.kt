@@ -183,8 +183,9 @@ class GameService : Service() {
         if (GameStore.bool(this, "cross")) {
             val d = dp(18 + GameStore.int(this, "crossSize") * .5f)
             if (cross == null) cross = GameCross(this).also { on(it, d, d, (s.x - d) / 2, (s.y - d) / 2, false) }
+            val mx = GameStore.int(this, "crossX"); val my = GameStore.int(this, "crossY")
             cross!!.apply { kind = GameStore.int(this@GameService, "crossStyle"); color = GameLook.CROSS[GameStore.int(this@GameService, "crossColor").coerceIn(0, GameLook.CROSS.size - 1)]; invalidate() }
-            places[cross!!]?.let { it.width = d; it.height = d; it.x = (s.x - d) / 2; it.y = (s.y - d) / 2 }; upd(cross!!)
+            places[cross!!]?.let { it.width = d; it.height = d; it.x = (s.x - d) / 2 + mx; it.y = (s.y - d) / 2 + my }; upd(cross!!)
         } else { off(cross); cross = null }
         // the buttons of the macros
         val l = GameStore.macros(this, game).filter { it.optBoolean("on", true) }
@@ -311,8 +312,9 @@ class GameService : Service() {
     private fun closePanel() { off(panel); panel = null; page = "" }
 
     fun openPanel(p: String) {
-        off(panel); page = p
-        val s = size(); val wide = s.x > s.y; val w = minOf(s.x - dp(20), dp(if (wide) 372 else 340))
+        page = p
+        val s = size(); val wide = s.x > s.y; val free = p == "cross"   // the sign in the middle has to be seen while it is chosen
+        val w = if (wide && free) minOf(dp(372), s.x / 2 - dp(58) - dp(40)).coerceAtLeast(dp(230)) else minOf(s.x - dp(20), dp(if (wide) 372 else 340))
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = GameLook.round(GameLook.BG, dp(30).toFloat()); setPadding(dp(14), dp(13), dp(14), dp(13)) }
         val title = when (p) { "sound" -> t("Game sound", "Game එකේ සද්දේ", "Game ஒலி"); "hz" -> t("Refresh rate", "Refresh rate", "Refresh rate"); "size" -> t("Screen size", "Screen size", "Screen size"); "cross" -> t("Crosshair", "Crosshair", "Crosshair"); "macro" -> t("Macros", "Macros", "Macros"); "rest" -> t("Break time", "විවේක වෙලාව", "ஓய்வு நேரம்"); else -> name }
         box.addView(LinearLayout(this).apply {
@@ -325,8 +327,10 @@ class GameService : Service() {
         when (p) { "sound" -> sound(inside); "hz" -> hz(inside); "size" -> sizes(inside); "cross" -> crosses(inside); "macro" -> macros(inside); "rest" -> rests(inside); else -> tiles(inside, if (wide) 5 else 4) }
         val scroll = object : ScrollView(this) { override fun onMeasure(a: Int, b: Int) = super.onMeasure(a, View.MeasureSpec.makeMeasureSpec((size().y * .74f).toInt(), View.MeasureSpec.AT_MOST)) }.apply { isVerticalScrollBarEnabled = false; addView(inside) }
         box.addView(scroll, LinearLayout.LayoutParams(-1, -2))
-        // a tap beside the panel closes it
-        val back = FrameLayout(this).apply { setOnClickListener { closePanel() }; val left = GameStore.prefs(context).getBoolean("ballLeft", true); box.isClickable = true; addView(box, FrameLayout.LayoutParams(w, -2, Gravity.CENTER_VERTICAL or if (!wide) Gravity.CENTER_HORIZONTAL else if (left) Gravity.START else Gravity.END).apply { if (wide) { leftMargin = dp(58); rightMargin = dp(58) } }) }
+        // a tap beside the panel closes it. When only the page changes the window stays, else everything would blink
+        val old = panel as? FrameLayout; old?.removeAllViews()
+        val back = (old ?: FrameLayout(this)).apply { setOnClickListener { closePanel() }; val left = GameStore.prefs(context).getBoolean("ballLeft", true); box.isClickable = true; addView(box, FrameLayout.LayoutParams(w, -2, (if (!wide && free) Gravity.BOTTOM else Gravity.CENTER_VERTICAL) or if (!wide) Gravity.CENTER_HORIZONTAL else if (left) Gravity.START else Gravity.END).apply { if (wide) { leftMargin = dp(58); rightMargin = dp(58) } else bottomMargin = if (free) dp(44) else 0 }) }
+        if (old != null) return
         panel = back
         on(back, s.x, s.y, 0, 0, true)
         if (p.isEmpty()) { box.alpha = 0f; box.scaleX = .94f; box.scaleY = .94f; box.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start() }
@@ -343,7 +347,7 @@ class GameService : Service() {
             Tool("shot", "shot", t("Screenshot", "Screenshot", "Screenshot"), false, true, t("Saves a picture of the screen in Pictures/Zonara.", "Screen එකේ photo එකක් Pictures/Zonara වල save කරනවා.", "திரையின் படம் Pictures/Zonara-இல் சேமிக்கப்படும்.")) { shot() },
             Tool("macro", "macro", t("Macro", "Macro", "Macro"), keys.isNotEmpty(), true, t("One button that taps some places for you, one after the other.", "එක button එකක් ඔබුවාම තැන් කිහිපයක් පිළිවෙලට tap වෙනවා.", "ஒரு button பல இடங்களை வரிசையாக அழுத்தும்.")) { openPanel("macro") },
             Tool("combo", "combo", t("Combo", "Combo", "Combo"), false, true, t("Records your fingers once and plays them again.", "ඔයාගේ touches එක පාරක් record කරලා ආයේ play කරනවා.", "உங்கள் touches-ஐ ஒருமுறை பதிவு செய்து மீண்டும் இயக்கும்.")) { tape() },
-            Tool("cross", "cross", t("Crosshair", "Crosshair", "Crosshair"), GameStore.bool(a, "cross"), false, t("A sign in the middle of the screen.", "Screen එක මැද ලකුණක් පෙන්වනවා.", "திரையின் நடுவில் ஒரு குறி.")) { openPanel("cross") },
+            Tool("cross", "cross", t("Crosshair", "Crosshair", "Crosshair"), GameStore.bool(a, "cross"), false, t("A sign in the middle of the screen.", "Screen එක මැද ලකුණක් පෙන්වනවා.", "திரையின் நடுவில் ஒரு குறி.")) { if (!GameStore.bool(a, "cross")) { GameStore.set(a, "cross", true); draw() }; openPanel("cross") },
             Tool("zoom", "zoom", t("Magnifier", "Magnifier", "Magnifier"), lens != null, false, t("Shows the middle of the screen larger in a small window.", "Screen එකේ මැද ටික ලොකු කරලා පොඩි window එකක පෙන්වනවා.", "திரையின் நடுப்பகுதியைப் பெரிதாகக் காட்டும்.")) { zoom() },
             Tool("silence", "silence", t("Silence", "Silence", "Silence"), silent, true, t("No messages drop down over the game. They wait in the top panel.", "Game එක උඩට messages වැටෙන්නේ නෑ. උඩ panel එකේ තියෙනවා.", "Game மீது messages வராது. மேல் panel-இல் இருக்கும்.")) { silence(!silent); openPanel("") },
             Tool("clean", "clean", t("Clean RAM", "RAM clean", "RAM clean"), false, true, t("Closes other apps that wait in the background.", "පිටිපස්සේ තියෙන අනිත් apps වහනවා.", "பின்னணியில் உள்ள மற்ற apps-ஐ மூடும்.")) { clean() },
@@ -427,14 +431,15 @@ class GameService : Service() {
         hint(v, if (l.size < 2) t("This screen has only ${l.firstOrNull() ?: 60} Hz.", "මේ screen එකේ තියෙන්නේ ${l.firstOrNull() ?: 60} Hz විතරයි.", "இந்த திரையில் ${l.firstOrNull() ?: 60} Hz மட்டுமே.") else t("The game must allow it too. It goes back when the game ends.", "Game එකත් ඉඩ දෙන්න ඕන. Game එක ඉවර වුණාම ආපහු පරණ එකට යනවා.", "Game-உம் அனுமதிக்க வேண்டும். முடிந்ததும் பழைய நிலைக்குத் திரும்பும்."))
     }
 
-    private var sized = false; private var sizeKind = 0
+    private var sized = false; private var sizeKind = 0; private var asks = 0
     private fun sizes(v: LinearLayout) {
         chips(v, listOf(t("Normal", "සාමාන්‍ය", "இயல்பு"), t("Light", "Light", "Light"), t("Lighter", "Lighter", "Lighter"), t("Stretch", "Stretch", "Stretch")).mapIndexed { i, s -> s to (sizeKind == i) }) { resize(it) }
         hint(v, t("Everything goes back by itself when the game ends.", "Game එක ඉවර වුණාම ඉබේම සාමාන්‍ය වෙනවා.", "Game முடிந்ததும் தானாகவே இயல்பாகும்."))
     }
     private fun resize(k: Int) {
         closePanel()
-        if (k == 0) { sizeKind = 0; sized = false; GameAccess.sh("rm -f /data/local/tmp/zgame_ask"); back("size"); return }
+        if (k == 0) { sizeKind = 0; sized = false; asks++; GameAccess.sh("rm -f /data/local/tmp/zgame_ask*"); back("size"); return }
+        val no = ++asks; val ask = "/data/local/tmp/zgame_ask${System.currentTimeMillis()}"
         GameAccess.sh("wm size; wm density") { o ->
             val p = Regex("Physical size: (\\d+)x(\\d+)").find(o ?: ""); val d = Regex("Physical density: (\\d+)").find(o ?: "")
             if (p == null || d == null) { say("size", t("This phone does not allow it", "මේ phone එක ඉඩ දෙන්නේ නෑ", "இந்த phone அனுமதிக்காது")); return@sh }
@@ -446,10 +451,10 @@ class GameService : Service() {
             val undo = "wm size reset; wm density reset"
             sizeKind = k; sized = true
             // goes back by itself when nobody says that it is good, also when the app is gone
-            change("size", "$cmd; touch /data/local/tmp/zgame_ask; setsid sh -c 'sleep 14; if [ -f /data/local/tmp/zgame_ask ]; then rm -f /data/local/tmp/zgame_ask; $undo; fi' >/dev/null 2>&1 &", undo) {
+            change("size", "rm -f /data/local/tmp/zgame_ask*; $cmd; touch $ask; setsid sh -c 'sleep 14; if [ -f $ask ]; then rm -f $ask; $undo; fi' >/dev/null 2>&1 &", undo) {
                 main.postDelayed({ var ok = false
-                    say("size", t("Is it good like this?", "මේ විදිහ හොඳද?", "இது சரியா?"), t("It goes back by itself in 10 seconds.", "තත්පර 10කින් ඉබේම ආපහු යනවා.", "10 வினாடியில் தானாகவே திரும்பும்."), 11_000, listOf(t("Keep", "තියන්න", "வை") to { ok = true; GameAccess.sh("rm -f /data/local/tmp/zgame_ask") { } }))
-                    main.postDelayed({ if (!ok) { sizeKind = 0; sized = false; GameStore.undo(this, "size", null) } }, 12_500) }, 1200)
+                    say("size", t("Is it good like this?", "මේ විදිහ හොඳද?", "இது சரியா?"), t("It goes back by itself in 10 seconds.", "තත්පර 10කින් ඉබේම ආපහු යනවා.", "10 வினாடியில் தானாகவே திரும்பும்."), 11_000, listOf(t("Keep", "තියන්න", "வை") to { ok = true; GameAccess.sh("rm -f $ask") { } }))
+                    main.postDelayed({ if (!ok && no == asks) { sizeKind = 0; sized = false; GameStore.undo(this, "size", null) } }, 12_500) }, 1200)
             }
         }
     }
@@ -471,12 +476,21 @@ class GameService : Service() {
         val on = GameStore.bool(this, "cross")
         chips(v, listOf(t("Off", "Off", "Off") to !on, t("On", "On", "On") to on)) { GameStore.set(this, "cross", it == 1); draw(); openPanel("cross") }
         val row = LinearLayout(this)
-        for (i in 0..5) row.addView(FrameLayout(this).apply { background = GameLook.round(if (GameStore.int(context, "crossStyle") == i) 0xFF4A453C.toInt() else GameLook.CARD, dp(15).toFloat()); addView(GameCross(context).apply { kind = i; color = GameLook.PEARL; part = .7f }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER)); setOnClickListener { GameStore.set(context, "crossStyle", i); GameStore.set(context, "cross", true); draw(); openPanel("cross") } }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { if (i > 0) leftMargin = dp(6) })
+        for (i in 0..5) row.addView(FrameLayout(this).apply { background = GameLook.round(if (GameStore.int(context, "crossStyle") == i) 0xFF4A453C.toInt() else GameLook.CARD, dp(15).toFloat()); addView(GameCross(context).apply { kind = i; color = GameLook.PEARL; part = .7f }, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)); setOnClickListener { GameStore.set(context, "crossStyle", i); GameStore.set(context, "cross", true); draw(); openPanel("cross") } }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { if (i > 0) leftMargin = dp(6) })
         v.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         val colors = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        for ((i, k) in GameLook.CROSS.withIndex()) colors.addView(View(this).apply { background = GameLook.round(k, dp(13).toFloat()).apply { if (GameStore.int(context, "crossColor") == i) setStroke(dp(3), GameLook.TEXT) }; setOnClickListener { GameStore.set(context, "crossColor", i); draw(); openPanel("cross") } }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        for ((i, k) in GameLook.CROSS.withIndex()) colors.addView(View(this).apply { background = GameLook.round(k, dp(13).toFloat()).apply { if (GameStore.int(context, "crossColor") == i) setStroke(dp(3), GameLook.TEXT) }; setOnClickListener { GameStore.set(context, "crossColor", i); GameStore.set(context, "cross", true); draw(); openPanel("cross") } }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { leftMargin = dp(8); rightMargin = dp(8) })
         v.addView(colors, LinearLayout.LayoutParams(-1, -2))
-        slide(v, GameStore.int(this, "crossSize"), 100) { GameStore.set(this, "crossSize", it); draw() }
+        slide(v, GameStore.int(this, "crossSize"), 100) { GameStore.set(this, "crossSize", it); GameStore.set(this, "cross", true); draw() }
+        // some games do not draw over the whole screen, so their middle is not the middle of the phone
+        fun go(x: Int, y: Int) { val s = size(); GameStore.set(this, "crossX", if (x == 0 && y == 0) 0 else (GameStore.int(this, "crossX") + x).coerceIn(-s.x / 3, s.x / 3)); GameStore.set(this, "crossY", if (x == 0 && y == 0) 0 else (GameStore.int(this, "crossY") + y).coerceIn(-s.y / 3, s.y / 3)); GameStore.set(this, "cross", true); draw() }
+        val moves = LinearLayout(this); val st = dp(1).coerceAtLeast(1)
+        for ((i, m) in listOf(Triple("←", -st, 0), Triple("→", st, 0), Triple("↑", 0, -st), Triple("↓", 0, st), Triple(t("Middle", "මැදට", "நடு"), 0, 0)).withIndex()) moves.addView(GameLook.words(this, m.first, 14f, GameLook.TEXT, true).apply {
+            gravity = Gravity.CENTER; maxLines = 1; background = GameLook.round(GameLook.CARD, dp(15).toFloat()); setPadding(0, dp(9), 0, dp(9)); setOnClickListener { go(m.second, m.third) }
+            // held: it keeps going
+            if (i < 4) setOnLongClickListener { b -> val r = object : Runnable { override fun run() { if (b.isPressed && b.isAttachedToWindow) { go(m.second * 3, m.third * 3); main.postDelayed(this, 40) } } }; main.post(r); true }
+        }, LinearLayout.LayoutParams(0, -2, if (i == 4) 1.6f else 1f).apply { if (i > 0) leftMargin = dp(6) })
+        v.addView(moves, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun shot() {
@@ -562,7 +576,13 @@ class GameService : Service() {
         val b = StringBuilder(); var end = 0
         for (i in 0 until e.length()) { val a = e.getJSONArray(i); end = a.getInt(0); b.append(end).append(',').append(a.getInt(1)).append(',').append(a.getInt(2)).append(',').append((a.getDouble(3) * s.x).toFloat()).append(',').append((a.getDouble(4) * s.y).toFloat()).append(';') }
         firing = id; k?.live = true
-        GameAccess.work.execute { GameAccess.play(b.toString(), again) }
+        GameAccess.work.execute {
+            GameAccess.play(b.toString(), again); Thread.sleep(250)
+            if (GameAccess.blocked()) main.post {
+                if (firing == id) { firing = ""; k?.live = false }
+                if (began != 0L) say("macro", t("This phone blocks it", "මේ phone එක ඉඩ දෙන්නේ නෑ", "இந்த phone தடுக்கிறது"), t("In Developer options turn on \"USB debugging (Security settings)\", then start Shizuku again.", "Developer options වල \"USB debugging (Security settings)\" on කරලා Shizuku ආයේ start කරන්න.", "Developer options-இல் \"USB debugging (Security settings)\"-ஐ on செய்து Shizuku-ஐ மீண்டும் தொடங்கவும்."), 9000)
+            }
+        }
         if (!again) main.postDelayed({ if (firing == id) { firing = ""; k?.live = false } }, end + 150L)
     }
 

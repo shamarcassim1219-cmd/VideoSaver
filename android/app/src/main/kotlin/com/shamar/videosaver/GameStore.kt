@@ -13,7 +13,7 @@ object GameStore {
     fun add(c: Context, id: String) { if (id !in games(c)) prefs(c).edit().putString("games", JSONArray(games(c) + id).toString()).apply() }
     fun remove(c: Context, id: String) { prefs(c).edit().putString("games", JSONArray(games(c) - id).toString()).apply() }
 
-    private val first = mapOf<String, Any>("stats" to true, "heat" to true, "heatAt" to 43, "rest" to 0, "cross" to false, "crossStyle" to 0, "crossColor" to 0, "crossSize" to 50, "zoom" to 2, "silence" to false, "quality" to 1, "ball" to 50)
+    private val first = mapOf<String, Any>("stats" to true, "heat" to true, "heatAt" to 43, "rest" to 0, "cross" to false, "crossStyle" to 0, "crossColor" to 0, "crossSize" to 50, "crossX" to 0, "crossY" to 0, "zoom" to 2, "silence" to false, "quality" to 1, "ball" to 50)
     fun all(c: Context): Map<String, Any> = first.mapValues { (k, v) -> val p = prefs(c); when (v) { is Boolean -> p.getBoolean("s_$k", v); else -> p.getInt("s_$k", v as Int) } }
     fun bool(c: Context, k: String) = all(c)[k] == true
     fun int(c: Context, k: String) = (all(c)[k] as? Int) ?: 0

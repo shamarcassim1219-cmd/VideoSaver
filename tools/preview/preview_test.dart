@@ -577,7 +577,7 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
   m.setMockMethodCallHandler(const MethodChannel('zane/game'), (c) async => switch (c.method) {
-        'view' => {'temp': 36.4, 'battery': 82, 'free': 3170, 'total': 7600, 'overlay': _gameOver, 'shizuku': _gameShell, 'connected': _gameShell == 'ready', 'sdk': 34, 'dev': _gameDev > 0, 'wireless': _gameDev > 1, 'on': '', 'sessions': jsonEncode([{'name': 'Free Fire', 'ms': 5040000, 'battery': 21, 'temps': [34, 35, 36.2, 37, 38.1, 39, 40.2, 41, 42.4, 43.6, 43.1, 41.8, 40.9], 'top': 43.6, 'ping': 52, 'fps': 58, 'videos': 2}]),
+        'view' => {'temp': 36.4, 'battery': 82, 'free': 3170, 'total': 7600, 'overlay': _gameOver, 'shizuku': _gameShell, 'connected': _gameShell == 'ready', 'sdk': 34, 'dev': _gameDev > 0, 'wireless': _gameDev > 1, 'wifi': _gameWifi, 'vpn': !_gameWifi, 'brand': _gameBrand, 'on': '', 'sessions': jsonEncode([{'name': 'Free Fire', 'ms': 5040000, 'battery': 21, 'temps': [34, 35, 36.2, 37, 38.1, 39, 40.2, 41, 42.4, 43.6, 43.1, 41.8, 40.9], 'top': 43.6, 'ping': 52, 'fps': 58, 'videos': 2}]),
           'set': {'stats': true, 'heat': true, 'heatAt': 43, 'rest': 0, 'cross': false, 'crossStyle': 0, 'crossColor': 0, 'crossSize': 50, 'zoom': 2, 'silence': false, 'quality': 1}},
         'ping' => 48,
         'games' => <Map>[{'id': 'a.b', 'name': 'Free Fire'}, {'id': 'c.d', 'name': 'PUBG MOBILE'}],
@@ -621,6 +621,8 @@ Map<String, Object?> _v2ray = {'ok': true, 'on': false};
 const _v2rayConnected = {'ok': true, 'on': true, 'config': 'vless://11111111-2222-3333-4444-555555555555@vpn.example.com:443?encryption=none&security=tls&type=ws&host=vpn.example.com&path=%2F&sni=vpn.example.com#Nimal', 'protocol': 'vless', 'name': 'Nimal', 'package': 'zoom', 'sim': 'mobitel', 'usedBytes': 7730941132, 'cap': 21474836480, 'off': false, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}};
 const _v2rayUsedUp = {'ok': true, 'on': true, 'config': null, 'off': true, 'offWhy': 'data', 'name': 'Nimal', 'package': 'normal', 'usedBytes': 21474836480, 'cap': 21474836480, 'pro': false, 'free': {'gb': 20, 'days': 14}, 'proPlan': {'gb': 100, 'days': 30}};
 const _pollNow = {'id': 'p1', 'q': 'What should come next?', 'other': true, 'options': [{'k': 'o0', 'icon': 'vpn', 'text': 'V2Ray', 'sub': 'Your own fast VPN'}, {'k': 'o1', 'icon': 'theme', 'text': 'New themes', 'sub': ''}, {'k': 'o2', 'icon': 'chat', 'text': 'More for chats', 'sub': ''}]};
+bool _gameWifi = true;
+String _gameBrand = 'google';
 Map<String, Object?> _steady = {'on': false, 'state': 'off', 'ping': -1, 'speed': 5, 'auto': false, 'screen': false, 'address': '', 'touch': false, 'tile': false, 'sdk': 34};
 final _steadySet = <String, Object?>{}, _steadyDid = <String>[];
 List<Song> songsNow() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
@@ -787,6 +789,24 @@ void main() {
       expect(find.text(const ['Open Play Store', 'Open About phone', 'Open settings', 'Open Shizuku', 'Allow', 'Done'][i]), findsOneWidget);
     });
   }
+  // Wireless debugging that does not stay on: the page says why, and a phone that does not tell can go on
+  shot('gm_nowifi', () { _gameShell = 'stopped'; _gameDev = 1; _gameWifi = false; _gameBrand = 'samsung'; return const GameAccessPage(); }, then: (t) async {
+    addTearDown(() { _gameShell = 'none'; _gameDev = 0; _gameWifi = true; _gameBrand = 'google'; });
+    await _wait(t, 24);
+    expect(find.text('Connect to Wi-Fi'), findsOneWidget);
+    expect(find.text('Open Security'), findsOneWidget);
+  });
+  shot('gm_said', () { _gameShell = 'stopped'; _gameDev = 0; return const GameAccessPage(); }, then: (t) async {
+    addTearDown(() { _gameShell = 'none'; _gameDev = 0; });
+    for (var n = 0; n < 2; n++) {
+      await _wait(t, 12);
+      await t.ensureVisible(find.text('It is already on'));
+      await _wait(t, 3);
+      await t.tap(find.text('It is already on'));
+    }
+    await _wait(t, 12);
+    expect(find.text('Open Wireless debugging'), findsOneWidget);
+  });
   shot('gm_report', () => const GamePage(), then: (t) async {
     await _wait(t, 8);
     await t.ensureVisible(find.text('1 h 24 min'));

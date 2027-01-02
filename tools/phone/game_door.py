@@ -4,7 +4,7 @@ a="    override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {\n"
 assert s.count(a)==1
 s=s.replace(a,'''    private fun tell(v: View) {
         if (v.visibility != View.VISIBLE) return
-        val o = IntArray(2); v.getLocationOnScreen(o); val w = (v as? TextView)?.text?.toString() ?: v.contentDescription?.toString() ?: (v as? GameBall)?.let { "ball:" + it.label }
+        val o = IntArray(2); v.getLocationOnScreen(o); val w = (v as? TextView)?.text?.toString() ?: v.contentDescription?.toString() ?: (v as? GameBall)?.let { "ball:" + it.label } ?: (if (v === cross) "crossmark" else null)
         if (!w.isNullOrBlank()) android.util.Log.i("GAMEPOS", "$w|${o[0] + v.width / 2}|${o[1] + v.height / 2}")
         if (v is android.view.ViewGroup && v !is GameTile) for (n in 0 until v.childCount) tell(v.getChildAt(n))
     }

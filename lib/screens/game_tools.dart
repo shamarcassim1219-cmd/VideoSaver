@@ -116,6 +116,7 @@ class _GameToolsState extends State<GameTools> {
       'record' => [chips('quality', [(0, '540p'), (1, '720p'), (2, '1080p')])],
       'silence' => [chips('silence', [(true, tx('On with every game')), (false, tx('Only when I tap it'))])],
       'cross' => [
+          chips('cross', [(true, tx('On')), (false, tx('Off'))]),
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [

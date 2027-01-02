@@ -77,6 +77,8 @@ object GameAccess {
     fun sh(cmd: String, done: (String?) -> Unit) { work.execute { val t = sh(cmd); main.post { done(t) } } }
     fun read(cmd: String): ParcelFileDescriptor? = call(GameShell.READ, { it.writeString(cmd) }) { if (it.readInt() == 1) ParcelFileDescriptor.CREATOR.createFromParcel(it) else null }
     fun play(script: String, again: Boolean) = send(GameShell.PLAY) { it.writeString(script); it.writeInt(if (again) 1 else 0) }
+    /** The phone refused the touches (Xiaomi has a switch of its own for it). */
+    fun blocked() = call(GameShell.BLOCKED, { }) { it.readInt() == 1 } ?: false
     fun stop() = send(GameShell.STOP) { }
     fun undo(cmd: String) = send(GameShell.UNDO) { it.writeString(cmd) }
 }

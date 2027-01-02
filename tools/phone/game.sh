@@ -40,7 +40,9 @@ N=$(T); echo "$N" | head -12 >> $R
 has "$N" "fps" "FPS is measured"; echo "$N" | grep -q "ms" ; ok $? "ping is measured"
 tap "ball:Z" 1.5; pic 11_panel; tap "ball:Z" 1
 # crosshair
-tool Crosshair; tap On; pic 12_cross; tap "ball:Z" 1; pic 13_cross_game
+tool Crosshair; pic 12_cross; N=$(T); echo "$N" | grep -i "cross\|Middle" | sed 's/^/     /' >> $R; has "$N" "crossmark" "one tap on Crosshair shows it"
+tap "→" .6; tap "↓" .6; X1=$(T | grep crossmark); tap Middle .6; X2=$(T | grep crossmark); [ "$X1" != "$X2" ]; ok $? "the crosshair can be moved ($X1 to $X2)"; tap Off 1; N=$(T); echo "$N" | grep -q crossmark; [ $? = 1 ]; ok $? "off takes it away"; tap On 1; has "$(T)" "crossmark" "on brings it back"
+tap "ball:Z" 1; pic 13_cross_game
 # the finger still reaches the game through the sign and beside the button
 W=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | head -1); H=${W#*x}; W=${W%x*}; CX=$((H / 2)); CY=$((W / 2))
 adb logcat -c; adb shell input tap $CX $CY; sleep 1; has "$(adb logcat -d -s FAKEGAME:I)" "TOUCH 0 of 1 at $CX $CY" "a tap goes through the crosshair"

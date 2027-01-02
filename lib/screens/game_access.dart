@@ -20,6 +20,8 @@ class _GameAccessPageState extends State<GameAccessPage> with WidgetsBindingObse
   Map<String, dynamic> _v = const {};
   Timer? _t;
   int _was = -1;
+  final _said = <int>{}; // steps the person says are done, on phones that do not tell
+  bool _had = false; // wireless debugging was on already
 
   @override
   void initState() {
@@ -46,6 +48,7 @@ class _GameAccessPageState extends State<GameAccessPage> with WidgetsBindingObse
       final v = await GameMode.view();
       if (!mounted) return;
       setState(() => _v = v);
+      if (v['wireless'] == true) _had = true;
       if (_was >= 0 && _at > _was) HapticFeedback.mediumImpact();
       _was = _at;
     } catch (_) {}
@@ -61,11 +64,23 @@ class _GameAccessPageState extends State<GameAccessPage> with WidgetsBindingObse
           ? 4
           : _s == 'none'
               ? 0
-              : _v['dev'] != true
+              : _v['dev'] != true && !_said.contains(1)
                   ? 1
-                  : _v['wireless'] != true
+                  : _v['wireless'] != true && !_said.contains(2)
                       ? 2
                       : 3;
+
+  /// What stands in the way of this step, and the button that helps.
+  List<(String, String, String)> _blocks(int i) {
+    final brand = '${_v['brand'] ?? ''}', xiaomi = const ['xiaomi', 'redmi', 'poco'].any(brand.contains);
+    return [
+      if (i == 2 && _v['wifi'] == false) (tx('You are not on Wi-Fi. Without it Android switches Wireless debugging off at once. The hotspot of another phone works too.'), tx('Connect to Wi-Fi'), 'wifi'),
+      if (i == 2 && _v['wifi'] != false && _had) (tx('It switched itself off again. That happens when the Wi-Fi changes. Turn it on once more.'), '', ''),
+      if (i == 2 && brand.contains('samsung')) (tx('Samsung: if it cannot be switched on, turn off Auto Blocker in Security and privacy.'), tx('Open Security'), 'safety'),
+      if (i == 2 && xiaomi) (tx('Xiaomi: also turn on "USB debugging" and "USB debugging (Security settings)". Macros need it.'), '', ''),
+      if (i == 3 && _v['vpn'] == true) (tx('A VPN is on. Turn it off until Shizuku has started.'), '', ''),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) => LangBuilder(builder: (context) {
@@ -73,7 +88,7 @@ class _GameAccessPageState extends State<GameAccessPage> with WidgetsBindingObse
         final steps = [
           ('g_install', tx('Install Shizuku'), tx('A free app from the Play Store. It lets Zonara use some settings of Android, only as long as you allow it.'), tx('Open Play Store'), () => GameMode.open('store')),
           ('g_dev', tx('Turn on Developer options'), tx('In About phone, tap "Build number" 7 times. On some phones it is under "Software information".'), tx('Open About phone'), () => GameMode.open('about')),
-          ('g_wifi', tx('Turn on Wireless debugging'), old ? tx('This phone has Android 10 or older. Shizuku can only be started with a computer there. Its own page shows how.') : tx('Connect to Wi-Fi first. Then find "Wireless debugging" in Developer options and switch it on.'), tx('Open settings'), () => GameMode.open('dev')),
+          ('g_wifi', tx('Turn on Wireless debugging'), old ? tx('This phone has Android 10 or older. Shizuku can only be started with a computer there. Its own page shows how.') : tx('In Developer options switch on "Wireless debugging". When Android asks, tick "Always allow" and tap Allow.'), old ? tx('Open Shizuku') : tx('Open settings'), () => GameMode.open(old ? 'shizuku' : 'dev')),
           ('g_pair', tx('Start Shizuku'), tx('In Shizuku tap Pairing. In Wireless debugging tap "Pair device with pairing code" and write the 6 numbers into the Shizuku notification. Then go back to Shizuku and tap Start.'), tx('Open Shizuku'), () => GameMode.open('shizuku')),
           ('g_allow', tx('Allow Zonara'), tx('Shizuku asks once. Choose "Allow all the time".'), tx('Allow'), GameMode.ask),
         ];
@@ -129,7 +144,23 @@ class _GameAccessPageState extends State<GameAccessPage> with WidgetsBindingObse
               GameDemo(demo),
               const SizedBox(height: 14),
               Text(text, style: TextStyle(fontSize: 15.5, height: 1.42, color: VC.text)),
+              for (final (note, help, where) in _blocks(i))
+                Container(
+                  margin: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(18)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(note, style: TextStyle(fontSize: 14.5, height: 1.42, color: VC.text)),
+                    if (help.isNotEmpty)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => GameMode.open(where),
+                        child: Padding(padding: const EdgeInsets.only(top: 10, bottom: 2), child: Text(help, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: VC.green))),
+                      ),
+                  ]),
+                ),
               BigButton(button, () => f()),
+              if ((i == 1 || i == 2) && ((_v['sdk'] as num?) ?? 34) >= 30) BigButton(tx('It is already on'), () => setState(() => _said.add(i)), soft: true),
               if (i == 3) BigButton(tx('Open Wireless debugging'), () => GameMode.open('dev'), soft: true),
             ],
           ]),

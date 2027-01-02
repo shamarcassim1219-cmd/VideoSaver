@@ -27,12 +27,14 @@ class GameShell() : Binder() {
         const val LIFE = 4
         const val READ = 5
         const val UNDO = 6
+        const val BLOCKED = 7
         private const val DESTROY = 16777115   // Shizuku says goodbye with this
     }
 
     @Volatile private var undo = ""
     @Volatile private var run = 0
     @Volatile private var busy = false
+    @Volatile private var blocked = false
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         when (code) {
@@ -43,6 +45,7 @@ class GameShell() : Binder() {
             // the app was closed by the phone in the middle of a game: what was changed goes back
             LIFE -> { data.readStrongBinder()?.linkToDeath({ bye() }, 0); reply?.writeNoException() }
             READ -> { val p = pipe(data.readString() ?: ""); reply?.writeNoException(); if (p == null) reply?.writeInt(0) else { reply?.writeInt(1); p.writeToParcel(reply!!, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE) } }
+            BLOCKED -> { reply?.writeNoException(); reply?.writeInt(if (blocked) 1 else 0) }
             DESTROY -> { reply?.writeNoException(); bye() }
             else -> return super.onTransact(code, data, reply, flags)
         }
@@ -83,7 +86,7 @@ class GameShell() : Binder() {
     private fun play(script: String, again: Boolean) {
         val l = script.split(';').mapNotNull { s -> val p = s.split(','); if (p.size != 5) null else try { T(p[0].toLong(), p[1].toInt(), p[2].toInt(), p[3].toFloat(), p[4].toFloat()) } catch (_: Exception) { null } }
         if (l.isEmpty()) return
-        val me = ++run
+        val me = ++run; blocked = false
         Thread {
             while (busy) Thread.sleep(4)
             busy = true
@@ -106,7 +109,7 @@ class GameShell() : Binder() {
                     if (me == run && again) Thread.sleep(60)
                 } while (again && me == run && ++rounds < 2000)
                 if (on.isNotEmpty()) send(on, MotionEvent.ACTION_CANCEL, down)   // stopped in the middle
-            } catch (e: Throwable) { android.util.Log.w("ZonaraGame", "play", e) }
+            } catch (e: Throwable) { blocked = true; android.util.Log.w("ZonaraGame", "play", e) }
             busy = false
         }.start()
     }
@@ -125,5 +128,5 @@ class GameShell() : Binder() {
         null
     }
     private val method by lazy { manager?.javaClass?.methods?.firstOrNull { it.name == "injectInputEvent" && it.parameterTypes.size == 2 && it.parameterTypes[0] == InputEvent::class.java } }
-    private fun inject(e: InputEvent) { method?.invoke(manager, e, 0) ?: android.util.Log.w("ZonaraGame", "no way to send a touch") }
+    private fun inject(e: InputEvent) { if (method?.invoke(manager, e, 0) == null) { blocked = true; android.util.Log.w("ZonaraGame", "no way to send a touch") } }
 }

@@ -32,6 +32,7 @@ object GameBridge {
                 val st = GameAccess.state(a); if (st == "ready") GameAccess.connect(a)
                 result.success(mapOf("temp" to (b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0, "battery" to (b?.let { it.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / it.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1) } ?: 0), "free" to m.availMem / 1048576, "total" to m.totalMem / 1048576,
                     "overlay" to Settings.canDrawOverlays(a), "shizuku" to st, "connected" to GameAccess.ready, "sdk" to Build.VERSION.SDK_INT, "dev" to (Settings.Global.getInt(a.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1), "wireless" to (Settings.Global.getInt(a.contentResolver, "adb_wifi_enabled", 0) == 1),
+                    "wifi" to nets(a, android.net.NetworkCapabilities.TRANSPORT_WIFI), "vpn" to nets(a, android.net.NetworkCapabilities.TRANSPORT_VPN), "brand" to Build.MANUFACTURER.lowercase(),
                     "on" to (GameService.me?.game ?: ""), "set" to GameStore.all(a), "sessions" to GameStore.sessions(a)))
             }
             "lang" -> { GameStore.prefs(a).edit().putString("lang", call.argument<String>("lang") ?: "en").apply(); result.success(true) }
@@ -62,12 +63,19 @@ object GameBridge {
                 "about" -> go(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) || go(Intent(Settings.ACTION_SETTINGS))
                 // straight to "Wireless debugging" where the phone allows it, else the developer page with that row marked
                 "dev" -> go(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).putExtra(":settings:fragment_args_key", "toggle_adb_wireless").putExtra(":settings:show_fragment_args", android.os.Bundle().apply { putString(":settings:fragment_args_key", "toggle_adb_wireless") })) || go(Intent(Settings.ACTION_SETTINGS))
+                "wifi" -> go(Intent(Settings.ACTION_WIFI_SETTINGS)) || go(Intent(Settings.ACTION_SETTINGS))
+                "safety" -> go(Intent(Settings.ACTION_SECURITY_SETTINGS)) || go(Intent(Settings.ACTION_SETTINGS))
+                "app" -> go(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.packageName)))
                 "shizuku" -> a.packageManager.getLaunchIntentForPackage(GameAccess.APP)?.let { go(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } ?: false
                 else -> false
             })
             else -> result.notImplemented()
         }
     }
+
+    /** Is there a network of this kind (also when a VPN lies over it). */
+    @Suppress("DEPRECATION")
+    private fun nets(a: Activity, kind: Int) = try { val c = a.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager; c.allNetworks.any { c.getNetworkCapabilities(it)?.hasTransport(kind) == true } } catch (_: Exception) { false }
 
     @Suppress("DEPRECATION")
     private fun games(a: Activity, all: Boolean): List<Map<String, Any?>> {

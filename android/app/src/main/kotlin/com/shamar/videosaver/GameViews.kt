@@ -139,7 +139,7 @@ class GameBall(c: Context, var label: String, private val light: Boolean, privat
                 val far = Math.hypot((e.rawX - x0).toDouble(), (e.rawY - y0).toDouble()) > GameLook.dp(context, 9)
                 // the small ones only move after they were held, so that a quick tap in the game never pushes them away
                 if (!going && far && (free || SystemClock.uptimeMillis() - at > 350)) going = true
-                if (going) { move((e.rawX - x0).toInt(), (e.rawY - y0).toInt(), false); x0 = e.rawX; y0 = e.rawY }
+                if (going) { val dx = (e.rawX - x0).toInt(); val dy = (e.rawY - y0).toInt(); move(dx, dy, false); x0 += dx; y0 += dy }
             }
             MotionEvent.ACTION_UP -> { alpha = 1f; if (going) move(0, 0, true) else { performClick(); tap() } }
             MotionEvent.ACTION_CANCEL -> { alpha = 1f; if (going) move(0, 0, true) }
