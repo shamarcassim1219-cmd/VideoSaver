@@ -28,5 +28,16 @@ for (let k = 0; k < 9; k++) { t++; p.set('many-phones-' + k) } assert.equal(Obje
   q.message(A, Date.now()); q.asked('phone-abc'); q.read(A); q.message(G, Date.now()); assert.deepEqual(w, ['loud0', 'q0'])
   await new Promise((r) => setTimeout(r, 1150)); assert.deepEqual(w, ['loud0', 'q0', 'loud0', 'loud1', 'loud2']); q.stop()
 }
+{
+  // the account on a phone is kept for the plan check, and the way of a message can be read back
+  const ph = {}, c = new Map(), hush = new Set(), q = createPush({ phones: () => ph, save() {}, chats: () => c.values(), name: (j) => j, quiet: (j) => hush.has(j), why: () => 'muted', wake: async () => false }, { gap: 0, again: [] })
+  q.set('phone-abc', { acc: 'acc-abcdef' }); assert.equal(q.acc('phone-abc'), 'acc-abcdef')
+  q.set('phone-xyz', { acc: 'someone' }); assert.equal(q.acc('phone-xyz'), '')
+  assert.deepEqual(q.state('phone-abc'), { msg: 0, left: null, woke: 0, sent: null, asked: 0 })
+  q.message(A, Date.now()); await new Promise((r) => setTimeout(r, 5))
+  let s = q.state('phone-abc'); assert.ok(s.msg && s.woke); assert.equal(s.sent, false)
+  q.asked('phone-abc'); assert.ok(q.state('phone-abc').asked >= s.woke)
+  hush.add(G); q.message(G, Date.now()); assert.equal(q.state('phone-abc').left.why, 'muted'); q.stop()
+}
 p.off('many-phones-8'); assert.ok(!p.ok('many-phones-8', key)); p.stop()
 console.log('wapush ok')

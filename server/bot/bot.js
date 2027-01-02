@@ -588,7 +588,7 @@ const spamTrack = new Map()
   const pushOpen = () => {
     if (appStopped()) return false
     if (!hooks.chatsOpen) return !botOff()
-    if (Date.now() - openAt > 5000) { try { openIs = !!hooks.chatsOpen() } catch { openIs = !botOff() } openAt = Date.now() }
+    if (Date.now() - openAt > 5000) { try { openIs = !!hooks.chatsOpen(Object.entries(settings.push || {}).map(([d, p]) => [d, p.acc || ''])) } catch { openIs = !botOff() } openAt = Date.now() }
     return openIs
   }
   const push = createPush({
@@ -598,10 +598,11 @@ const spamTrack = new Map()
     name: (jid) => chatName(jid),
     quiet: (jid) => { const c = contactStore.get(jid); return !!(c?.archived || c?.locked) || mutedChat(jid) || myIds().includes(jid) || !pushOpen() },
     // straight to the phone (faster than its topic); the topic when that is refused, and every second time when the phone did not ask
+    why: (jid) => { const c = contactStore.get(jid); return !pushOpen() ? 'plan' : c?.archived ? 'archived' : c?.locked ? 'locked' : mutedChat(jid) ? 'muted' : 'own' },
     wake: async (phone, quiet, again) => {
       const data = { type: 'wa', ...(quiet ? { quiet: 1 } : {}) }, p = settings.push?.[phone]
-      try { if (p?.token && again % 2 === 0) { if (await sendFcm(p.token, data)) return; delete p.token; save() } } catch { /* the topic then */ }
-      sendFcmTopic('dev_' + phone, data).catch(() => {})
+      try { if (p?.token && again % 2 === 0) { if (await sendFcm(p.token, data)) return true; delete p.token; save() } } catch { /* the topic then */ }
+      return sendFcmTopic('dev_' + phone, data).then(Boolean, () => false)
     }
   })
   /** Muted in WhatsApp, or here: a time in ms, or -1 for always. */
@@ -1861,7 +1862,9 @@ const spamTrack = new Map()
       .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), number: numberOf(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, st: c.fromMe ? (c.msgs?.[c.msgs.length - 1]?.st || 0) : 0, group: c.jid.endsWith('@g.us'),
         me: myIds().includes(c.jid), typing: typingNow(c.jid), story: ring.has(c.jid), storyAt: ring.get(c.jid) || 0, saved: savedContact(c.jid), locked: !!contactStore.get(c.jid)?.locked, archived: !!contactStore.get(c.jid)?.archived, muted: mutedChat(c.jid), pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
     // the phones that get notifications
-    pushSet: (phone, how) => push.set(phone, how),
+    pushSet: (phone, how) => { openAt = 0; return push.set(phone, how) },
+    pushState: (phone) => push.state(phone),
+    pushAcc: (phone) => push.acc(phone),
     pushOff: (phone) => { push.off(phone); return true },
     pushAsk: (phone, key) => { if (!push.ok(phone, key)) return null; push.asked(phone); return { items: push.items(phone) } },
     pushRead: (phone, key, jid) => { if (!push.ok(phone, key)) return false; session.readChat(String(jid)); return true },
