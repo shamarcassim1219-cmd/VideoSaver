@@ -406,7 +406,7 @@ class GameService : Service() {
 
     // ---------------- the network ----------------
     private val nets = ArrayList<Int>(); private val last = ArrayDeque<Int>()   // -1 = nothing came back
-    private var seqs = 0; private var stuck0 = 0; private var told = 0L; private var netLook: (() -> Unit)? = null
+    private var seqs = 0; private var stuck0 = 0; private var told = 0L; private var badAt = 0L; private var netLook: (() -> Unit)? = null
     private var air: android.net.wifi.WifiManager.WifiLock? = null
     private fun came(p: Int) {
         ping = p; if (p > 0 && pings.size < 12_000) pings.add(p); if (nets.size < 12_000) nets.add(p)
@@ -458,7 +458,9 @@ class GameService : Service() {
     /** Nothing comes through for some seconds: a new line is offered, never made by itself in a game. */
     private fun stuckNow() {
         val bad = Steady.state == "stuck" || Steady.state == "none"
-        if (!bad) { if (told > 0 && System.currentTimeMillis() - told > 60_000) told = 0L; return }
+        if (!bad) { badAt = 0L; if (told > 0 && System.currentTimeMillis() - told > 60_000) told = 0L; return }
+        if (badAt == 0L) badAt = System.currentTimeMillis()
+        if (System.currentTimeMillis() - badAt < 4000) return   // from Wi-Fi to mobile data there is nothing for a moment
         if (told != 0L || cover != null || hidden || !GameStore.can(this, "stuck")) return
         told = System.currentTimeMillis()
         val title = t("The network is stuck", "Network එක හිරවෙලා", "Network சிக்கியுள்ளது")

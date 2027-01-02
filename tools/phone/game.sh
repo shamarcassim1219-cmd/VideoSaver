@@ -33,7 +33,7 @@ adb logcat -d | grep GAMETEST | tail -5 >> $R
 pic 10_game
 has "$(adb logcat -d | grep GAMETEST)" "Fake Game" "the game was found by itself"
 adb logcat -d | grep -q 'GAMETEST play true' || { echo 'the game never started' >> $R; pic 10_stuck; adb logcat -d | grep -E 'ZonaraGame|Shizuku|AndroidRuntime' | tail -60 > $D/log.txt; exit 0; }
-T() { adb logcat -d -s GAMESLOW:W | grep GAMESLOW >> $D/slow.txt; adb logcat -c; adb shell am startservice -a tell -n $P/.GameService > /dev/null 2>&1 || adb shell am start-foreground-service -a tell -n $P/.GameService > /dev/null; for q in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep .5; adb logcat -d -s GAMEPOS:I | grep -q -- "---" && break; done; sleep .7; adb logcat -d -s GAMEPOS:I | sed 's/^.*GAMEPOS *: //' | tr -d '\r' | awk '/^---/{b=""} {b=b $0 "\n"} END{printf "%s", b}'; }
+T() { adb logcat -d -s GAMESLOW:W | grep GAMESLOW >> $D/slow.txt; adb logcat -c; adb shell am startservice -a tell -n $P/.GameService > /dev/null 2>&1 || adb shell am start-foreground-service -a tell -n $P/.GameService > /dev/null; for q in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep .5; adb logcat -d -s GAMEPOS:I | grep -q -- "---" && break; done; sleep .7; adb logcat -d -s GAMEPOS:I | sed 's/^.*GAMEPOS *: //' | tr -d '\r' | awk '/^---/{if (b != "") k=b; b=""; next} {b=b $0 "\n"} END{printf "%s", b != "" ? b : k}'; }
 # tap NAME: taps the word where it is
 tap() { local l; l=$(T | grep -F -- "$1|" | head -1); [ -n "$l" ] || { echo "     (not on the screen: $1)" >> $R; return 1; }; adb shell input tap $(echo "$l" | cut -d'|' -f2) $(echo "$l" | cut -d'|' -f3); sleep ${2:-1}; }
 tool() { tap "ball:Z" 1.2; tap "$1" ${2:-1.5}; }
@@ -76,7 +76,7 @@ adb shell cmd netpolicy get restrict-background | tee -a $R | grep -qi enabled; 
 adb shell dumpsys wifi | grep -i "zonara:game\|low.latency" | head -4 >> $R; adb shell dumpsys wifi | grep -q "zonara:game"; ok $? "Pro: Wi-Fi is held awake"
 tap "ball:Z" 1
 # nothing comes through any more
-adb shell svc wifi disable; adb shell svc data disable; sleep 14; pic 26_stuck; has "$(T)" "The network is stuck" "a dead line is told"; adb shell svc wifi enable; adb shell svc data enable; sleep 9
+adb shell svc wifi disable; adb shell svc data disable; N=""; for q in $(seq 1 14); do N=$(T); echo "$N" | grep -q "The network is stuck" && break; sleep .5; done; pic 26_stuck; has "$N" "The network is stuck" "a dead line is told"; adb shell svc wifi enable; adb shell svc data enable; sleep 9
 # record: Android's own question is answered
 yes() { for i in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; B=$(adb shell cat /sdcard/u.xml | tr '>' '\n' | grep -E 'text="(Start now|Start|Share screen|START NOW|Start recording|Next)"|resource-id="android:id/button1"' | grep -v 'text="Cancel"' | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr -c '0-9' ' '); [ -n "$B" ] && { set -- $B; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); return 0; }; adb shell input swipe $CX $((CY + 200)) $CX $((CY - 250)) 300; sleep 1; done; return 1; }
 tool Record 2.5; pic 27_question; yes; ok $? "Android asks about the recording"; sleep 9; pic 28_recording; tool Stop 6; pic 29_saved
