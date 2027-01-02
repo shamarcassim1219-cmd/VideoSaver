@@ -1944,6 +1944,7 @@ void main() {
         await BotApi.I.setProCached(premium);
         await p.setStringList('botPacks', const ['wa']);
       });
+      await t.pumpWidget(const SizedBox()); // the page that was opened goes too
       await t.pumpWidget(_app(Scaffold(body: ChatsTab(key: ValueKey('acc$premium')))));
       await _wait(t, 8);
       await t.tap(find.byType(AccountCircle));
@@ -1956,6 +1957,9 @@ void main() {
       await t.runAsync(() => BotApi.I.switchWa('94770000011'));
     }
     _onePack = false;
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(_app(const Scaffold(body: ChatsTab(key: ValueKey('acc2')))));
+    await _wait(t, 8);
     // the other account comes to the screen
     await t.runAsync(() => BotApi.I.switchWa('94770000022'));
     await _wait(t, 8);
