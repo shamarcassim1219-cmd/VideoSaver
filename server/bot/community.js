@@ -213,9 +213,11 @@ export async function communityApp(p, post, me, body, res, sendFile) {
   if (act === 'members') {
     const q = String(body.q || '').trim().toLowerCase().replace(/^@/, '').slice(0, 20), from = Math.max(0, +body.from || 0)
     const rank = { team: 0, helper: 1 }
+    const faces = new Map(), faceOf = (u) => { if (!faces.has(u.id)) faces.set(u.id, P.face(u, me)); return faces.get(u.id) }
+    const plan = (u) => ({ premium: 0, pro: 1 }[faceOf(u).pl] ?? 2)   // Premium stands first, then Pro
     const l = memberIds().map((id) => P.byId(id)).filter((u) => !P.blockedPair(me, u) && (!q || u.name.includes(q)))
-      .sort((a, b) => (rank[roleOf(a.id)] ?? 2) - (rank[roleOf(b.id)] ?? 2) || P.online(b.id) - P.online(a.id) || a.name.localeCompare(b.name))
-    return [200, { ok: true, total: l.length, people: l.slice(from, from + 60).map((u) => ({ ...P.face(u, me), pub: undefined, role: roleOf(u.id), me: u.id === me.id, follows: P.follows(me, u), back: P.follows(u, me), asked: !!u.requests?.includes(me.id), ...(role && isOut(u.id) ? { out: isOut(u.id) } : {}) })) }]
+      .sort((a, b) => (rank[roleOf(a.id)] ?? 2) - (rank[roleOf(b.id)] ?? 2) || plan(a) - plan(b) || P.online(b.id) - P.online(a.id) || a.name.localeCompare(b.name))
+    return [200, { ok: true, total: l.length, people: l.slice(from, from + 60).map((u) => ({ ...faceOf(u), pub: undefined, role: roleOf(u.id), me: u.id === me.id, follows: P.follows(me, u), back: P.follows(u, me), asked: !!u.requests?.includes(me.id), ...(role && isOut(u.id) ? { out: isOut(u.id) } : {}) })) }]
   }
   if (act === 'chat') {
     if (!CHANNELS.includes(c)) return [404, { error: 'not_found' }]

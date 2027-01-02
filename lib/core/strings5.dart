@@ -1683,4 +1683,5 @@ const Map<String, List<String>> kUi = {
   'day': ['දවස', 'நாள்'],
   '{n} accounts at once': ['Accounts {n}ක් එකවර', 'ஒரே நேரத்தில் {n} accounts'],
   'One number is in your plan. Get Premium for up to 3 numbers, or unlink the other one first.': ['ඔයාගේ plan එකේ තියෙන්නේ number එකයි. Number 3ක් වෙනකන් ඕන නම් Premium ගන්න, නැත්නම් මුලින් අනිත් එක unlink කරන්න.', 'உங்கள் plan-இல் ஒரு number மட்டும். 3 வரை வேண்டுமானால் Premium பெறுங்கள், அல்லது மற்றதை முதலில் unlink செய்யுங்கள்.'],
+  '{p} is on!': ['{p} on වුණා!', '{p} இயங்குகிறது!'],
 };

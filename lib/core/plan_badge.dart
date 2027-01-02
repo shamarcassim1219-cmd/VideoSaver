@@ -74,6 +74,153 @@ class _PlanBadgeState extends State<PlanBadge> with SingleTickerProviderStateMix
   }
 }
 
+/// The crown or the diamond alone, big or small. [shine] 0 to 1 lets the diamond sparkle.
+class PlanIcon extends StatelessWidget {
+  final bool premium;
+  final double size; // the width
+  final double shine;
+  final Color? ink; // the crown in one colour
+  const PlanIcon({super.key, required this.premium, required this.size, this.shine = .25, this.ink});
+  @override
+  Widget build(BuildContext context) => premium
+      ? ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (r) => LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: ink != null ? [ink!, ink!] : const [Color(0xFFFFF3CF), Color(0xFFF2C04D), Color(0xFFD08A14)]).createShader(r),
+          child: CustomPaint(size: Size(size, size * .8), painter: _Crown(Colors.white)),
+        )
+      : CustomPaint(size: Size(size, size * .84), painter: _Gem(shine));
+}
+
+/// Beside a name: a small gold pill with a crown, or a platinum one with the diamond. Nothing for everybody else.
+class PlanMark extends StatelessWidget {
+  final String plan; // 'premium', 'pro', ''
+  final double size;
+  const PlanMark(this.plan, {super.key, this.size = 20});
+  @override
+  Widget build(BuildContext context) {
+    if (plan != 'premium' && plan != 'pro') return const SizedBox.shrink();
+    final p = plan == 'premium';
+    return Semantics(
+      label: p ? 'Premium' : 'Pro',
+      child: Container(
+        margin: const EdgeInsetsDirectional.only(start: 7),
+        width: size * 1.4,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(size / 2),
+          border: Border.all(color: p ? const Color(0xB3FFF1C4) : Colors.white, width: .8),
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: p ? const [Color(0xFFFFE39A), Color(0xFFF2C04D), Color(0xFFDC9A1F)] : const [Color(0xFFF7FAFF), Color(0xFFC9D7F3), Color(0xFF9DB4E6)]),
+          boxShadow: [BoxShadow(color: p ? const Color(0x80E2A32B) : const Color(0x807FA2FF), blurRadius: 9)],
+        ),
+        child: PlanIcon(premium: p, size: size * .66, ink: p ? const Color(0xFF3A2606) : null),
+      ),
+    );
+  }
+}
+
+/// Round a photo: a shining gold ring with a crown on top (Premium), or a blue one with a diamond (Pro). The photo keeps its size.
+/// [turn]: the light goes round, for a big photo.
+class PlanRing extends StatefulWidget {
+  final String plan;
+  final double size; // of the photo
+  final bool turn;
+  final Widget child;
+  const PlanRing({super.key, required this.plan, required this.size, required this.child, this.turn = false});
+  @override
+  State<PlanRing> createState() => _PlanRingState();
+}
+
+class _PlanRingState extends State<PlanRing> with SingleTickerProviderStateMixin {
+  AnimationController? _a;
+
+  void _sync() {
+    final want = widget.turn && widget.plan.isNotEmpty && !MediaQuery.disableAnimationsOf(context);
+    if (want && _a == null) _a = AnimationController(vsync: this, duration: const Duration(seconds: 5))..repeat();
+    if (!want) {
+      _a?.dispose();
+      _a = null;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(PlanRing old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _a?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget, p = w.plan == 'premium';
+    if (!p && w.plan != 'pro') return w.child;
+    final s = w.size, line = (s * .055).clamp(2.0, 6.0), out = line + (s * .03).clamp(1.2, 4.0), a = _a;
+    Widget ring(double t) => CustomPaint(painter: _RingPaint(p, line, t));
+    return Stack(clipBehavior: Clip.none, children: [
+      Positioned(
+        left: -out,
+        top: -out,
+        right: -out,
+        bottom: -out,
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: p ? const Color(0x73E2A32B) : const Color(0x666F9BFF), blurRadius: s * .2)]),
+            child: a == null ? ring(0) : RepaintBoundary(child: AnimatedBuilder(animation: a, builder: (_, __) => ring(a.value))),
+          ),
+        ),
+      ),
+      Positioned.fill(child: w.child),
+      // the crown sits on the ring, a little to the side like on a head; the diamond the same
+      Positioned(
+        top: -out - s * (p ? .17 : .13),
+        right: p ? s * .02 : 0,
+        child: IgnorePointer(
+          child: Transform.rotate(
+            angle: p ? .42 : .2,
+            child: PlanIcon(premium: p, size: s * (p ? .42 : .33)),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
+class _RingPaint extends CustomPainter {
+  final bool gold;
+  final double line, t;
+  _RingPaint(this.gold, this.line, this.t);
+  @override
+  void paint(Canvas canvas, Size s) {
+    final r = Offset.zero & s;
+    canvas.drawCircle(
+        r.center,
+        s.width / 2 - line / 2,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = line
+          ..shader = SweepGradient(
+            transform: GradientRotation(t * 2 * math.pi - math.pi / 2),
+            colors: gold
+                ? const [Color(0xFFFFF7DC), Color(0xFFE2A32B), Color(0xFFFFE39A), Color(0xFFB97F1B), Color(0xFFFFF7DC)]
+                : const [Color(0xFFF7FAFF), Color(0xFF5B86EE), Color(0xFFDCE8FF), Color(0xFF3F6FE8), Color(0xFFF7FAFF)],
+          ).createShader(r));
+  }
+
+  @override
+  bool shouldRepaint(_RingPaint old) => old.t != t || old.gold != gold || old.line != line;
+}
+
 /// A cut diamond with its sides in different blues, and a small star that shines up on its corner.
 class _Gem extends CustomPainter {
   final double k;

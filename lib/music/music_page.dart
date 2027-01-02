@@ -27,6 +27,7 @@ import '../core/native.dart';
 import '../core/nav.dart';
 import '../core/nav_hide.dart';
 import '../core/pill_nav.dart';
+import '../core/plan_badge.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import 'music.dart';

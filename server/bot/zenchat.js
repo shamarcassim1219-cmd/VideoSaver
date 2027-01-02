@@ -152,7 +152,10 @@ const userOf = (id) => db.users[byId.get(String(id || ''))]
 const online = (id) => now() - (live.get(id) || 0) < ONLINE_MS
 /** Muted by `u`? key = a person's id, or 'all' for the public room. The other person is never told. */
 const muted = (u, key) => { const t = u?.mutes && Object.hasOwn(u.mutes, key) ? u.mutes[key] : 0; return t === -1 || t > now() }
-const face = (u, viewer) => ({ id: u.id, name: u.name, pv: u.pv || 0, online: online(u.id), ...(u.pub ? { pub: u.pub } : {}), ...(viewer?.nicks?.[u.id] ? { nick: viewer.nicks[u.id] } : {}), ...(viewer && muted(viewer, u.id) ? { mute: true } : {}) })
+/** 'premium', 'pro' or '': only which of them, never until when. Shown by the name and round the photo in Music. */
+const planMark = (id) => { try { return C.planKind?.(byId.get(id)) || '' } catch { return '' } }
+const withPlan = (id) => { const pl = planMark(id); return pl ? { pl } : {} }
+const face = (u, viewer) => ({ id: u.id, name: u.name, pv: u.pv || 0, ...withPlan(u.id), online: online(u.id), ...(u.pub ? { pub: u.pub } : {}), ...(viewer?.nicks?.[u.id] ? { nick: viewer.nicks[u.id] } : {}), ...(viewer && muted(viewer, u.id) ? { mute: true } : {}) })
 /** The permanent id in a profile link: random, and it stays when the name is changed. */
 const linkOf = (u) => { if (!u.link) { u.link = newId(8); save() } return u.link }
 const pairKey = (a, b) => [a, b].sort().join('_')
@@ -233,7 +236,7 @@ function chatAnswer(me, other, after, before) {
   else if (after) l = l.filter((m) => m.seq > after).slice(-200)
   else { more = l.length > PAGE; l = l.slice(-PAGE) }
   const people = {}
-  for (const m of l) { const u = userOf(m.from); if (u) people[m.from] = { name: u.name, pv: u.pv || 0, ...(me.nicks?.[u.id] ? { nick: me.nicks[u.id] } : {}) } }
+  for (const m of l) { const u = userOf(m.from); if (u) people[m.from] = { name: u.name, pv: u.pv || 0, ...withPlan(u.id), ...(me.nicks?.[u.id] ? { nick: me.nicks[u.id] } : {}) } }
   const st = stateFor(me, other)
   return { ok: true, msgs: l.map((m) => out(m, me)), more, people, ...st, sig: JSON.stringify(st), count: count(), all: S.allState(me), ...(other ? { other: face(other, me) } : {}) }
 }

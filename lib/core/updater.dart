@@ -154,7 +154,11 @@ class Updater {
       return false;
     }
     if (await _small(j, mine)) {
-      available.value = {...j, 'small': true, 'bytes': await _size(j)};
+      // said at once; its size comes a moment later
+      if (available.value?['code'] != j['code']) available.value = {...j, 'small': true, 'bytes': _bytes[(j['code'] as num).toInt()] ?? 0};
+      _size(j).then((n) {
+        if (available.value?['code'] == j['code']) available.value = {...j, 'small': true, 'bytes': n};
+      }).ignore();
       return true;
     }
     available.value = j;
@@ -162,14 +166,18 @@ class Updater {
     return false;
   }
 
-  /// Quiet look for a new version (no sheet): feeds [available]. At most every 10 minutes unless [force].
-  Future<void> probe({bool force = false}) async {
+  /// Tests: as if the last look was long ago.
+  @visibleForTesting
+  void forgetLook() => _lastProbe = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Quiet look for a new version (no sheet): feeds [available]. At most every [every] unless [force].
+  Future<void> probe({bool force = false, Duration every = const Duration(minutes: 3)}) async {
     if (isIos) {
       final j = await _iphone();
       if (j != null) available.value = j['newer'] == true ? j : null;
       return;
     }
-    if (!force && DateTime.now().difference(_lastProbe) < const Duration(minutes: 10)) return;
+    if (!force && DateTime.now().difference(_lastProbe) < every) return;
     _lastProbe = DateTime.now();
     try {
       await _ch.invokeMethod('dlSchedule', {'api': '$worker/api/app-update?app=$app'});
@@ -180,7 +188,9 @@ class Updater {
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
       await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'), mine);
-    } catch (_) {}
+    } catch (_) {
+      _lastProbe = DateTime.fromMillisecondsSinceEpoch(0); // no net: the next look asks again
+    }
   }
 
   /// iPhone: {newer, code, name, url} of the newest .ipa, null when the server cannot be asked.
@@ -242,8 +252,9 @@ class Updater {
     final j = available.value;
     if (_showing || j == null) return;
     final p = await SharedPreferences.getInstance(), now = DateTime.now().millisecondsSinceEpoch;
-    final since = now - (p.getInt('upd_later_at') ?? 0);
-    if (since >= 0 && since < _again.inMilliseconds) return;
+    final since = now - (p.getInt('upd_later_at') ?? 0), code = (j['code'] as num?)?.toInt() ?? 0;
+    // "Later" was said to that version only: a newer one is asked about at once
+    if (p.getInt('upd_later_code') == code && since >= 0 && since < _again.inMilliseconds) return;
     if (_showing || !context.mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
     _showing = true;
     bool? yes;
@@ -253,6 +264,7 @@ class Updater {
       _showing = false;
     }
     // also after "Update": an installation that was closed is not asked for again at once
+    await p.setInt('upd_later_code', code);
     await p.setInt('upd_later_at', DateTime.now().millisecondsSinceEpoch);
     if (yes == true && context.mounted) await start(context);
   }
