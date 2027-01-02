@@ -1060,6 +1060,9 @@ void main() {
     expect(find.text('Paste a link'), findsNothing);
   });
   shot('Z1_other', () { Music.I.test([]); Music.I.liked = []; Music.I.recent = songsNow().take(6).toList(); return const Scaffold(body: HomeScreen()); }, then: (t) async {
+    Music.I.recent = songsNow().take(6).toList(); // after the start, which reads what is kept
+    Music.I.setSound((_) {});
+    await _wait(t, 9);
     final first = Music.I.recent.first.title;
     expect(find.text('Last played'), findsOneWidget);
     var was = first;
