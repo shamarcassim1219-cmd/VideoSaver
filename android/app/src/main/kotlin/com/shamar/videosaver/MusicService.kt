@@ -63,6 +63,10 @@ class MusicService : MediaSessionService() {
     companion object {
         /** The service, while it runs: the bridge is in the same app and sets the sound here. */
         var me: MusicService? = null
+        /** Sleep timer: it is kept here, because the pages may be swiped away by then. */
+        var sleepAt = 0L                        // elapsedRealtime, 0 = none
+        var sleepMin = 0
+        var sleepEnd = false                    // when this song ends
         @Volatile var mix = "off"               // off | fade | cross | auto
         @Volatile var mixSecs = 6
         @Volatile var skipSilence = false
@@ -126,7 +130,7 @@ class MusicService : MediaSessionService() {
                 soon()
             }
             override fun onTimelineChanged(t: Timeline, reason: Int) { if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) soon() }
-            override fun onPlayWhenReadyChanged(on: Boolean, reason: Int) { if (!on) { if (tailOn) stopTail() } }
+            override fun onPlayWhenReadyChanged(on: Boolean, reason: Int) { if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepEnd = false; if (!on) { if (tailOn) stopTail() } }
         })
         sound()
         main.post(watch)
@@ -240,6 +244,8 @@ class MusicService : MediaSessionService() {
 
     private val watch = object : Runnable {
         override fun run() {
+            if (player.pauseAtEndOfMediaItems != sleepEnd) player.pauseAtEndOfMediaItems = sleepEnd
+            if (sleepAt > 0 && android.os.SystemClock.elapsedRealtime() >= sleepAt) { sleepAt = 0; player.pause() }
             try { step() } catch (e: Exception) { android.util.Log.w("ZaneMusic", "mix", e); try { stopTail() } catch (_: Exception) {} }
             main.postDelayed(this, if (tailOn || mix == "fade") 40 else 200)
         }
@@ -256,7 +262,7 @@ class MusicService : MediaSessionService() {
             if (x >= 1f || tail.playbackState == Player.STATE_ENDED) stopTail()
             return
         }
-        if (mix == "off" || !player.isPlaying) return
+        if (mix == "off" || sleepEnd || !player.isPlaying) return
         val dur = player.duration
         if (dur == C.TIME_UNSET || dur < 40_000) { player.volume = 1f; return }
         val left = dur - player.currentPosition
@@ -296,6 +302,7 @@ class MusicService : MediaSessionService() {
 
     override fun onDestroy() {
         main.removeCallbacks(watch)
+        sleepAt = 0; sleepEnd = false
         main.removeCallbacks(ahead)
         turn++; writer?.cancel(); early.shutdownNow()
         try { (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(lines) } catch (_: Exception) {}
@@ -398,6 +405,13 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
         val app = ctx.applicationContext
         when (call.method) {
             "sound" -> { sound(call); return result.success(true) }
+            "sleep" -> {
+                val m = call.argument<Int>("min") ?: -1
+                MusicService.sleepMin = m
+                MusicService.sleepEnd = m == 0
+                MusicService.sleepAt = if (m > 0) android.os.SystemClock.elapsedRealtime() + m * 60_000L else 0L
+                return result.success(true)
+            }
             "warm" -> {
                 val metered = try { (app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered } catch (_: Exception) { false }
                 MusicStreams.warm(app, call.argument<List<String>>("ids") ?: emptyList(), MusicStreams.low(metered))
@@ -448,6 +462,7 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
 
     private fun state(c: MediaController, list: Boolean): Map<String, Any?> {
         val m = HashMap<String, Any?>()
+        if (list) m["sleep"] = if (MusicService.sleepEnd) listOf(0, 0L) else if (MusicService.sleepAt > 0) listOf(MusicService.sleepMin, MusicService.sleepAt - android.os.SystemClock.elapsedRealtime()) else null
         m["at"] = c.currentMediaItemIndex
         m["id"] = c.currentMediaItem?.mediaId ?: ""
         m["count"] = c.mediaItemCount

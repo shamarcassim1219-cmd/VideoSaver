@@ -146,6 +146,8 @@ class Music extends ChangeNotifier {
       final s = await _ch.invokeMapMethod<String, Object?>('state').timeout(const Duration(seconds: 6));
       if (s != null && queue.isEmpty) {
         queue = [for (final m in (s['songs'] as List? ?? const [])) Song.of(m as Map)];
+        final z = s['sleep'];
+        if (z is List && z.length == 2) _sleepIs((z[0] as num).toInt(), Duration(milliseconds: max(0, (z[1] as num).toInt())));
         _event(s);
       }
     } catch (_) {}
@@ -347,14 +349,20 @@ class Music extends ChangeNotifier {
   final sleep = ValueNotifier<Sleep?>(null);
   Timer? _sleepT;
   void setSleep(int? minutes) {
+    // the player of Android keeps it too: these pages may be swiped away by then
+    if (!isIos) unawaited(_ch.invokeMethod<void>('sleep', {'min': minutes ?? -1}).catchError((_) {}));
+    _sleepIs(minutes, Duration(minutes: minutes ?? 0));
+  }
+
+  void _sleepIs(int? minutes, Duration left) {
     _sleepT?.cancel();
     pos.removeListener(_songEnd);
-    sleep.value = minutes == null ? null : Sleep(minutes, DateTime.now().add(Duration(minutes: minutes)));
+    sleep.value = minutes == null ? null : Sleep(minutes, DateTime.now().add(left));
     if (minutes == null) return;
     if (minutes == 0) {
       pos.addListener(_songEnd);
     } else {
-      _sleepT = Timer(Duration(minutes: minutes), _asleep);
+      _sleepT = Timer(left, _asleep);
     }
   }
 
