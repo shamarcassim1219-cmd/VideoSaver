@@ -1,0 +1,84 @@
+OK   Shizuku is installed but not started
+OK   Shizuku asks while the app was already open
+OK   Shizuku said yes
+01-02 02:49:24.697  4506  4506 I flutter : GAMETEST play true
+01-02 02:49:27.559  4506  4506 I flutter : GAMETEST ready connected true overlay true on test.fakegame temp 25.0 dev false sessions []
+01-02 02:49:29.574  4506  4506 I flutter : GAMETEST ready connected true overlay true on test.fakegame temp 25.0 dev false sessions []
+01-02 02:49:31.588  4506  4506 I flutter : GAMETEST ready connected true overlay true on test.fakegame temp 25.0 dev false sessions []
+01-02 02:49:33.592  4506  4506 I flutter : GAMETEST ready connected true overlay true on test.fakegame temp 25.0 dev false sessions []
+OK   the game was found by itself
+ball:Z|74|603
+30 fps    21 ms    25°    100%|1140|51
+OK   FPS is measured
+OK   ping is measured
+     Crosshair|642|238
+     Middle|887|836
+     crossmark|1140|540
+OK   one tap on Crosshair shows it
+OK   the crosshair can be moved (crossmark|1143|543 to crossmark|1140|540)
+OK   off takes it away
+OK   on brings it back
+OK   a tap goes through the crosshair
+     TOUCH 0 of 1 at 840 690
+     TOUCH 0 of 1 at 1140 440
+     TOUCH 0 of 1 at 1390 720
+OK   macro taps the first place
+OK   macro taps the last place
+OK   combo plays the swipe (5 moves)
+OK   combo lets go at the end
+OK   messages do not drop down
+OK   screenshot is in Pictures/Zonara
+OK   DNS is Cloudflare
+OK   refresh rate is set (60 Hz)
+OK   screen is smaller
+OK   screen went back by itself
+OK   kept screen size stays
+OK   SteadyNet runs with the game
+     29 fps    13 ms    25°    100%|912|51
+     Network|718|139
+     The network is good|677|248
+     20 ms|349|498
+     10 ms|671|498
+     0%|993|498
+     Pro|1056|834
+     Pro|1056|985
+     This is your line to the internet, not the server of the game.|671|1100
+OK   the network is judged
+OK   lost answers are counted
+OK   a Pro tool is marked for somebody without Pro
+OK   without Pro other apps are left alone
+Restrict background status: enabled
+OK   Pro: other apps wait
+Restrict background whitelisted UIDs: 10095 10143 10187 10209 10210 
+Locks acquired: 0 full high perf, 1 full low latency
+Locks released: 0 full high perf, 0 full low latency
+    WifiLock{zonara:game type=4 uid=1000 workSource=WorkSource{10209 com.shamar.videosaver}}
+low_latency_active_time_ms: 0
+OK   Pro: Wi-Fi is held awake
+OK   a dead line is told
+OK   Android asks about the recording
+OK   video is in Movies/Zonara
+stream|codec_name=aac|duration=12.770975|nb_frames=550
+stream|codec_name=h264|width=1216|height=720|duration=14.065444|nb_frames=274
+OK   video plays
+     sound: [Parsed_volumedetect_0 @ 0x7f9754002000] max_volume: -11.1 dB
+OK   magnifier is open
+OK   the button goes away outside the game
+OK   the button is back in the game
+           TOTAL PSS:   100282            TOTAL RSS:   242252       TOTAL SWAP PSS:      480
+OK   screen size is back
+OK   messages drop down again
+OK   DNS is back (was null)
+OK   nothing crashed
+OK   other apps have their data back
+OK   SteadyNet ended with the game
+OK   Wi-Fi is let go
+OK   second game: stretched
+OK   killed in the middle: screen is back
+01-02 02:56:15.103 11136 11136 I flutter : GAMETEST play true
+01-02 02:56:17.434 11136 11136 I flutter : GAMETEST ready connected true overlay true on test.fakegame temp 25.0 dev false sessions [{"game":"test.fakegame","name":"Fake Game","at":1798858164732,"ms":362257,"battery":0,"temps":[25,25,25,25,25,25,25,25,25,25,25,25,25,25,25,25,25,25],"top":25,"ping":17,"fps":31,"videos":1,"nets":[38,38,63,96,40,49,25,24,15,32,46,53,24,40,53,33,23,62,94,31,105,20,26,31,69,24,24,135,31,25,33,133,28,23,28,111,33,25,56,23],"lost":0,"jitter":13,"stuck":0}]
+     ball:C1|1882|490
+     ball:Z|74|603
+     ball:M1|1882|382
+OK   after a restart every button is once there, in its place
+DONE 46 ok, 0 failed
