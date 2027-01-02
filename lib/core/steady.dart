@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'account_api.dart';
 import 'bot_api.dart';
 import 'native.dart';
+import 'plan_badge.dart';
 import 'remote.dart';
 import 'steady_ios.dart';
 import 'wake.dart';
@@ -20,7 +20,8 @@ class Steady {
   static bool get isApple => ios;
   @visibleForTesting
   static bool? proTest;
-  static bool get pro => proTest ?? BotApi.I.proCached || AccountApi.I.isPro;
+  /// Everybody who pays: Pro (one app) as well as Premium.
+  static bool get pro => proTest ?? planKind.isNotEmpty;
 
   /// The phone has another line now.
   static void listen() {

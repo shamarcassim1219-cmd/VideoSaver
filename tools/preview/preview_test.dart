@@ -2530,6 +2530,15 @@ void main() {
     expect(find.text('Get Pro'), findsNothing);
     expect(find.byIcon(Icons.lock_rounded), findsNothing);
   });
+  testWidgets('Pro (one app) opens SteadyNet, not only Premium', (t) async {
+    SharedPreferences.setMockInitialValues({'botPacks': <String>['wa']});
+    await BotApi.I.init();
+    await AccountApi.I.init();
+    Steady.proTest = null;
+    expect(Steady.pro, true);
+    await (await SharedPreferences.getInstance()).setStringList('botPacks', const []);
+    expect(Steady.pro, false);
+  });
   shot('sn2_light', () { Steady.proTest = false; VC.apply(false); _steady = {...steadyOff, 'on': true, 'state': 'live', 'ping': 46}; return const SteadyPage(); }, then: (t) async {
     await t.scrollUntilVisible(find.text('Get Pro'), 120, scrollable: find.byType(Scrollable).first);
   });
