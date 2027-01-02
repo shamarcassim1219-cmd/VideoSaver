@@ -18,7 +18,10 @@ const REPO = process.cwd(), T = '/tmp/gh'; fs.mkdirSync(T, { recursive: true })
 const make = (sha, change) => { sh(`rm -rf ${T}/r && mkdir -p ${T}/r && cp -r ${REPO}/server ${T}/r/server && rm -rf ${T}/r/server/bot/node_modules && ${change} && tar -czf ${T}/${sha}.tgz -C ${T} r`) }
 const S1 = '1'.repeat(40), S2 = '2'.repeat(40), S3 = '3'.repeat(40); let head = S1
 make(S1, `echo '// new one' >> ${T}/r/server/bot/config.js`); make(S2, `sed -i '1i process.exit(3)' ${T}/r/server/bot/config.js`); make(S3, `echo ' ' >> ${T}/r/server/bot/package.json && echo '// again' >> ${T}/r/server/vps/ops.js`)
-http.createServer((q, r) => { if (q.url.includes('/commits/')) { r.end(JSON.stringify({ sha: head, commit: { message: 'Test ' + head[0] } })) } else { const f = `${T}/${q.url.split('/').pop()}.tgz`; fs.existsSync(f) ? r.end(fs.readFileSync(f)) : (r.statusCode = 404, r.end()) } }).listen(9000, '0.0.0.0')
+const S4 = '4'.repeat(40), GK = 'github_pat_' + 'k'.repeat(40); let gone = false
+make(S4, `echo '// closed one' >> ${T}/r/server/bot/config.js`)
+http.createServer((q, r) => { if (q.url.includes('/zonara-server/')) { if (gone || q.headers.authorization !== 'Bearer ' + GK) { r.writeHead(401); return r.end('{}') } if (q.url.includes('/commits/')) return r.end(JSON.stringify({ sha: S4, commit: { message: 'closed' } })); return r.end(fs.readFileSync(`${T}/${S4}.tgz`)) }
+  if (q.url.includes('/commits/')) { r.end(JSON.stringify({ sha: head, commit: { message: 'Test ' + head[0] } })) } else { const f = `${T}/${q.url.split('/').pop()}.tgz`; fs.existsSync(f) ? r.end(fs.readFileSync(f)) : (r.statusCode = 404, r.end()) } }).listen(9000, '0.0.0.0')
 try {
   let s = (await api('')).j; ok(s.ready && s.pin && s.bot && s.tunnel && s.update?.ready, 'status ' + JSON.stringify(s).slice(0, 400))
   ok((await fetch('http://127.0.0.1:3000/admin/ops')).status === 401, 'needs the admin key')
@@ -34,6 +37,12 @@ try {
   // keys
   ok((await api('/key', { pin: PIN, name: 'resend', value: 'nope' })).c === 409 && (await api('/key', { pin: PIN, name: 'ADMIN_KEY', value: 'x'.repeat(30) })).c === 404 && (await api('/key', { pin: PIN, name: 'resend', value: 're_aaaaaaaaaaaaaaaaaaaa\nADMIN_KEY=x' })).c === 409, 'bad keys are refused')
   await api('/key', { pin: PIN, name: 'resend', value: 're_SECRETSECRETSECRET123' }); j = await wait(); s = (await api('')).j; ok(j.ok && s.keys.resend && !JSON.stringify(s).includes('SECRETSECRET') && fs.readFileSync('/etc/ms-bot.env', 'utf8').includes('re_SECRETSECRETSECRET123') && (fs.statSync('/etc/ms-bot.env').mode & 0o777) === 0o600, 'key saved, never shown')
+  // the code from the closed repo, with a key that can read it
+  ok((await api('/key', { pin: PIN, name: 'github', value: 'hello' })).c === 409 && (await api('/key', { pin: PIN, name: 'github', value: 'github_pat_' + 'w'.repeat(40) })).c === 409 && !(await api('')).j.closed, 'a wrong GitHub key changes nothing')
+  ok((await api('/key', { pin: PIN, name: 'github', value: GK })).c === 200 && (s = (await api('?look=1')).j).closed && s.keys.github && !JSON.stringify(s).includes(GK) && !fs.readFileSync('/etc/ms-bot.env', 'utf8').includes(GK), 'the GitHub key is taken, and the bot does not see it')
+  await api('/update', { pin: PIN }); j = await wait(); ok(j.ok && sh('tail -1 /opt/ms-bot/app/config.js') === '// closed one', 'update from the closed repo: ' + j.step)
+  await sleep(7000)   // the caretaker itself was renewed
+  gone = true; await api('/update', { pin: PIN }); j = await wait(); ok(!j.ok && j.step.includes('GitHub') && (await api('')).j.bot, 'an old GitHub key is told, the bots go on: ' + j.step); gone = false
   // backup
   const R2 = { endpoint: 'http://127.0.0.1:9101', bucket: 'zanebot-backup', key: 'minioadminkey', secret: 'minioadminsecret1234567890' }, BP = 'backup pass 1'
   sh('install -d -o msbot -g msbot /opt/ms-bot/data/sessions/94711111111/mcache && echo hello > /opt/ms-bot/data/marker.json && head -c 60000000 /dev/urandom > /opt/ms-bot/data/big.bin && echo no > /opt/ms-bot/data/sessions/94711111111/mcache/x && chown -R msbot:msbot /opt/ms-bot/data')

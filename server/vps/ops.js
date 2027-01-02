@@ -18,6 +18,8 @@ import { pathToFileURL } from 'node:url'
 const HOME = '/opt/ms-bot', APP = HOME + '/app', DATA = HOME + '/data', ENV = '/etc/ms-bot.env'
 const CONF = '/etc/ms-ops.json', VAR = '/var/lib/ms-ops', STATE = VAR + '/state.json', MOVED = '/etc/ms-ops.moved', TRIAL = '/etc/ms-ops.trial', SOCK = '/run/ms-ops/ops.sock'
 const REPO = process.env.OPS_REPO || 'shamarcassim1219-cmd/VideoSaver'
+// the server's code lives in a private repo: read with a key that can only read it (Shamar > Server > Keys > GitHub)
+const CLOSED = process.env.OPS_CLOSED || 'shamarcassim1219-cmd/zonara-server'
 const GH = process.env.OPS_GH || 'https://api.github.com', DL = process.env.OPS_DL || 'https://codeload.github.com'
 const GUARD_MIN = 15
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -35,7 +37,7 @@ const envMap = () => Object.fromEntries((() => { try { return fs.readFileSync(EN
 /** Text for the "Copy" button: no key, password or PIN may be in it. */
 function clean(t) {
   let s = String(t || '').replace(/\u001b\[[0-9;]*m/g, '')
-  const hide = [...secrets, conf.backup?.secret, conf.backup?.key, ...Object.entries(envMap()).filter(([k, v]) => /KEY|SECRET|TOKEN|JSON|PASS/.test(k) && !v.startsWith('/')).map(([, v]) => v)]
+  const hide = [...secrets, conf.backup?.secret, conf.backup?.key, conf.gh, ...Object.entries(envMap()).filter(([k, v]) => /KEY|SECRET|TOKEN|JSON|PASS/.test(k) && !v.startsWith('/')).map(([, v]) => v)]
   for (const x of hide) if (x && String(x).length > 5) s = s.split(x).join('***')
   return s.replace(/(--token[= ]+|Bearer )\S+/gi, '$1***').replace(/eyJ[\w-]{20,}[\w.=-]*/g, '***').slice(-2500)
 }
@@ -113,13 +115,16 @@ function needPin(pin) {
 }
 
 // ---------------- status ----------------
-let newest = { at: 0, sha: '', text: '' }
+const from = () => conf.gh ? CLOSED : REPO
+const ghHead = (token = conf.gh) => ({ accept: 'application/vnd.github+json', 'user-agent': 'zanebot-ops', ...(token ? { authorization: 'Bearer ' + token } : {}) })
+let newest = { at: 0, sha: '', text: '' }, refused = false
 async function look(force = false) {
   if (!force && Date.now() - newest.at < 10 * 60_000) return newest
   newest.at = Date.now()
   try {
-    const r = await fetch(`${GH}/repos/${REPO}/commits/${conf.branch}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'zanebot-ops' }, signal: AbortSignal.timeout(10_000) })
+    const r = await fetch(`${GH}/repos/${from()}/commits/${conf.branch}`, { headers: ghHead(), signal: AbortSignal.timeout(10_000) })
     const j = await r.json()
+    refused = !!conf.gh && [401, 403, 404].includes(r.status)
     if (r.ok && /^[0-9a-f]{40}$/.test(j.sha)) newest = { at: Date.now(), sha: j.sha, text: String(j.commit?.message || '').split('\n')[0].slice(0, 120) }
   } catch {}
   return newest
@@ -135,7 +140,7 @@ async function status() {
     ram: [os.totalmem() - (+(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))?.[1] || 0) * 1024), os.totalmem()], disk: [(disk.blocks - disk.bavail) * disk.bsize, disk.blocks * disk.bsize], load: os.loadavg()[0] / os.cpus().length, up: os.uptime(),
     update: n.sha ? { ready: n.sha !== st.commit, text: n.text, now: st.commit.slice(0, 7), next: n.sha.slice(0, 7) } : null,
     nodes: (conf.nodes || []).length,
-    keys: Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [k, !!e[v]])),
+    keys: { ...Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [k, !!e[v]])), github: !!conf.gh }, closed: !!conf.gh, refused,
     backup: { set: !!conf.backup, on: !!conf.backup?.on, last: st.backup?.last || 0, size: st.backup?.size || 0, tried: st.backup?.tried || 0, ok: st.backup?.ok !== false, error: st.backup?.error || '', list: st.backup?.list || [] },
   }
 }
@@ -146,13 +151,14 @@ const asBot = (script, o = {}) => run('bash', ['-c', 'set -euo pipefail\numask 0
 async function update() {
   step('අලුත් code එක බලනවා', 5)
   const n = await look(true)
+  if (refused) throw new Stop('GitHub key එක වැඩ නෑ (කාලය ඉවර වෙන්න ඇති). Keys වල GitHub එකට අලුත් එකක් දාන්න.')
   if (!n.sha) throw new Stop('GitHub එකට connect වෙන්න බැරි වුණා. ටිකකින් ආයෙත් බලන්න.')
   if (n.sha === st.commit && await health()) return 'දැනටමත් අලුත්ම එක තියෙන්නේ'
   if (fs.statfsSync('/').bavail * fs.statfsSync('/').bsize < 1.5e9) throw new Stop('Server එකේ ඉඩ මදි. Copy ඔබලා Claude ට දෙන්න.', 'less than 1.5 GB free')
   const dl = VAR + '/dl'
   fs.rmSync(dl, { recursive: true, force: true }); fs.mkdirSync(dl, { mode: 0o700 })
   step('Download වෙනවා', 15)
-  const r = await fetch(`${DL}/${REPO}/tar.gz/${n.sha}`, { signal: AbortSignal.timeout(180_000) }).catch(() => null)
+  const r = await fetch(conf.gh ? `${GH}/repos/${CLOSED}/tarball/${n.sha}` : `${DL}/${REPO}/tar.gz/${n.sha}`, { headers: ghHead(), signal: AbortSignal.timeout(180_000) }).catch(() => null)
   if (!r?.ok) throw new Stop('Download එක හරිගියේ නෑ. ටිකකින් ආයෙත් බලන්න.', `http ${r?.status || 0}`)
   fs.writeFileSync(dl + '/c.tgz', Buffer.from(await r.arrayBuffer()))
   await run('tar', ['-xzf', dl + '/c.tgz', '-C', dl, '--strip-components=1', '--no-same-owner', '--wildcards', '*/server/bot', '*/server/vps'])
@@ -226,6 +232,17 @@ function keyValue(name, raw) {
   if (name === 'youtube') { if (!/youtube\.com/.test(v) || !/\t/.test(v) || v.length > 200_000) throw new Stop('මේක YouTube cookies file එකක් නෙවෙයි.'); return v }
   if (!/^[\w.+/=:-]{16,400}$/.test(v) || (name === 'resend' && !v.startsWith('re_')) || (name === 'brevo' && !/^x(keysib|smtpsib)-/.test(v))) throw bad
   return v
+}
+/** Kept apart from the bot's keys: the bot never sees it. Tried first, so a wrong one changes nothing. */
+async function setGithub(raw) {
+  const v = String(raw || '').trim()
+  if (!/^(github_pat_\w{20,250}|ghp_\w{20,100})$/.test(v)) throw new Stop('මේ key එක හරි නෑ වගේ. github_pat_ වලින් පටන් ගන්න එකක් ඕන.')
+  if (working) throw new Stop('දැන් වෙන වැඩක් වෙනවා. ඒක ඉවර වුණාම ආයෙත් ඔබන්න.')
+  const r = await fetch(`${GH}/repos/${CLOSED}/commits/${conf.branch}`, { headers: ghHead(v), signal: AbortSignal.timeout(15_000) }).catch(() => null)
+  if (!r) throw new Stop('GitHub එකට connect වෙන්න බැරි වුණා. ටිකකින් ආයෙත් බලන්න.')
+  if (!r.ok) throw new Stop('මේ key එකට zonara-server repo එක කියවන්න බෑ. Key එක හදද්දී ඒ repo එක තෝරලා Contents: Read දෙන්න.', `http ${r.status}`)
+  conf.gh = v; saveConf(); newest = { at: 0, sha: '', text: '' }; refused = false
+  return { ok: true }
 }
 async function setKey(name, value) {
   const before = fs.readFileSync(ENV, 'utf8')
@@ -661,6 +678,7 @@ async function answer(p, x) {
   if (!['/update', '/key', '/backup/set', '/check', '/move', '/node/add', '/node/remove'].includes(p)) return null
   needPin(x.pin)
   if (p === '/update') return start('update', 'Update', update)
+  if (p === '/key' && x.name === 'github') return setGithub(x.value)
   if (p === '/key') { if (!Object.hasOwn(KEYS, x.name)) return null; const v = keyValue(x.name, x.value); return start('key', 'Keys', () => setKey(x.name, v)) }
   if (p === '/backup/set') { if (working) throw new Stop('දැන් වෙන වැඩක් වෙනවා. ඒක ඉවර වුණාම ආයෙත් ඔබන්න.'); return setBackup(x) }
   const ip = String(x.ip || '').trim()
