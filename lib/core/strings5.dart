@@ -1657,4 +1657,7 @@ const Map<String, List<String>> kUi = {
   'Sleep timer, a song on your profile, your own sounds, and Wrapped as a photo.': ['Sleep timer, profile එකට song එකක්, ඔයාගේම sounds, Wrapped photo එකක්.', 'Sleep timer, profile பாடல், உங்கள் சொந்த sounds, Wrapped photo.'],
   'A net that wakes itself': ['තනියම ඇහැරෙන net එකක්', 'தானே விழிக்கும் net'],
   'Your Pro net': ['ඔයාගේ Pro net එක', 'உங்கள் Pro net'],
+  'SteadyNet has a new look': ['SteadyNet එකට අලුත් look එකක්', 'SteadyNet-க்கு புதிய தோற்றம்'],
+  'Save your own sounds': ['ඔයාගේම sounds save කරන්න', 'உங்கள் சொந்த sounds-ஐ சேமியுங்கள்'],
+  'Small bugs are gone': ['පොඩි bugs ටික ගියා', 'சிறிய bugs போய்விட்டன'],
 };

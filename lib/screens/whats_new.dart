@@ -232,9 +232,9 @@ class _More extends StatelessWidget {
   Widget build(BuildContext context) => Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final (i, (icon, k)) in const [
-            (Icons.search_rounded, 'Search finds every contact and number'),
-            (Icons.groups_rounded, 'Group links open in Zonara'),
-            (Icons.vpn_lock_rounded, 'Songs play better with a VPN on'),
+            (Icons.search_rounded, 'SteadyNet has a new look'),
+            (Icons.groups_rounded, 'Save your own sounds'),
+            (Icons.vpn_lock_rounded, 'Small bugs are gone'),
           ].indexed)
             _In(
               i,
