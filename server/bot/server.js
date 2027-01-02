@@ -3101,7 +3101,9 @@ function noteAccount(acc, title, text, keyed = []) {
     sendFcmTopic(`dev_${d}`, keyed.includes(d) ? { type: 'zen', at: Date.now() } : { type: 'notice', title, body: text, open: 'zen', at: Date.now() }).catch(() => {})
   }
 }
-initZen(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAccount, tellAdmins, musicOpen })
+// Premium = everything, Pro = a package with one of the two apps
+const planKind = (acc) => !acc ? '' : hasProDevice(acc) || emailPro(accountEmail(acc)) ? 'premium' : Object.keys(packageOfDevice(acc)).some((k) => k === 'wa' || k === 'tg') ? 'pro' : ''
+initZen(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAccount, tellAdmins, musicOpen, planKind })
 initMusic(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAccount }, zenPeople)
 startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))

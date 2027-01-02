@@ -49,6 +49,7 @@ import 'package:videosaver/screens/whats_new.dart';
 import 'package:videosaver/screens/bot_pages.dart';
 import 'package:videosaver/screens/buy_screen.dart';
 import 'package:videosaver/screens/pay_parts.dart';
+import 'package:videosaver/widgets/plan_party.dart';
 import 'package:videosaver/screens/forgot_password_screen.dart';
 import 'package:videosaver/screens/invite_screen.dart';
 import 'package:videosaver/screens/offline_screen.dart';
@@ -203,7 +204,7 @@ int _comAll = 0, _comNew = 0; // a channel was asked for whole / only what is ne
 final _comSent = <Map>[];
 Future<http.Response> _social(http.Request r, int now) async {
   final p = r.url.path.split('/').skip(2).join('/');
-  Map u(String id, String n, [bool on = true]) => {'id': id, 'name': n, 'pv': 0, 'online': on};
+  Map u(String id, String n, [bool on = true]) => {'id': id, 'name': n, 'pv': 0, 'online': on, if (const {'a1', 'a5'}.contains(id)) 'pl': 'premium', if (const {'a2', 'a4'}.contains(id)) 'pl': 'pro'};
   final me = {...u('me1', 'shamar'), 'pub': Lock.I.pub, 'nameNext': _nameNext};
   if (p == 'friends/me') return _j({'ok': true, 'me': _zenNew ? null : me});
   if (p == 'friends/join') return r.body.contains('kasun') ? http.Response(jsonEncode({'error': 'taken', 'message': 'That name is taken.', 'names': ['kasun1', 'kasun_lk']}), 409) : _j({'ok': true, 'free': true, 'me': me});
@@ -1259,6 +1260,21 @@ void main() {
       expect(find.textContaining('2,252'), findsOneWidget); // 1,252 and the 1,000
       await pic('add');
     });
+  }
+  for (final gold in const [true, false]) {
+    for (final light in const [false, true]) {
+      shot('pt_${gold ? 'premium' : 'pro'}${light ? '_l' : ''}', () {
+        if (light) VC.apply(false);
+        return Scaffold(body: PlanParty(premium: gold, title: gold ? 'Premium is on!' : 'Pro is on!', sub: '+ 30 days', button: 'Done', onDone: () {}));
+      }, then: (t) async {
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(_app(Scaffold(body: PlanParty(premium: gold, title: gold ? 'Premium is on!' : 'Pro is on!', sub: '+ 30 days', button: 'Done', onDone: () {}))));
+        for (var i = 0; i < 5; i++) {
+          await t.pump(Duration(milliseconds: const [160, 260, 380, 500, 900][i]));
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pt_${gold ? 'premium' : 'pro'}${light ? '_l' : ''}_$i.png'));
+        }
+      });
+    }
   }
   shot('p4_kinds', () {
     _kinds3 = true;
@@ -2467,6 +2483,8 @@ void main() {
     expect(find.byType(TextField), findsOneWidget);
     _comIn = true;
   });
+  for (final pro in const ['a1', 'a2']) { shot('mk_person_$pro', () => PersonPage(pro)); }
+  shot('mk_members_l', () { VC.apply(false); return const MembersPage(); });
   shot('k7_members', () => const MembersPage(), then: (t) async { await _wait(t, 8); expect(find.text('Helper'), findsOneWidget); expect(find.text('Chat'), findsNWidgets(2)); });
   shot('k8_picksong', () { Music.I.test(songs()); return const PickSong(); });
   for (final d in const [false, true]) {
@@ -3202,7 +3220,7 @@ void main() {
       await t.pumpWidget(_app(const Shell()));
       await _wait(t, 40);
       // what comes at the start is closed
-      for (var i = 0; i < 6 && !(ModalRoute.of(t.element(find.byType(Shell)))?.isCurrent ?? true); i++) {
+      for (var i = 0; i < 6 && !(ModalRoute.of(t.element(find.byType(Shell, skipOffstage: false)))?.isCurrent ?? true); i++) {
         t.state<NavigatorState>(find.byType(Navigator).first).pop();
         await _wait(t, 8);
       }
