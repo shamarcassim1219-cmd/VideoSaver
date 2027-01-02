@@ -569,16 +569,20 @@ async function nodeAdd(ip, password, name) {
     if (r.code) throw new Stop(/timed out|refused|No route/i.test(r.err) ? 'ඒ IP එකට connect වෙන්න බෑ. Server එක on ද, IP එක හරිද බලන්න.' : /denied/i.test(r.err) ? 'Password එක වැරදියි, නැත්නම් root login වහලා.' : 'අලුත් server එකට login වෙන්න බැරි වුණා.', r.err)
     inside = true
     step('RAM, ඉඩ, Ubuntu බලනවා', 10)
-    const p = Object.fromEntries((await l.sh(`. /etc/os-release; echo "os=$ID $VERSION_ID"; echo "arch=$(uname -m)"; echo "ram=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"; echo "disk=$(df -Pm / | awk 'NR==2{print $4}')"; echo "id=$(cat /etc/machine-id)"; echo "bot=$(systemctl is-active ms-bot 2>/dev/null || true)"; echo "node=$(systemctl is-active ms-node 2>/dev/null || true)"; echo "data=$(ls ${DATA}/sessions 2>/dev/null | wc -l)"`)).out.trim().split('\n').map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]))
+    const p = Object.fromEntries((await l.sh(`. /etc/os-release; echo "os=$ID $VERSION_ID"; echo "arch=$(uname -m)"; echo "ram=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"; echo "disk=$(df -Pm / | awk 'NR==2{print $4}')"; echo "id=$(cat /etc/machine-id)"; echo "bot=$(systemctl is-active ms-bot 2>/dev/null || true)"; echo "node=$(systemctl is-active ms-node 2>/dev/null || true)"; echo "data=$(ls ${DATA}/sessions 2>/dev/null | wc -l)"; echo "gone=$(tr -d '\\n' < ${MOVED} 2>/dev/null || true)"`)).out.trim().split('\n').map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]))
     if (p.id === fs.readFileSync('/etc/machine-id', 'utf8').trim()) throw new Stop('මේක main server එකමයි.')
     if (p.os !== 'ubuntu 24.04') throw new Stop(`අලුත් server එකට Ubuntu 24.04 දාන්න ඕන. දැන් තියෙන්නේ ${p.os}.`)
     if (p.arch !== os.machine()) throw new Stop('අලුත් server එකේ CPU වර්ගය වෙනස්. Intel/AMD (x86) එකක් ගන්න.')
-    if (p.bot === 'active' || p.node === 'active' || +p.data) throw new Stop('ඒ server එකේ දැනටමත් bots තියෙනවා. හිස් එකක් ගන්න.')
+    // the main server of before: it wrote down itself that everything went to this one, so what lies there is only an old copy
+    let gone = ''; try { gone = String(JSON.parse(p.gone || '{}').ip || '') } catch {}
+    const before = !!gone && Object.values(os.networkInterfaces()).flat().some((x) => x.address === gone)
+    if (p.bot === 'active' || p.node === 'active' || (+p.data && !before)) throw new Stop('ඒ server එකේ දැනටමත් bots තියෙනවා. හිස් එකක් ගන්න.')
     if (+p.ram < 1800) throw new Stop('අලුත් server එකේ RAM මදි.')
     if (+p.disk < 9000) throw new Stop('අලුත් server එකේ ඉඩ මදි. 9 GB ක් හිස් වෙන්න ඕන.')
     step('අලුත් server එක හදනවා, විනාඩි 10ක් විතර යයි (bots දිගටම වැඩ)', 20)
     await l.sh(`for i in $(seq 1 60); do fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 && sleep 5 || break; done
-command -v rsync >/dev/null || { apt-get update -q; apt-get install -yq rsync; }; systemctl disable --now ms-bot 2>/dev/null || true; rm -rf ${DATA}; mkdir -p ${APP} ${DATA}`, { minutes: 15 })
+command -v rsync >/dev/null || { apt-get update -q; apt-get install -yq rsync; }; systemctl disable --now ms-bot 2>/dev/null || true
+${before ? `systemctl disable --now ms-ops 2>/dev/null || true; if [ -n "$(ls -A ${DATA}/sessions 2>/dev/null)" ]; then mv ${DATA} ${HOME}/data.old.$(date +%s); else rm -rf ${DATA}; fi` : `rm -rf ${DATA}`}; mkdir -p ${APP} ${DATA}`, { minutes: 15 })
     await l.app()
     for (const f of ['setup.sh', 'media.sh']) await l.file('/root/' + f, fs.readFileSync('/root/' + f, 'utf8'))
     await l.sh('bash /root/setup.sh > /root/setup.log 2>&1 || { tail -30 /root/setup.log; exit 1; }; systemctl disable --now ms-bot 2>/dev/null || true; systemctl mask ms-bot 2>/dev/null || true; systemctl disable --now cloudflared 2>/dev/null || true', { minutes: 45 })
