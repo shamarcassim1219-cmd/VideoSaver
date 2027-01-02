@@ -1059,7 +1059,7 @@ void main() {
     await _wait(t, 16);
     expect(find.text('Paste a link'), findsNothing);
   });
-  shot('Z1_other', () { Music.I.test([]); Music.I.recent = songsNow().take(6).toList(); return const Scaffold(body: HomeScreen()); }, then: (t) async {
+  shot('Z1_other', () { Music.I.test([]); Music.I.liked = []; Music.I.recent = songsNow().take(6).toList(); return const Scaffold(body: HomeScreen()); }, then: (t) async {
     final first = Music.I.recent.first.title;
     expect(find.text('Last played'), findsOneWidget);
     var was = first;
