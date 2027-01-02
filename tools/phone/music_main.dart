@@ -105,7 +105,7 @@ Future<void> main() async {
   Music.I.setSound((s) => s.mix = 'off');
   try {
     final f = File('${Directory.systemTemp.path}/z.png');
-    await f.writeAsBytes((await rootBundle.load('assets/logo.png')).buffer.asUint8List());
+    await f.writeAsBytes((await rootBundle.load('assets/google.png')).buffer.asUint8List());
     say('PICTURE ${await const MethodChannel('zane/media').invokeMethod('save', {'path': f.path, 'name': 'Zonara-1.png', 'mime': 'image/png'})}');
   } catch (e) {
     say('PICTURE failed $e');
