@@ -1647,4 +1647,12 @@ const Map<String, List<String>> kUi = {
   'Use the song that plays now': ['දැන් යන song එක දාන්න', 'இப்போது ஒலிக்கும் பாடலை வை'],
   'Play a song first, then tap here.': ['මුලින් song එකක් play කරලා මෙතන ඔබන්න.', 'முதலில் பாடலை இயக்கி இங்கே அழுத்தவும்.'],
   'Save my sound': ['මගේ sound එක save කරන්න', 'என் sound-ஐ சேமி'],
+  'Allow storage access, then try again.': ['Storage access දෙන්න, ඊටපස්සේ ආයෙ try කරන්න.', 'Storage அனுமதி கொடுத்து மீண்டும் முயலவும்.'],
+  'Tools over your game: ping, heat, crosshair, macros and a steady network.': ['Game එක උඩින් ping, heat, crosshair, macro, steady network.', 'Game மேலேயே ping, heat, crosshair, macro, steady network.'],
+  'A new Home': ['අලුත් Home එකක්', 'புதிய Home'],
+  'Your song lives at the top and everything is one tap away.': ['ඔයාගේ song එක උඩින්ම. අනිත් ඔක්කොම එක tap එකයි.', 'உங்கள் பாடல் மேலே. மற்ற எல்லாம் ஒரே tap-இல்.'],
+  'Karaoke and lyrics': ['Karaoke සහ lyrics', 'Karaoke மற்றும் lyrics'],
+  'Sing with big words, read them in English letters, share lines as a photo.': ['ලොකු අකුරෙන් sing කරන්න, English අකුරෙන් කියවන්න, lines photo එකක් විදිහට share කරන්න.', 'பெரிய எழுத்தில் பாடுங்கள், English எழுத்தில் படியுங்கள், வரிகளை photo ஆக share செய்யுங்கள்.'],
+  'More in Music': ['Music එකේ තව දේවල්', 'Music-இல் மேலும்'],
+  'Sleep timer, a song on your profile, your own sounds, and Wrapped as a photo.': ['Sleep timer, profile එකට song එකක්, ඔයාගේම sounds, Wrapped photo එකක්.', 'Sleep timer, profile பாடல், உங்கள் சொந்த sounds, Wrapped photo.'],
 };

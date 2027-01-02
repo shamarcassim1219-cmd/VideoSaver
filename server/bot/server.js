@@ -16,6 +16,7 @@ import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
 import { once } from './once.js'
 import { initGame, gameState, gameAdmin } from './gamemode.js'
+import { initMiss, missLang, missTick, missToday, missAdmin } from './missyou.js'
 import { v2rayStatus, v2rayMake, v2rayReport, v2rayLive, v2rayAdmin } from './v2ray.js'
 const V2RAY_AGENT_KEY = process.env.V2RAY_AGENT_KEY || ''
 import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
@@ -55,7 +56,7 @@ import { startWatchdog } from './watchdog.js'
 import { openOffline, hasOfflineData } from './chatview-offline.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks, isSpecialNumber } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { setAccountPro, numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, dropStatus, dropClaim, pollStatus, pollVote, pollAdmin, dropAdmin, dropsToTell, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn, endOwner } from './plans.js'
+import { plansOver, setAccountPro, numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, dropStatus, dropClaim, pollStatus, pollVote, pollAdmin, dropAdmin, dropsToTell, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn, endOwner } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -782,6 +783,10 @@ async function adminRoute(req, res, url, clientIp) {
     }
     if (url.pathname === '/admin/poll') {
       const out = pollAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
+    }
+    if (url.pathname === '/admin/miss') {
+      const out = missAdmin(req.method === 'POST' ? await readBody(req) : null)
       return send(res, out.error ? 400 : 200, out)
     }
     if (url.pathname === '/admin/game') {
@@ -1779,6 +1784,7 @@ async function handle(req, res) {
         const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
         if (!did) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
         const own = body[ACC] ? accountOwnPlan(accountEmailOf(req)) : null
+        missLang(body[ACC] || did, body.lang)
         let plan = planOfDevice(did)
         if (own && (!plan.tier || own.until > plan.until)) plan = { ...plan, type: 'paid', active: true, tier: own.tier, until: own.until }
         return send(res, 200, { ok: true, account: !!body[ACC], ...(req.method === 'POST' && body[ACC] ? { bots: { ...accountBots(body[ACC], accountEmailOf(req)), ...(+body.tgu === 1 ? { tgu: tguOf(body[ACC]) } : {}) } } : {}), plan: { ...plan, now: Date.now() }, pro: hasProDevice(did) || !!own, feats: featsOut(Object.keys(packageOfDevice(did)), hasProDevice(did) || !!own), packages: packageOfDevice(did) })
@@ -2970,6 +2976,7 @@ async function handle(req, res) {
 runner.initRunner(path.resolve(SESSIONS_DIR, '..'))
 initSite(path.resolve(SESSIONS_DIR, '..'))
 initGame(path.resolve(SESSIONS_DIR, '..'))
+initMiss(path.resolve(SESSIONS_DIR, '..'))
 
 // ---------- extra servers ----------
 {
@@ -3148,11 +3155,21 @@ setInterval(() => {
 const planWatch = createPlanWatch({
   planOf, readMeta, writeMeta, wasPaid, offers: offersText,
   quiet: (n) => appStopped() || isSpecialNumber(n),
+  // the app itself said something today (missyou.js)
+  silent: (n) => { const own = numberOwner(n); return (isAcc(own) ? [own] : devicesOf(n)).some((d) => missToday(d)) },
   send: (s, text) => s.sock.sendMessage(selfJid(s), { text }),
 })
 setInterval(() => {
   for (const [n, s] of sessions) if (s.status === 'connected') startTrialIfNew(n, readMeta(n)?.did)   // bots linked before plans existed
   planWatch.tick(sessions)
 }, 60_000)
+// the playful notices on some days after the end (missyou.js)
+setInterval(() => {
+  if (!fcmReady() || appStopped()) return
+  try {
+    missTick({ list: plansOver(), on: (who) => { const p = planOfDevice(who); return p.active && !p.locked },
+      send: (who, title, body) => sendFcmTopic(`dev_${who}`, { type: 'notice', title, body, open: 'pro', at: Date.now() }).catch(() => {}) })
+  } catch (e) { console.log('missyou: ' + (e?.name || 'Error')) }
+}, 60_000).unref()
 
 process.on('unhandledRejection', (e) => console.error('Unhandled rejection:', e?.name || 'Error'))

@@ -239,6 +239,8 @@ class _PicturePageState extends State<PicturePage> {
       if (uri == null) throw Exception('not saved');
       await ch.invokeMethod('share', {'uri': uri, 'mime': 'image/png'});
       if (await f.exists()) await f.delete();
+    } on PlatformException catch (e) {
+      if (mounted) _say(context, tx(e.message == 'permission' ? 'Allow storage access, then try again.' : 'Something went wrong. Try again.'));
     } catch (_) {
       if (mounted) _say(context, tx('Something went wrong. Try again.'));
     }

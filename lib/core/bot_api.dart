@@ -192,7 +192,7 @@ class BotApi {
   Future<void> refreshDevicePro() async {
     try {
       final mail = _p.getString('accountEmail') ?? '';
-      final r = await _call('/api/device/plan', body: {if (tguToken.isEmpty && tgList.isEmpty) 'tgu': 1});
+      final r = await _call('/api/device/plan', body: {'lang': Lang.I.code, if (tguToken.isEmpty && tgList.isEmpty) 'tgu': 1});
       if ((_p.getString('accountEmail') ?? '') != mail) return; // logged out meanwhile
       await _p.setBool('planByAccount', r['account'] == true);
       final bots = r['bots'];

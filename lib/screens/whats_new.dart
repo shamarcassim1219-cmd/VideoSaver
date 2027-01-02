@@ -11,7 +11,7 @@ import '../core/pill_nav.dart';
 import '../core/theme.dart';
 
 /// Change this with every update that has something to show: the pages then come up once more, once on each phone.
-const kNewsId = '2027-01-zonara-153-update';
+const kNewsId = '2027-01-zonara-154-update';
 const _kSeen = 'whatsNewSeen';
 
 /// The pages after an update, once on each phone (whoever is logged in). A new install has nothing "new": [updated] is
@@ -61,11 +61,10 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
         if (!isIos)
-          (_Round(_t, const Icon(Icons.system_update_rounded, color: Look.ink, size: 74), _shell, const [Icons.download_rounded, Icons.check_rounded, Icons.bolt_rounded, Icons.touch_app_rounded, Icons.auto_awesome_rounded, Icons.favorite_rounded]), _a, _b, tx('Updates by themselves'), tx('Tap Update once. The new version installs by itself.')),
-        (_Round(_t, const Icon(Icons.visibility_rounded, color: Look.ink, size: 74), _shell, const [Icons.favorite_rounded, Icons.person_rounded, Icons.image_rounded, Icons.visibility_rounded, Icons.groups_rounded, Icons.schedule_rounded]), _a, _b, tx('Who saw your status'), tx('See everybody who viewed it, not only the likes.')),
-        (_Round(_t, const Icon(Icons.person_rounded, color: Look.ink, size: 74), _shell, const [Icons.edit_rounded, Icons.photo_camera_rounded, Icons.alternate_email_rounded, Icons.crop_rounded, Icons.favorite_rounded, Icons.music_note_rounded]), _a, _b, tx('Your own profile'), tx('Change your photo and username in Settings.')),
-        (_Round(_t, const Icon(Icons.album_rounded, color: Look.ink, size: 74), _shell, const [Icons.favorite_rounded, Icons.skip_next_rounded, Icons.headphones_rounded, Icons.play_arrow_rounded, Icons.music_note_rounded, Icons.lyrics_rounded]), _a, _b, tx('New music pages'), tx('A new player, a new Home and your mixes in one tap.')),
-        (_Round(_t, const Icon(Icons.chat_bubble_rounded, color: Look.ink, size: 74), _shell, const [Icons.link_rounded, Icons.groups_rounded, Icons.call_rounded, Icons.person_add_alt_1_rounded, Icons.image_rounded, Icons.search_rounded]), _a, _b, tx('Chats can do more'), tx('Links show a picture. Tap a number to message, call or save it.')),
+          (_Round(_t, const Icon(Icons.sports_esports_rounded, color: Look.ink, size: 74), _shell, const [Icons.speed_rounded, Icons.thermostat_rounded, Icons.center_focus_strong_rounded, Icons.zoom_in_rounded, Icons.touch_app_rounded, Icons.network_check_rounded]), _a, _b, tx('Game Mode'), tx('Tools over your game: ping, heat, crosshair, macros and a steady network.')),
+        (_Round(_t, const Icon(Icons.home_rounded, color: Look.ink, size: 74), _shell, const [Icons.music_note_rounded, Icons.play_arrow_rounded, Icons.chat_bubble_rounded, Icons.download_rounded, Icons.favorite_rounded, Icons.bolt_rounded]), _a, _b, tx('A new Home'), tx('Your song lives at the top and everything is one tap away.')),
+        (_Round(_t, const Icon(Icons.mic_rounded, color: Look.ink, size: 74), _shell, const [Icons.lyrics_rounded, Icons.music_note_rounded, Icons.ios_share_rounded, Icons.translate_rounded, Icons.favorite_rounded, Icons.star_rounded]), _a, _b, tx('Karaoke and lyrics'), tx('Sing with big words, read them in English letters, share lines as a photo.')),
+        (_Round(_t, const Icon(Icons.bedtime_rounded, color: Look.ink, size: 74), _shell, const [Icons.person_pin_rounded, Icons.graphic_eq_rounded, Icons.schedule_rounded, Icons.tune_rounded, Icons.headphones_rounded, Icons.star_rounded]), _a, _b, tx('More in Music'), tx('Sleep timer, a song on your profile, your own sounds, and Wrapped as a photo.')),
         (_More(_t), _a, _b, tx('And more'), tx('The app is faster and many bugs are gone.')),
       ];
 
