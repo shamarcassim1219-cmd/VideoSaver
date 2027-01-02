@@ -1,0 +1,220 @@
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at android.os.Handler.dispatchMessage(Handler.java:101)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at android.os.Looper.loop(Looper.java:164)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at android.os.HandlerThread.run(HandlerThread.java:65)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at com.shamar.videosaver.MusicStreams.ask(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:149)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at com.shamar.videosaver.MusicStreams.look(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:18)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at com.shamar.videosaver.MusicStreams.find(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:104)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at com.shamar.videosaver.MusicPieces.open(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:25)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at ql2.open(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:3)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at ci.A(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:275)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at ci.open(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:128)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at com.shamar.videosaver.MusicLine.open(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:168)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at j20.open(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:159)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at hh2.open(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:11)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at gz1$c.b(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:28)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at rd1$d.run(r8-map-id-a168d5e5d1233f8d801b7b9dd574d584f6e176d2ef65895379cf6642dd1084de:35)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1162)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:636)
+01-02 03:27:47.824  4713  4713 W ZaneMusic: 	at java.lang.Thread.run(Thread.java:764)
+01-02 03:28:02.269  4713  4713 I flutter : MUSICTEST NEXT 1 9bZkp7q19f0 -1 note null
+01-02 03:28:13.379  5147  5147 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:28:13.425  5147  5147 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:28:13.440  5147  5147 D AndroidRuntime: Shutting down VM
+01-02 03:28:32.296  4713  4713 I flutter : MUSICTEST NEXT by itself hTWKbfoikeg -> hTWKbfoikeg, longest stop 15996 ms
+01-02 03:28:34.305  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 1628 dur 213061 list 4 note null
+01-02 03:28:35.712  5179  5179 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:28:35.760  5179  5179 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:28:35.790  5179  5179 D AndroidRuntime: Shutting down VM
+01-02 03:28:36.261  5189  5189 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:28:36.309  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 3631 dur 213061 list 4 note null
+01-02 03:28:36.388  5189  5189 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:28:36.464  5189  5189 D AndroidRuntime: Shutting down VM
+01-02 03:28:38.311  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 5503 dur 213061 list 4 note null
+01-02 03:28:40.314  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 7506 dur 213061 list 4 note null
+01-02 03:28:42.319  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 9507 dur 213061 list 4 note null
+01-02 03:28:44.321  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 11514 dur 213061 list 4 note null
+01-02 03:28:46.328  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 13491 dur 213061 list 4 note null
+01-02 03:28:48.330  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 15493 dur 213061 list 4 note null
+01-02 03:28:50.347  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 17488 dur 213061 list 4 note null
+01-02 03:28:52.348  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 19486 dur 213061 list 4 note null
+01-02 03:28:54.355  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 61662 dur 213061 list 4 note null
+01-02 03:28:56.363  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 63685 dur 213061 list 4 note null
+01-02 03:28:58.365  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 65541 dur 213061 list 4 note null
+01-02 03:29:00.366  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 67555 dur 213061 list 4 note null
+01-02 03:29:02.368  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 69542 dur 213061 list 4 note null
+01-02 03:29:04.393  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 71541 dur 213061 list 4 note null
+01-02 03:29:06.395  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 73532 dur 213061 list 4 note null
+01-02 03:29:08.399  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 75521 dur 213061 list 4 note null
+01-02 03:29:10.407  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 77509 dur 213061 list 4 note null
+01-02 03:29:12.409  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 79524 dur 213061 list 4 note null
+01-02 03:29:14.418  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 81523 dur 213061 list 4 note null
+01-02 03:29:16.422  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 83702 dur 213061 list 4 note null
+01-02 03:29:18.424  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 86142 dur 213061 list 4 note null
+01-02 03:29:20.429  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 88569 dur 213061 list 4 note null
+01-02 03:29:22.433  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 91002 dur 213061 list 4 note null
+01-02 03:29:24.449  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 93178 dur 213061 list 4 note null
+01-02 03:29:26.454  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 95259 dur 213061 list 4 note null
+01-02 03:29:28.468  4713  4713 I flutter : MUSICTEST at 0 play true load true pos 197061 dur 213061 list 4 note null
+01-02 03:29:30.477  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 198266 dur 213061 list 4 note null
+01-02 03:29:32.480  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 200265 dur 213061 list 4 note null
+01-02 03:29:34.481  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 202172 dur 213061 list 4 note null
+01-02 03:29:36.482  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 204158 dur 213061 list 4 note null
+01-02 03:29:38.484  4713  4713 I flutter : MUSICTEST at 0 play true load false pos 206118 dur 213061 list 4 note null
+01-02 03:29:40.486  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 163 dur 213061 list 4 note null
+01-02 03:29:42.491  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 2136 dur 213061 list 4 note null
+01-02 03:29:44.495  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 4152 dur 213061 list 4 note null
+01-02 03:29:46.507  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 6153 dur 213061 list 4 note null
+01-02 03:29:48.508  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 8155 dur 213061 list 4 note null
+01-02 03:29:50.516  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 10152 dur 213061 list 4 note null
+01-02 03:29:52.527  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 12152 dur 213061 list 4 note null
+01-02 03:29:54.556  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 193498 dur 213061 list 4 note null
+01-02 03:29:56.559  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 195503 dur 213061 list 4 note null
+01-02 03:29:58.560  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 197347 dur 213061 list 4 note null
+01-02 03:30:00.562  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 199348 dur 213061 list 4 note null
+01-02 03:30:02.578  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 201347 dur 213061 list 4 note null
+01-02 03:30:04.583  4713  4713 I flutter : MUSICTEST at 1 play true load false pos 203351 dur 213061 list 4 note null
+01-02 03:30:06.603  4713  4713 I flutter : MUSICTEST at 2 play true load true pos 0 dur 213061 list 4 note null
+01-02 03:30:08.604  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 1697 dur 213061 list 4 note null
+01-02 03:30:10.606  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 3678 dur 213061 list 4 note null
+01-02 03:30:12.627  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 5518 dur 213061 list 4 note null
+01-02 03:30:14.630  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 7728 dur 213061 list 4 note null
+01-02 03:30:16.632  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 9725 dur 213061 list 4 note null
+01-02 03:30:18.633  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 11702 dur 213061 list 4 note null
+01-02 03:30:18.644  4713  4713 I flutter : MUSICTEST kept 3433755
+01-02 03:30:20.646  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 13695 dur 213061 list 4 note null
+01-02 03:30:22.647  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 15707 dur 213061 list 4 note null
+01-02 03:30:24.658  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 17697 dur 213061 list 4 note null
+01-02 03:30:26.661  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 19702 dur 213061 list 4 note null
+01-02 03:30:28.663  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 21689 dur 213061 list 4 note null
+01-02 03:30:30.669  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 23689 dur 213061 list 4 note null
+01-02 03:30:32.670  4713  4713 I flutter : MUSICTEST at 2 play true load false pos 25671 dur 213061 list 4 note null
+01-02 03:30:47.390  4713  4713 I flutter : MUSICTEST SLEEP end: play false at 0 left -16 (was 2)
+01-02 03:30:52.401  4713  4713 I flutter : MUSICTEST SLEEP goes on: play true at 1 pos 4690
+01-02 03:30:52.411  4713  4713 I flutter : MUSICTEST SLEEP state [1, 59999]
+01-02 03:31:47.417  4713  4713 I flutter : MUSICTEST SLEEP before: play true
+01-02 03:31:55.418  4713  4713 I flutter : MUSICTEST SLEEP after: play false
+01-02 03:31:55.453  4713  4713 I flutter : MUSICTEST PICTURE failed PlatformException(media, permission, null, null)
+01-02 03:31:55.453  4713  4713 I flutter : MUSICTEST LINE cut
+01-02 03:31:57.770  5558  5558 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:31:57.873  5558  5558 D AndroidRuntime: Calling main entry com.android.commands.svc.Svc
+01-02 03:31:57.884  5558  5558 D AndroidRuntime: Shutting down VM
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: *** FATAL EXCEPTION IN SYSTEM PROCESS: main
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: java.lang.SecurityException: WifiService: Neither user 2000 nor current process has android.permission.CHANGE_WIFI_STATE.
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:1943)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:1889)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at android.net.wifi.IWifiManager$Stub$Proxy.setWifiEnabled(IWifiManager.java:1263)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at com.android.commands.svc.WifiCommand.run(WifiCommand.java:55)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at com.android.commands.svc.Svc.main(Svc.java:41)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.nativeFinishInit(Native Method)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.main(RuntimeInit.java:284)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: Error reporting crash
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: java.lang.RuntimeException: Bad file descriptor
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at android.os.BinderProxy.transactNative(Native Method)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at android.os.BinderProxy.transact(Binder.java:748)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at android.os.ServiceManagerProxy.getService(ServiceManagerNative.java:123)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at android.os.ServiceManager.getService(ServiceManager.java:56)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at android.app.ActivityManager$1.create(ActivityManager.java:4214)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at android.app.ActivityManager$1.create(ActivityManager.java:4212)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at android.util.Singleton.get(Singleton.java:34)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at android.app.ActivityManager.getService(ActivityManager.java:4207)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$KillApplicationHandler.uncaughtException(RuntimeInit.java:115)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at java.lang.ThreadGroup.uncaughtException(ThreadGroup.java:1068)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at java.lang.ThreadGroup.uncaughtException(ThreadGroup.java:1063)
+01-02 03:31:57.887  5558  5558 E AndroidRuntime: 	at java.lang.Thread.dispatchUncaughtException(Thread.java:1953)
+01-02 03:31:58.037  5568  5568 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:31:58.093  5568  5568 D AndroidRuntime: Calling main entry com.android.commands.svc.Svc
+01-02 03:31:58.095  5568  5568 D AndroidRuntime: Shutting down VM
+01-02 03:31:58.100  5568  5577 I AndroidRuntime: NOTE: attach of thread 'Binder:5568_2' failed
+01-02 03:32:02.501  4713  4713 I flutter : MUSICTEST line 0 play true load false pos 1101
+01-02 03:32:04.529  4713  4713 I flutter : MUSICTEST line 1 play true load false pos 2944
+01-02 03:32:06.538  4713  4713 I flutter : MUSICTEST line 2 play true load false pos 5167
+01-02 03:32:08.541  4713  4713 I flutter : MUSICTEST line 3 play true load false pos 7153
+01-02 03:32:10.545  4713  4713 I flutter : MUSICTEST line 4 play true load false pos 9147
+01-02 03:32:12.547  4713  4713 I flutter : MUSICTEST line 5 play true load false pos 11137
+01-02 03:32:14.549  4713  4713 I flutter : MUSICTEST line 6 play true load false pos 13136
+01-02 03:32:16.553  4713  4713 I flutter : MUSICTEST line 7 play true load false pos 15098
+01-02 03:32:18.354  5626  5626 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:32:18.484  5626  5626 D AndroidRuntime: Calling main entry com.android.commands.svc.Svc
+01-02 03:32:18.487  5626  5626 D AndroidRuntime: Shutting down VM
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: *** FATAL EXCEPTION IN SYSTEM PROCESS: main
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: java.lang.SecurityException: WifiService: Neither user 2000 nor current process has android.permission.CHANGE_WIFI_STATE.
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:1943)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:1889)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at android.net.wifi.IWifiManager$Stub$Proxy.setWifiEnabled(IWifiManager.java:1263)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at com.android.commands.svc.WifiCommand.run(WifiCommand.java:55)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at com.android.commands.svc.Svc.main(Svc.java:41)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.nativeFinishInit(Native Method)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.main(RuntimeInit.java:284)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: Error reporting crash
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: java.lang.RuntimeException: Bad file descriptor
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at android.os.BinderProxy.transactNative(Native Method)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at android.os.BinderProxy.transact(Binder.java:748)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at android.os.ServiceManagerProxy.getService(ServiceManagerNative.java:123)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at android.os.ServiceManager.getService(ServiceManager.java:56)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at android.app.ActivityManager$1.create(ActivityManager.java:4214)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at android.app.ActivityManager$1.create(ActivityManager.java:4212)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at android.util.Singleton.get(Singleton.java:34)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at android.app.ActivityManager.getService(ActivityManager.java:4207)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$KillApplicationHandler.uncaughtException(RuntimeInit.java:115)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at java.lang.ThreadGroup.uncaughtException(ThreadGroup.java:1068)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at java.lang.ThreadGroup.uncaughtException(ThreadGroup.java:1063)
+01-02 03:32:18.487  5626  5626 E AndroidRuntime: 	at java.lang.Thread.dispatchUncaughtException(Thread.java:1953)
+01-02 03:32:18.554  4713  4713 I flutter : MUSICTEST line 8 play true load false pos 17111
+01-02 03:32:18.764  5636  5636 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:32:18.870  5636  5636 D AndroidRuntime: Calling main entry com.android.commands.svc.Svc
+01-02 03:32:18.874  5636  5636 D AndroidRuntime: Shutting down VM
+01-02 03:32:18.885  5636  5644 I AndroidRuntime: NOTE: attach of thread 'Binder:5636_1' failed
+01-02 03:32:20.565  4713  4713 I flutter : MUSICTEST line 9 play true load false pos 19117
+01-02 03:32:22.567  4713  4713 I flutter : MUSICTEST line 10 play true load false pos 21101
+01-02 03:32:24.573  4713  4713 I flutter : MUSICTEST line 11 play true load false pos 23110
+01-02 03:32:26.606  4713  4713 I flutter : MUSICTEST line 12 play true load false pos 25078
+01-02 03:32:28.609  4713  4713 I flutter : MUSICTEST line 13 play true load false pos 27029
+01-02 03:32:30.688  4713  4713 I flutter : MUSICTEST line 14 play true load false pos 29020
+01-02 03:32:32.690  4713  4713 I flutter : MUSICTEST line 15 play true load false pos 31074
+01-02 03:32:34.695  4713  4713 I flutter : MUSICTEST line 16 play true load false pos 33060
+01-02 03:32:36.714  4713  4713 I flutter : MUSICTEST line 17 play true load false pos 35094
+01-02 03:32:38.720  4713  4713 I flutter : MUSICTEST line 18 play true load false pos 37268
+01-02 03:32:40.781  4713  4713 I flutter : MUSICTEST line 19 play true load false pos 39257
+01-02 03:32:42.785  4713  4713 I flutter : MUSICTEST line 20 play true load false pos 41260
+01-02 03:32:44.787  4713  4713 I flutter : MUSICTEST line 21 play true load false pos 43243
+01-02 03:32:46.804  4713  4713 I flutter : MUSICTEST line 22 play true load false pos 45251
+01-02 03:32:48.823  4713  4713 I flutter : MUSICTEST line 23 play true load false pos 47247
+01-02 03:32:50.827  4713  4713 I flutter : MUSICTEST line 24 play true load false pos 49238
+01-02 03:32:52.829  4713  4713 I flutter : MUSICTEST line 25 play true load false pos 51210
+01-02 03:32:58.847  4713  4713 I flutter : MUSICTEST STALE now
+01-02 03:33:01.408  5734  5734 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:33:01.574  5734  5734 D AndroidRuntime: Calling main entry com.android.commands.wm.Wm
+01-02 03:33:01.590  5734  5734 D AndroidRuntime: Shutting down VM
+01-02 03:33:14.024  4713  5751 W ZaneMusic: piece dQw4w9WgXcQ 0: java.io.IOException: java.util.concurrent.ExecutionException: java.net.SocketTimeoutException: timeout
+01-02 03:33:15.387  4713  4713 I flutter : MUSICTEST stale: plays after 9235 ms, pos 315, load false, note null
+01-02 03:33:29.825  4713  4713 I flutter : MUSICTEST TOUR 0
+01-02 03:33:32.996  5891  5891 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:33:33.142  5891  5891 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:33:33.855  5891  5891 D AndroidRuntime: Shutting down VM
+01-02 03:33:36.400  5907  5907 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:33:36.474  5907  5907 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:33:37.194  5907  5907 D AndroidRuntime: Shutting down VM
+01-02 03:33:39.653  5923  5923 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:33:39.746  5923  5923 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:33:40.459  5923  5923 D AndroidRuntime: Shutting down VM
+01-02 03:33:57.828  4713  4713 I flutter : MUSICTEST TOUR 1
+01-02 03:34:01.371  6024  6024 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:34:01.425  6024  6024 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:34:02.154  6024  6024 D AndroidRuntime: Shutting down VM
+01-02 03:34:04.737  6040  6040 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:34:04.793  6040  6040 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:34:05.500  6040  6040 D AndroidRuntime: Shutting down VM
+01-02 03:34:08.017  6055  6055 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:34:08.076  6055  6055 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:34:08.785  6055  6055 D AndroidRuntime: Shutting down VM
+01-02 03:34:25.848  4713  4713 I flutter : MUSICTEST TOUR 2
+01-02 03:34:27.784  6129  6129 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:34:27.848  6129  6129 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:34:28.564  6129  6129 D AndroidRuntime: Shutting down VM
+01-02 03:34:31.330  6144  6144 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:34:31.421  6144  6144 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:34:32.133  6144  6144 D AndroidRuntime: Shutting down VM
+01-02 03:34:34.766  6159  6159 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 03:34:34.853  6159  6159 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 03:34:35.571  6159  6159 D AndroidRuntime: Shutting down VM
+01-02 03:34:41.852  4713  4713 I flutter : MUSICTEST END
