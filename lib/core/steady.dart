@@ -18,7 +18,9 @@ class Steady {
   @visibleForTesting
   static bool ios = isIos;
   static bool get isApple => ios;
-  static bool get pro => BotApi.I.proCached || AccountApi.I.isPro;
+  @visibleForTesting
+  static bool? proTest;
+  static bool get pro => proTest ?? BotApi.I.proCached || AccountApi.I.isPro;
 
   /// The phone has another line now.
   static void listen() {

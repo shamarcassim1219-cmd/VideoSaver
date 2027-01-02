@@ -167,31 +167,24 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) => LangBuilder(
         builder: (context) => Scaffold(
           appBar: AppBar(title: const Text('SteadyNet')),
-          body: ListView(padding: const EdgeInsets.fromLTRB(20, 6, 20, 28), children: [
+          body: ListView(padding: const EdgeInsets.fromLTRB(20, 2, 20, 28), children: [
             _top(),
-            const SizedBox(height: 14),
+            const SizedBox(height: 18),
             _speeds(),
             const SizedBox(height: 14),
-            _group([
-              _row(Icons.flight_rounded, tx('Refresh now'), onTap: _refresh, pro: !Steady.isApple),
-              if (Steady.isApple) _row(Icons.receipt_long_rounded, tx('Log'), onTap: () => Navigator.of(context).push(smoothRoute(const SteadyLog()))),
-              if (!Steady.isApple) ...[
-              _row(Icons.autorenew_rounded, tx('Auto refresh'), sub: tx('When the net is stuck'), on: _v['auto'] == true && Steady.pro, set: _auto, pro: true),
-              _row(Icons.sports_esports_rounded, tx('Game mode'), pro: true, onTap: () async {
-                if (await _pro() && mounted) await Navigator.of(context).push(smoothRoute(const SteadyGames()));
-              }),
-              _row(Icons.insights_rounded, tx('Last 7 days'), pro: true, onTap: () async {
-                if (await _pro() && mounted) await Navigator.of(context).push(smoothRoute(SteadyReport(_v)));
-              }),
-              ],
-            ]),
-            if (!Steady.isApple) ...[
-            const SizedBox(height: 14),
-            _group([
-              _row(Icons.dns_rounded, tx('Own address'), sub: '${_v['address'] ?? ''}', onTap: _address),
-              if (_v['tile'] != true) _row(Icons.widgets_rounded, tx('Button in the top panel'), onTap: _tile),
-              _row(Icons.receipt_long_rounded, tx('Log'), onTap: () => Navigator.of(context).push(smoothRoute(const SteadyLog()))),
-            ]),
+            if (Steady.isApple)
+              _group([
+                _row(Icons.flight_rounded, tx('Refresh now'), onTap: _refresh),
+                _row(Icons.receipt_long_rounded, tx('Log'), onTap: () => Navigator.of(context).push(smoothRoute(const SteadyLog()))),
+              ])
+            else ...[
+              _proPart(),
+              const SizedBox(height: 14),
+              _group([
+                _row(Icons.dns_rounded, tx('Own address'), sub: '${_v['address'] ?? ''}', onTap: _address),
+                if (_v['tile'] != true) _row(Icons.widgets_rounded, tx('Button in the top panel'), onTap: _tile),
+                _row(Icons.receipt_long_rounded, tx('Log'), onTap: () => Navigator.of(context).push(smoothRoute(const SteadyLog()))),
+              ]),
             ],
           ]),
         ),
@@ -200,46 +193,108 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
   Widget _top() {
     final (text, color) = _state;
     final ping = (_v['ping'] as num?)?.toInt() ?? -1;
-    final live = _on && _v['state'] == 'live' && ping >= 0;
-    return VCard(
-      padding: const EdgeInsets.fromLTRB(14, 24, 14, 18),
-      radius: 32,
-      child: Column(children: [
-        Row(children: [
-          Expanded(child: Steady.isApple ? const SizedBox() : _flow(Icons.arrow_downward_rounded, tx('Download'), _v['down'])),
+    final live = _on && _v['state'] == 'live' && ping >= 0, bad = _on && (_v['state'] == 'stuck' || _v['state'] == 'none');
+    return Column(children: [
+      SizedBox(
+        height: 236,
+        child: Stack(alignment: Alignment.center, children: [
+          Positioned.fill(child: _Waves(on: live || _v['state'] == 'refresh', color: bad ? VC.red : VC.green)),
           Semantics(
-          button: true,
-          toggled: _on,
-          label: 'SteadyNet',
-          child: GestureDetector(
-            onTap: _power,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 350),
-              curve: Curves.easeOutCubic,
-              width: 148,
-              height: 148,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: _on ? LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: VC.fill) : null,
-                color: _on ? null : VC.greenSoft,
-                boxShadow: _on ? [BoxShadow(color: VC.green.withAlpha(70), blurRadius: 34, spreadRadius: 2)] : null,
+            button: true,
+            toggled: _on,
+            label: 'SteadyNet',
+            child: GestureDetector(
+              onTap: _power,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeOutCubic,
+                width: 156,
+                height: 156,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: _on ? LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: VC.fill) : null,
+                  color: _on ? null : VC.card,
+                  border: _on ? null : Border.all(color: VC.rowLine, width: 1.5),
+                  boxShadow: _on ? [BoxShadow(color: (bad ? VC.red : VC.green).withAlpha(80), blurRadius: 40, spreadRadius: 2)] : null,
+                ),
+                child: live
+                    ? Column(mainAxisSize: MainAxisSize.min, children: [
+                        Text('$ping', style: TextStyle(fontSize: 50, height: 1.05, fontWeight: FontWeight.w800, letterSpacing: -1.8, color: VC.on, fontFeatures: const [FontFeature.tabularFigures()])),
+                        Text('ms', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: VC.on)),
+                      ])
+                    : Icon(Icons.power_settings_new_rounded, size: 62, color: _on ? VC.on : VC.icon),
               ),
-              child: live
-                  ? Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text('$ping', style: TextStyle(fontSize: 46, height: 1.05, fontWeight: FontWeight.w800, letterSpacing: -1.5, color: VC.on)),
-                      Text('ms', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: VC.on)),
-                    ])
-                  : Icon(Icons.power_settings_new_rounded, size: 58, color: _on ? VC.on : VC.icon),
             ),
           ),
-        ),
-          Expanded(child: Steady.isApple ? const SizedBox() : _flow(Icons.arrow_upward_rounded, tx('Upload'), _v['up'])),
         ]),
-        const SizedBox(height: 16),
-        Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: color)),
+      ),
+      Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: color)),
+      const SizedBox(height: 16),
+      VCard(
+        padding: const EdgeInsets.fromLTRB(8, 14, 8, 14),
+        radius: 28,
+        child: Row(children: [
+          if (!Steady.isApple) SizedBox(width: 86, child: _flow(Icons.arrow_downward_rounded, tx('Download'), _v['down'])),
+          Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: SizedBox(height: 52, child: CustomPaint(painter: _Bars([for (final x in (_v['pings'] as List? ?? const [])) (x as num).toInt()], VC.green, VC.red, VC.rowLine))))),
+          if (!Steady.isApple) SizedBox(width: 86, child: _flow(Icons.arrow_upward_rounded, tx('Upload'), _v['up'])),
+        ]),
+      ),
+    ]);
+  }
+
+  /// What Pro does here, as four tiles. Without Pro: one button that opens the packages; with it: no lock anywhere.
+  Widget _proPart() {
+    final pro = Steady.pro, auto = pro && _v['auto'] == true;
+    final days = [for (final d in (_v['days'] as List? ?? const [])) ((d as Map)['stuck'] as num? ?? 0).toInt()];
+    Widget two(Widget a, Widget b) => IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: a), const SizedBox(width: 10), Expanded(child: b)]));
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(32),
+        border: Border.all(color: VC.dark ? const Color(0x66BFD4EA) : const Color(0x99A9BDD3), width: 1.2),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: VC.dark ? const [Color(0xFF26303C), Color(0xFF1A1B20)] : const [Color(0xFFE9F1FA), Color(0xFFFBFCFE)]),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(children: [
+            Expanded(child: Text(tx(pro ? 'Your Pro net' : 'A net that wakes itself'), style: TextStyle(fontSize: 19, height: 1.2, fontWeight: FontWeight.w800, letterSpacing: -.3, color: VC.text))),
+            const SizedBox(width: 10),
+            const PlanBadge(premium: false, size: 25),
+          ]),
+        ),
         const SizedBox(height: 14),
-        SizedBox(height: 40, width: double.infinity, child: CustomPaint(painter: _Bars([for (final x in (_v['pings'] as List? ?? const [])) (x as num).toInt()], VC.green, VC.red, VC.rowLine))),
+        two(
+          _ProTile(Icons.flight_rounded, tx('Refresh now'), pro, _refresh),
+          _ProTile(Icons.autorenew_rounded, tx('Auto refresh'), pro, () => _auto(!auto), on: auto, sub: pro ? tx(auto ? 'On' : 'Off') : ''),
+        ),
+        const SizedBox(height: 10),
+        two(
+          _ProTile(Icons.sports_esports_rounded, tx('Game mode'), pro, () async {
+            if (await _pro() && mounted) await Navigator.of(context).push(smoothRoute(const SteadyGames()));
+          }),
+          _ProTile(Icons.insights_rounded, tx('Last 7 days'), pro, () async {
+            if (await _pro() && mounted) await Navigator.of(context).push(smoothRoute(SteadyReport(_v)));
+          }, bars: pro ? days : const []),
+        ),
+        if (!pro) ...[
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 54,
+            child: DecoratedBox(
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(27), gradient: const LinearGradient(colors: [Color(0xFFF4F9FF), Color(0xFFBCD3EC)]), boxShadow: const [BoxShadow(color: Color(0x337FA9D6), blurRadius: 22, offset: Offset(0, 6))]),
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(27),
+                  onTap: _pro,
+                  child: Center(child: Text(tx('Get Pro'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF17283B)))),
+                ),
+              ),
+            ),
+          ),
+        ],
       ]),
     );
   }
@@ -260,29 +315,35 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _speeds() => SizedBox(
-        height: 46,
-        child: ListView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none, children: [
+  Widget _speeds() => Container(
+        height: 50,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(25)),
+        child: Row(children: [
           for (final (n, t) in [if (!Steady.isApple) (0, tx('Smart')), (2, tx('Turbo')), (5, '5s'), (10, '10s'), (15, '15s'), (30, '30s')])
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
+            Expanded(
+              flex: n < 5 ? 4 : 3,
               child: Semantics(
                 button: true,
                 selected: _speed == n,
                 child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () async {
                     if (n == 0 && !await _pro()) return;
                     await _set({'speed': n});
                   },
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 220),
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(color: _speed == n ? VC.green : VC.card, borderRadius: BorderRadius.circular(23)),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(t, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: _speed == n ? VC.on : VC.text)),
-                      if (n == 0 && !Steady.pro) const Padding(padding: EdgeInsets.only(left: 7), child: PlanBadge(premium: true, size: 19)),
-                    ]),
+                    decoration: BoxDecoration(color: _speed == n ? VC.green : Colors.transparent, borderRadius: BorderRadius.circular(21)),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (n == 0 && !Steady.pro) Padding(padding: const EdgeInsets.only(right: 3), child: Icon(Icons.lock_rounded, size: 13, color: VC.sub)),
+                        Text(t, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: _speed == n ? VC.on : VC.text)),
+                      ]),
+                    ),
                   ),
                 ),
               ),
@@ -298,9 +359,9 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
         ]),
       );
 
-  Widget _row(IconData icon, String title, {String sub = '', bool pro = false, VoidCallback? onTap, bool on = false, ValueChanged<bool>? set}) => MergeSemantics(
+  Widget _row(IconData icon, String title, {String sub = '', VoidCallback? onTap}) => MergeSemantics(
         child: InkWell(
-          onTap: set != null ? () => set(!on) : onTap,
+          onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 62),
             child: Padding(
@@ -314,13 +375,106 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
                     if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: VC.sub)),
                   ]),
                 ),
-                if (pro && !Steady.pro) const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: PlanBadge(premium: true, size: 22)),
-                if (set != null) Switch(value: on, onChanged: set) else Icon(Icons.chevron_right_rounded, color: VC.chevron),
+                Icon(Icons.chevron_right_rounded, color: VC.chevron),
               ]),
             ),
           ),
         ),
       );
+}
+
+/// One thing that Pro does: with a lock until it is there.
+class _ProTile extends StatelessWidget {
+  final IconData icon;
+  final String title, sub;
+  final bool open, on;
+  final List<int> bars;
+  final VoidCallback onTap;
+  const _ProTile(this.icon, this.title, this.open, this.onTap, {this.on = false, this.sub = '', this.bars = const []});
+  @override
+  Widget build(BuildContext context) {
+    final top = bars.fold(1, math.max), ink = on ? VC.on : VC.text;
+    return Semantics(
+      button: true,
+      toggled: sub.isEmpty ? null : on,
+      child: Material(
+        color: on ? VC.green : (VC.dark ? const Color(0x14FFFFFF) : const Color(0xCCFFFFFF)),
+        borderRadius: BorderRadius.circular(24),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(15, 14, 13, 13),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Icon(icon, size: 27, color: on ? VC.on : VC.icon),
+                const Spacer(),
+                if (!open) Icon(Icons.lock_rounded, size: 17, color: VC.sub),
+                for (final b in bars) Container(width: 5, height: 5 + 19 * b / top, margin: const EdgeInsets.only(left: 3), decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(3))),
+              ]),
+              const SizedBox(height: 14),
+              Text(title, style: TextStyle(fontSize: 15.5, height: 1.2, fontWeight: FontWeight.w700, color: ink)),
+              if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 13, color: on ? VC.on : VC.sub)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Rings around the button; they go out from it while the net is kept awake.
+class _Waves extends StatefulWidget {
+  final bool on;
+  final Color color;
+  const _Waves({required this.on, required this.color});
+  @override
+  State<_Waves> createState() => _WavesState();
+}
+
+class _WavesState extends State<_Waves> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 3600), value: .35);
+
+  void _go() => widget.on && !MediaQuery.disableAnimationsOf(context) ? (_c.isAnimating ? null : _c.repeat()) : _c.stop();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _go();
+  }
+
+  @override
+  void didUpdateWidget(_Waves old) {
+    super.didUpdateWidget(old);
+    _go();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(child: CustomPaint(painter: _WavePaint(_c, widget.on, widget.color)));
+}
+
+class _WavePaint extends CustomPainter {
+  final Animation<double> t;
+  final bool on;
+  final Color color;
+  _WavePaint(this.t, this.on, this.color) : super(repaint: t);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero), p = Paint()..style = PaintingStyle.stroke;
+    for (var i = 0; i < 3; i++) {
+      final x = on ? (t.value + i / 3) % 1 : (i + 1) / 3.4;
+      canvas.drawCircle(c, 78 + 38 * x, p..strokeWidth = on ? 2.4 - 1.4 * x : 1.2..color = color.withAlpha(((on ? 150 : 46) * (1 - x)).round()));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WavePaint old) => old.on != on || old.color != color;
 }
 
 /// The last answers: a bar each, a red one where nothing came.

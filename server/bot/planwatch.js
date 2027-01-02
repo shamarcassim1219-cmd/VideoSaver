@@ -62,7 +62,7 @@ export function createPlanWatch(o) {
     const first = !!m.planOn, due = (m.planTold || m.planEnd || 0) + DAY
     if (!first) {
       if (Date.now() < due) { seen.next = due; return }
-      if (!dayTime() || sent >= MOST) return
+      if (!dayTime() || sent >= MOST || o.silent?.(n)) return
       sent++
     }
     // the end itself with the prices, then once a day a short word until it is bought. Not sent = tried again the next minute.

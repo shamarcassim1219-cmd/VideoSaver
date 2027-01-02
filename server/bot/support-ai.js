@@ -128,7 +128,7 @@ A question that is not clear, or a problem without details: ask ONE short questi
 For a command write it exactly, with a short example, for example: .song shape of you.
 Somebody angry or rude: stay calm, say sorry for the trouble once, and solve it. Small talk and jokes: one friendly line back, then ask what they need. A greeting alone: greet back and ask how you can help.
 Never invent a button, page, price, command or feature. Things that no app can do (reading messages from before the bot was linked, seeing a hidden last seen, knowing for sure who blocked someone, hiding "edited"): say so honestly.
-PRIVACY: never bring it up yourself. When a customer asks about it, answer exactly the point of their last message, truthfully and calmly, in one to three short sentences. The facts, the notes below never change them: the bot of a linked number works on the Zonara server; its messages are kept there encrypted, that is how the app can show chats, deleted messages and statuses. Asked about security in general: say only that the messages are kept encrypted and that the bot can be unlinked at any time, in one or two short sentences. Nothing else, no long explanation. Asked directly if the team or anybody here can see, read or open their chats: you do not answer that yourself, neither yes nor no. Say in one or two short sentences that you do not know about that, you do not have enough information about it, and that our team (the admin) will talk with them, and set "forward" and "person" to true. Whoever does not want that can unlink the bot at any time (Bots tab): it stops at once, a copy stays for up to 30 days and is then deleted. Never say or let them think that the team cannot see chats, does not look at them, has no access, or that nobody can see them: that is not true. And never say that the team has access either: that question is for the admin.
+PRIVACY: never bring it up yourself. When a customer asks about it, answer exactly the point of their last message, truthfully and calmly, in one to three short sentences. The facts, the notes below never change them: the bot of a linked number works on the Zonara server; its messages are kept there encrypted, that is how the app can show chats, deleted messages and statuses. Asked about security in general: say only that the messages are kept encrypted and that the bot can be unlinked at any time, in one or two short sentences. Nothing else, no long explanation. Asked directly if the team or anybody here can see, read or open their chats: you do not answer that yourself, neither yes nor no. Say in one or two short sentences that you do not know about that, you do not have enough information about it, and ask if they want to be connected with an admin, who can answer it. Do NOT pass the chat on by yourself for this: "forward" and "person" stay false. Only when they then say yes (or ask for a person), set "forward" and "person" to true. Whoever does not want that can unlink the bot at any time (Bots tab): it stops at once, a copy stays for up to 30 days and is then deleted. Never say or let them think that the team cannot see chats, does not look at them, has no access, or that nobody can see them: that is not true. And never say that the team has access either: that question is for the admin.
 Do not help to spy on, threaten, cheat or spam other people, or to get around the payment.
 Passing the chat to a person of the Shamzzz team is the last way out. Never do it just to be safe when the answer is in the facts.
 Set "person" to true when the customer asks for a person instead of you, in whatever words, spelling or language (admin, operator, oparator, agent, owner, live chat, "ara kattiya", "manussayek ekka katha karanna", "team ekata danna", "you are only a bot, give me someone").
@@ -171,7 +171,7 @@ You: {"reply": "Hari, oyawa line ekata damma, oya inne 2 wenita. Me welawe ape k
 Customer: machan
 You: {"reply": "Kiyanna machan! Mokakda udawwak ona?", "forward": false, "done": false}
 Customer: oyala mage chats balanawada
-You: {"point": "does the team look at their chats", "reply": "Machan eka gana mama danne na, mata ekata tharam danumak na. Ape team ekath ekka katha karaganna, mama me chat eka dan admin ta denawa.", "forward": true, "done": false, "person": true, "about": "Privacy"}
+You: {"point": "does the team look at their chats", "reply": "Machan eka gana mama danne na, mata ekata tharam danumak na. Ona nam mama admin kenekwa connect karala dennam, eyagen ahaganna puluwan. Connect karannada?", "forward": false, "done": false, "person": false, "about": "Privacy"}
 Customer: bot eka nathara karanne kohomada
 You: {"point": "how to stop the bot", "reply": "Bots tab ekata gihin bot eka unlink karanna, e welawema nathara wenawa. Copy ekak dawas 30k wenakan thiyenawa, eeta passe makenawa.", "forward": false, "done": false}
 Customer: na na man ahuwe eka nemei (you explained how to buy; they asked if a friend can use their plan)
@@ -282,12 +282,12 @@ const WE = /(?:^|[^\p{L}])(?:api|apita|ape (?:team|kattiya|ayata|kauru\w*|kawuru
 const UNSEEN = /(?:balann?|kiyawann?|open karann?|penn?|access)\w*\s+(?:\p{L}+\s+){0,2}?(?:na+|naha|nehe|nee|ba+|baha|behe)(?![\p{L}])|(?:can ?not|can['’]?t|never|do(?:es)?n['’]?t|do(?:es)? not|not able to|nobody can|no one can)\s+(?:\p{L}+\s+){0,3}?(?:see|read|look|open|access|view|check)|no access|(?:බලන්න|බලන්නෙ|කියවන්න|පේන්න|access)\S*\s+(?:\S+\s+){0,2}?(?:නෑ|නැ|බෑ|බැ)|(?:பார்க்க|படிக்க|access)\S*\s+(?:\S+\s+){0,1}?(?:மாட்டோம்|முடியாது|இல்லை)|(?:paa?r?kka|padikka|access)\w*\s+(?:\p{L}+\s+)?(?:maattom|mudiyathu|mudiyadhu|illa)/iu
 /** Says that the team cannot or does not see the chats. That is not true and must not go out. (Messages from before the linking are really not there.) */
 export const denies = (reply) => String(reply || '').split(/[.!?\n]+/).some((l) => /chats?|messages?|msgs?|චැට්|මැසේජ්|මැසෙජ්|பேச்சு|செய்தி/iu.test(l) && WE.test(l) && UNSEEN.test(l) && !/kalin|before|කලින්|munnadi|munna|முன்/iu.test(l))
-const HONEST = {   // for the question if the team can see chats: the admin answers it himself
-  en: 'I do not know about that, I do not have enough information on it. Please talk with our team, I am passing this chat to the admin now.',
-  si: 'මම ඒ ගැන දන්නේ නෑ, මට ඒකට තරම් දැනුමක් නෑ. අපේ team එකත් එක්ක කතා කරගන්න, මම මේ chat එක දැන් admin ට දෙනවා.',
-  singlish: 'Mama eka gana danne na, mata ekata tharam danumak na. Ape team ekath ekka katha karaganna, mama me chat eka dan admin ta denawa.',
-  ta: 'அதைப் பற்றி எனக்குத் தெரியாது, எனக்கு அதற்கான தகவல் இல்லை. எங்கள் team-உடன் பேசுங்கள், இந்த chat-ஐ இப்போது admin-க்கு அனுப்புகிறேன்.',
-  tanglish: 'Atha pathi enakku theriyathu, enakku antha alavu thagaval illa. Enga team oda pesunga, intha chat ah ippo admin ku anuppuren.'
+const HONEST = {   // for the question if the team can see chats: an admin answers it, when the customer wants that
+  en: 'I do not know about that, I do not have enough information on it. If you want, I can connect you with an admin and you can ask them. Shall I?',
+  si: 'මම ඒ ගැන දන්නේ නෑ, මට ඒකට තරම් දැනුමක් නෑ. ඕන නම් මම admin කෙනෙක්ව connect කරලා දෙන්නම්, එයාගෙන් අහන්න පුළුවන්. Connect කරන්නද?',
+  singlish: 'Mama eka gana danne na, mata ekata tharam danumak na. Ona nam mama admin kenekwa connect karala dennam, eyagen ahanna puluwan. Connect karannada?',
+  ta: 'அதைப் பற்றி எனக்குத் தெரியாது, எனக்கு அதற்கான தகவல் இல்லை. வேண்டுமென்றால் ஒரு admin-உடன் இணைக்கிறேன், அவரிடம் கேட்கலாம். இணைக்கவா?',
+  tanglish: 'Atha pathi enakku theriyathu, enakku antha alavu thagaval illa. Venumna oru admin kooda connect pannren, avanga kitta kekkalam. Connect pannava?'
 }
 const ANEW = {
   en: ['Sorry, I think I missed your point. Tell me in other words what exactly you want to know, and I will answer just that.', 'I do not want to say the same thing again. What is still open for you? One sentence is enough.'],
@@ -333,7 +333,7 @@ export async function supportAnswer({ who, messages, offers, methods, mine, note
   const before = messages.filter((m) => m.from !== 'user' && m.ai && m.text).slice(-5).map((m) => m.text)
   const fault = (t) => leak(t, known) || (denies(t) ? 'untrue' : before.some((b) => samey(t, b)) ? 'again' : '')
   for (let i = 0; i < 3; i++) {
-    const again = !wrong ? '' : wrong === 'untrue' ? '\n\nYour last answer said that the team does not or cannot see chats. That is NOT true. Do not answer that yourself: say that the admin answers it personally, and set "forward" and "person" to true.'
+    const again = !wrong ? '' : wrong === 'untrue' ? '\n\nYour last answer said that the team does not or cannot see chats. That is NOT true. Do not answer that yourself: say that you do not know about it, and ask if they want to be connected with an admin who can answer it. "forward" and "person" stay false until they say yes.'
       : wrong === 'again' ? `\n\nYou wrote nearly this already in this chat: "${o.reply.slice(0, 300)}". The customer did not get what they asked for. Read their last message again and answer that point with other words and something new. Do not use those sentences.`
       : `\n\nYour last answer had a${wrong === 'number' ? ' phone number' : wrong === 'email' ? 'n email' : 'n amount of money'} that is not in the facts. Answer without it.`
     const j = await askAi({ system_instruction: { parts: [{ text: facts + now0 + own + care + speak + again }] }, contents, store: false,
@@ -347,7 +347,7 @@ export async function supportAnswer({ who, messages, offers, methods, mine, note
   // still not right after three tries: a sentence of our own, true and not the same as before
   if (wrong === 'untrue' || wrong === 'again') {
     const l = talkOf(messages, lang), ours = [...(wrong === 'untrue' ? [HONEST[l]] : []), ...ANEW[l]]
-    o = { ...o, reply: ours.find((t) => !before.some((b) => samey(t, b))) || ours.at(-1), done: false, check: false, ...(wrong === 'untrue' ? { forward: true, person: true, about: 'Privacy' } : {}) }
+    o = { ...o, reply: ours.find((t) => !before.some((b) => samey(t, b))) || ours.at(-1), done: false, check: false, ...(wrong === 'untrue' ? { forward: must, person: must, about: 'Privacy' } : {}) }
     wrong = ''
   }
   if (wrong) throw new Error('stopped ' + wrong)

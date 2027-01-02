@@ -167,6 +167,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _menu(Song s) => showModalBottomSheet<void>(
         context: context,
+        isScrollControlled: true,
         backgroundColor: VC.dialog,
         showDragHandle: true,
         builder: (sheet) {
@@ -175,8 +176,11 @@ class _PlayerPageState extends State<PlayerPage> {
                 f();
               });
           return SafeArea(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
+            child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
               row(Icons.playlist_add_rounded, tx('Add to a playlist'), () => _toList(context, s)),
+              if (!Jam.I.on) row(Icons.bedtime_rounded, tx('Sleep timer'), () => _sleepSheet(context)),
+              row(Icons.mic_rounded, 'Karaoke', () => _open(context, const KaraokePage())),
+              if (Social.I.me != null && !s.isLocal) row(Icons.person_pin_rounded, tx('Put on my profile'), () => _onProfile(context, s)),
               row(Icons.shuffle_on_rounded, tx('Mix'), () => _open(context, const MixPage())),
               if (Social.I.me != null) row(Icons.headphones_rounded, Jam.I.on ? 'Jam' : tx('Start a Jam'), () => Jam.I.on ? _open(context, const JamPage()) : startJam(context)),
               if (Social.I.me != null && !s.isLocal) row(Icons.send_rounded, tx('Send to a friend'), () => _open(context, PickFriend(s))),
@@ -184,7 +188,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 if (Music.I.playing) Music.I.toggle();
                 launchUrl(Uri.parse('https://www.youtube.com/watch?v=${s.id}'), mode: LaunchMode.externalApplication);
               }),
-            ]),
+            ])),
           );
         },
       );
@@ -195,7 +199,14 @@ class _PlayerPageState extends State<PlayerPage> {
           _Round(Icons.keyboard_arrow_down_rounded, tx('Close'), () => Navigator.of(context).pop(), deep: true, bare: true, size: 32, color: _white),
           Expanded(
             child: _tab == 0
-                ? Text(tx('Playing now'), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(215), fontSize: 14.5, fontWeight: FontWeight.w500))
+                ? ValueListenableBuilder(
+                    valueListenable: Music.I.sleep,
+                    builder: (context, z, _) {
+                      final st = TextStyle(color: _white.withAlpha(215), fontSize: 14.5, fontWeight: FontWeight.w500);
+                      if (z == null) return Text(tx('Playing now'), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: st);
+                      return GestureDetector(onTap: () => _sleepSheet(context), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.bedtime_rounded, size: 17, color: Look.pearl), const SizedBox(width: 6), z.minutes == 0 ? Flexible(child: Text(tx('When this song ends'), maxLines: 1, overflow: TextOverflow.ellipsis, style: st)) : _SleepLeft(style: st)]));
+                    },
+                  )
                 : Column(children: [
                     Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 15.5, fontWeight: FontWeight.w600)),
                     Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(190), fontSize: 13)),
@@ -501,7 +512,7 @@ class _LyricsState extends State<_Lyrics> {
     if (l == null) return const Center(child: CircularProgressIndicator(color: _white));
     if (l.isEmpty) return _mid(Icons.lyrics_outlined, tx('No lyrics for this song'));
     final timed = l.first.at >= 0;
-    return ShaderMask(
+    return Stack(children: [Positioned.fill(child: ShaderMask(
       shaderCallback: (r) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, _white, _white, Colors.transparent], stops: [0, .08, .9, 1]).createShader(r),
       child: NotificationListener<ScrollUpdateNotification>(
         onNotification: (n) {
@@ -510,26 +521,48 @@ class _LyricsState extends State<_Lyrics> {
         },
         child: SingleChildScrollView(
           controller: _sc,
-          padding: const EdgeInsets.fromLTRB(26, 60, 26, 140),
+          padding: const EdgeInsets.fromLTRB(26, 64, 26, 140),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             for (final (i, x) in l.indexed)
               GestureDetector(
                 key: _keys.putIfAbsent(i, GlobalKey.new),
                 behavior: HitTestBehavior.opaque,
                 onTap: timed ? () => Music.I.seek(x.at) : null,
+                onLongPress: () => _open(context, LyricPick(widget.song, l, from: i)),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 9),
                   child: AnimatedDefaultTextStyle(
                     duration: const Duration(milliseconds: 260),
                     style: DefaultTextStyle.of(context).style.merge(TextStyle(fontSize: timed ? (i == _line ? 27 : 23) : 19, height: 1.35, fontWeight: timed ? FontWeight.w800 : FontWeight.w600, color: !timed || i == _line ? _white : _white.withAlpha(i < _line ? 90 : 125))),
-                    child: SizedBox(width: double.infinity, child: Text(x.text.isEmpty ? '♪' : x.text)),
+                    child: SizedBox(width: double.infinity, child: Text(x.text.isEmpty ? '♪' : _sung(x.text))),
                   ),
                 ),
               ),
           ]),
         ),
       ),
-    );
+    )),
+      Positioned(
+        right: 12,
+        top: 0,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (l.any((x) => Latin.can(x.text))) _Abc(onChange: () => setState(() {})),
+          if (timed) _Round(Icons.mic_rounded, 'Karaoke', () => _open(context, const KaraokePage()), deep: true, size: 20, box: 38, color: _white),
+          const SizedBox(width: 8),
+          _Round(Icons.ios_share_rounded, tx('Lyrics picture'), () => _open(context, LyricPick(widget.song, l, from: _line)), deep: true, size: 19, box: 38, color: _white),
+        ]),
+      ),
+    ]);
+  }
+}
+
+/// This song stands on my profile, from the place where it is now.
+Future<void> _onProfile(BuildContext context, Song? s, {int? at}) async {
+  try {
+    await Social.musicPost('mysong', {'song': s?.toJson(), 'at': at ?? Music.I.pos.value});
+    if (context.mounted) _say(context, s == null ? tx('Deleted') : tx('It is on your profile now.'));
+  } catch (e) {
+    if (context.mounted) _say(context, Social.why(e));
   }
 }
 

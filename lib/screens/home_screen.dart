@@ -12,6 +12,7 @@ import '../core/bot_api.dart';
 import '../core/chat_keep.dart';
 import '../core/config.dart';
 import '../core/icon_grid.dart';
+import '../core/game_mode.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/nav.dart';
@@ -30,6 +31,7 @@ import '../music/social.dart';
 import 'buy_screen.dart';
 import 'cmd_page.dart';
 import 'downloads_page.dart';
+import 'game_page.dart';
 import 'steady_page.dart';
 import '../core/v2ray_state.dart';
 import 'v2ray_page.dart';
@@ -121,6 +123,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final _num = TextEditingController(text: BotApi.I.pendingNumber);
   Timer? _poll;
   Timer? _accT;
+  Timer? _liveT; // the numbers on the tiles
 
   Future<void> _loadPlatforms() async {
     if (Music.here) Social.I.look();
@@ -199,6 +202,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         if (mounted) setState(() {});
       }).catchError((_) {});
     });
+    HomeLive.look();
+    _liveT = Timer.periodic(const Duration(seconds: 4), (_) {
+      // only while somebody looks at it: not behind a page, not with the app away
+      if (activeTab.value != 'home' || !mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      if (WidgetsBinding.instance.lifecycleState case AppLifecycleState l when l != AppLifecycleState.resumed) return;
+      HomeLive.look();
+    });
     _poll = Timer.periodic(const Duration(seconds: 5), (_) {
       if (activeTab.value != 'home') return; // hidden tab: no network, no rebuild
       if (BotApi.I.linked && (_code != null || _st == null || _st!['status'] != 'connected')) _refresh();
@@ -252,6 +262,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _checkT?.cancel();
     _poll?.cancel();
     _accT?.cancel();
+    _liveT?.cancel();
     _num.dispose();
     super.dispose();
   }
@@ -500,46 +511,56 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           child: SafeArea(
             bottom: false,
             child: LayoutBuilder(builder: (context, b) {
+              final clock = MediaQuery.viewPaddingOf(Scaffold.maybeOf(context)?.context ?? context).top;
               final h = b.maxHeight, w = b.maxWidth, bottom = PillNav.space(context), keys = MediaQuery.viewInsetsOf(context).bottom > 0;
               final music = Music.here && !Remote.I.isOff('music') && !Social.I.closed.value;
-              const head = 66.0, gap = 13.0;
-              final short = h < 660, room = h - bottom - head;
-              final hero = short ? 116.0 : 138.0, tile = short ? 82.0 : 92.0;
-              final left = room - hero - tile - gap * 3;
-              final card = music ? math.min(left, 214.0).clamp(0.0, 214.0) : 0.0;
-              final rows = ((left - card - (music ? gap : 0) - 38) / 68).floor().clamp(0, 5);
+              const head = 66.0, gap = 13.0, tg = 10.0;
+              final short = h < 660, apps = _apps();
+              // the apps as a field of tiles: three in a row, and a last row that fills the width
+              final across = apps.length == 4 ? 2 : math.min(3, apps.length), lines = (apps.length / across).ceil();
+              final tile = short ? 74.0 : 86.0, grid = lines * tile + (lines - 1) * tg;
+              final hero = short ? 116.0 : 138.0;
+              // the song goes up behind the clock; without music the messages stand there
+              final least = music ? (h * .405).clamp(short ? 196.0 : 250.0, 336.0) : head + hero;
+              final chats = chatsNow.value == 'tg' ? BotApi.I.tguToken.isNotEmpty : BotApi.I.linked;
+              final free = h - bottom - least - gap - grid - gap, rows = chats ? ((free - 38) / 68).floor().clamp(0, 5) : 0;
+              // what is left over makes the picture of the song bigger
+              final big = music ? least + (free - (rows > 0 ? 38 + rows * 68 : 0)).clamp(0.0, h * .13) : least;
               // built once, not for every step of the movement
-              final headRow = _head(), panel = RepaintBoundary(child: _panel(keys ? 16 : bottom)), apps = _apps(), top3 = _Hero(onLink: () => _tap('wa')), recent = rows > 0 ? _Recent(rows) : null;
+              final headRow = _head(false), headOver = _head(true), panel = RepaintBoundary(child: _panel(keys ? 16 : bottom)), recent = rows > 0 ? _Recent(rows) : null;
+              final top3 = music ? RepaintBoundary(child: SongStage(over: clock)) : _Hero(onLink: () => _tap('wa'));
               return ListenableBuilder(
                 listenable: Listenable.merge([_fold, _rise, _tall]),
                 builder: (context, _) {
                   final f = _ease.transform(_fold.value), r = _ease.transform(_rise.value);
                   double mix(double a, double z) => a + (z - a) * f;
-                  // tools are open: the messages go up and away, the apps take their place, the song is a small bar under them
-                  final tileH = mix(tile, 78), tilesTop = mix(head + hero + gap, head), songTop = tilesTop + tileH + gap;
-                  final cardH = card < 90 ? 0.0 : mix(card, short ? 0 : 70);
+                  // tools are open: the song goes up and away, the apps stand in one row on top and a small bar with the song is under them
+                  final tileH = mix(tile, 78), tilesTop = mix(big + gap, head);
                   // linking needs the whole page (the keyboard comes up)
                   final whole = _shown == 'wa' && !(BotApi.I.linked && _code == null);
-                  final high = head + 78 + gap, low = high + (music && !short ? 70 + gap : 0);
+                  const high = head + 78 + gap;
+                  final low = high + (music && !short ? 70 + gap : 0);
                   _room = math.max(1, low - high);
                   final top = whole ? head : low - _room * _tall.value;
-                  final away = (1 - f * 1.8).clamp(0.0, 1.0), tw = (w - 40 - 10 * (apps.length - 1)) / apps.length;
+                  final away = (1 - f * 1.8).clamp(0.0, 1.0), one = (w - 40 - tg * (apps.length - 1)) / apps.length;
+                  // where a tile is: in the field, in the row, or on its way
+                  Rect at(int i) {
+                    final line = i ~/ across, n = math.min(across, apps.length - line * across), wide = (w - 40 - tg * (n - 1)) / n;
+                    return Rect.fromLTWH(mix(20 + (i % across) * (wide + tg), 20 + i * (one + tg)), tilesTop + mix(line * (tile + tg), 0), mix(wide, one), tileH);
+                  }
+
                   // every part has a name (key): a part goes away when the keyboard comes up, and without names the panel was then
                   // built again from nothing: the box for the number lost the keyboard at once
                   return Stack(clipBehavior: Clip.none, children: [
-                    Positioned(key: const ValueKey('head'), left: 20, right: 20, top: 0, height: head, child: headRow),
-                    if (away > 0) Positioned(key: const ValueKey('hero'), left: 20, right: 20, top: head - 40 * f, height: hero, child: Opacity(opacity: away, child: top3)),
-                    if (cardH > 1) Positioned(key: const ValueKey('song'), left: 20, right: 20, top: songTop, height: cardH, child: Opacity(opacity: short ? away : 1, child: NowCard(fold: f))),
-                    if (recent != null && away > 0)
-                      Positioned(key: const ValueKey('recent'), left: 20, right: 20, top: songTop + (card > 0 ? card + gap : 0) + 30 * f, height: 38.0 + rows * 68, child: Opacity(opacity: away, child: recent)),
+                    if (away > 0) Positioned(key: const ValueKey('hero'), left: music ? 0 : 20, right: music ? 0 : 20, top: (music ? -clock : head) - 50 * f, height: music ? big + clock : hero, child: Opacity(opacity: away, child: top3)),
+                    Positioned(key: const ValueKey('head'), left: 20, right: 20, top: 0, height: head, child: IgnorePointer(child: music ? Stack(fit: StackFit.expand, children: [Opacity(opacity: 1 - away, child: headRow), if (away > 0) Opacity(opacity: away, child: headOver)]) : headRow)),
+                    if (music && !short && f > .3) Positioned(key: const ValueKey('song'), left: 20, right: 20, top: high + 40 * (1 - f), height: 70, child: Opacity(opacity: ((f - .3) / .7).clamp(0.0, 1.0), child: const NowCard(fold: 1))),
+                    if (recent != null && away > 0) Positioned(key: const ValueKey('recent'), left: 20, right: 20, top: big + gap + grid + gap + 30 * f, height: 38.0 + rows * 68, child: Opacity(opacity: away, child: recent)),
                     for (final (i, x) in apps.indexed)
-                      Positioned(
+                      Positioned.fromRect(
                         key: ValueKey(x.key),
-                        left: 20 + i * (tw + 10),
-                        width: tw,
-                        top: tilesTop,
-                        height: tileH,
-                        child: _AppTile(x, on: _up == x.key, dim: _up != null && _up != x.key, onTap: () => _tapApp(x)),
+                        rect: at(i),
+                        child: _AppTile(x, on: _up == x.key, dim: _up != null && _up != x.key, small: f > .5, onTap: () => _tapApp(x)),
                       ),
                     if (r > 0.001)
                       Positioned(
@@ -558,13 +579,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ),
       );
 
-  Widget _head() => Align(alignment: Alignment.centerLeft, child: Text(Config.appName, style: TextStyle(fontSize: 36, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -1.2, color: VC.text)));
+  /// [over]: it stands on the cover of the song.
+  Widget _head(bool over) => Align(alignment: Alignment.centerLeft, child: Text(Config.appName, style: TextStyle(fontSize: over ? 33 : 36, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -1.2, color: over ? Colors.white : VC.text, shadows: over ? const [Shadow(color: Color(0x66000000), blurRadius: 14)] : null)));
 
   List<_App> _apps() => [
         _App('wa', 'WhatsApp', Icons.chat_rounded, logo: _logo('wa'), off: !_on('wa'), count: ChatsPage.unread),
         _App('tg', 'Telegram', Icons.send_rounded, logo: _logo('tg'), off: !_on('tg'), count: TgAccountPage.unread),
         _App('dl', tx('Downloads'), Icons.download_rounded),
-        if (Steady.here) const _App('net', 'SteadyNet', Icons.network_check_rounded),
+        if (Steady.here) _App('net', 'SteadyNet', Icons.network_check_rounded, live: HomeLive.ping),
+        if (GameMode.here) _App('game', tx('Game'), Icons.sports_esports_rounded, live: HomeLive.heat),
         if (!isIos && V2RayState.on.value) const _App('v2ray', 'V2Ray', Icons.vpn_lock_rounded),
       ];
 
@@ -573,6 +596,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _notAvailable(context, x.name);
     } else if (x.key == 'net') {
       Navigator.of(context).push(smoothRoute(const SteadyPage()));
+    } else if (x.key == 'game') {
+      Navigator.of(context).push(smoothRoute(const GamePage()));
     } else if (x.key == 'v2ray') {
       Navigator.of(context).push(smoothRoute(const V2RayPage()));
     } else {
@@ -872,15 +897,44 @@ class _App {
   final String? logo; // the admin's own picture instead of the icon
   final bool off;
   final ValueNotifier<int>? count;
-  const _App(this.key, this.name, this.icon, {this.logo, this.off = false, this.count});
+  final ValueNotifier<String>? live; // a small line under the name that changes by itself
+  const _App(this.key, this.name, this.icon, {this.logo, this.off = false, this.count, this.live});
+}
+
+/// What changes by itself on the tiles while Home is on the screen: the ping of the line, and the heat of the phone.
+class HomeLive {
+  HomeLive._();
+  static final ping = ValueNotifier<String>(''), heat = ValueNotifier<String>('');
+  static int _n = 0;
+  static bool _busy = false;
+
+  static Future<void> look() async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      if (Steady.here) {
+        final v = await Steady.view();
+        var ms = v['on'] == true ? (v['ping'] as num?)?.toInt() ?? -1 : -1;
+        if (ms < 0 && !isIos) ms = await GameMode.ping(); // SteadyNet is off: measured once here
+        ping.value = ms >= 0 ? '$ms ms' : isIos && v['on'] != true ? '' : '- ms';
+      }
+      if (GameMode.here && _n++ % 5 == 0) {
+        final t = ((await GameMode.view())['temp'] as num?)?.round() ?? 0;
+        heat.value = t > 0 ? '$t°' : '';
+      }
+    } catch (_) {
+    } finally {
+      _busy = false;
+    }
+  }
 }
 
 /// One app on Home: the icon above the name. The open one is pearl.
 class _AppTile extends StatefulWidget {
   final _App x;
-  final bool on, dim;
+  final bool on, dim, small; // small: all in one row
   final VoidCallback onTap;
-  const _AppTile(this.x, {required this.on, required this.dim, required this.onTap});
+  const _AppTile(this.x, {required this.on, required this.dim, this.small = false, required this.onTap});
   @override
   State<_AppTile> createState() => _AppTileState();
 }
@@ -919,9 +973,19 @@ class _AppTileState extends State<_AppTile> {
                       : ClipOval(child: LogoPic(x.logo!, size: 30, icon: Icon(x.icon, size: 28, color: on ? VC.on : VC.icon))),
                   const SizedBox(height: 7),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(x.name, maxLines: 1, style: TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w600, color: ink))),
+                    padding: EdgeInsets.symmetric(horizontal: widget.small ? 5 : 8),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(x.name, maxLines: 1, style: TextStyle(fontSize: widget.small ? 11.5 : 15, height: 1.2, fontWeight: FontWeight.w600, color: ink))),
                   ),
+                  if (x.live != null && !widget.small)
+                    ValueListenableBuilder<String>(
+                      valueListenable: x.live!,
+                      builder: (_, t, __) => t.isEmpty
+                          ? const SizedBox()
+                          : Row(mainAxisSize: MainAxisSize.min, children: [
+                              if (x.key == 'net') Padding(padding: const EdgeInsets.only(right: 5), child: _Blink(good: (int.tryParse(t.split(' ').first) ?? 999) < 150)),
+                              Text(t, maxLines: 1, style: TextStyle(fontSize: 12.5, height: 1.25, fontFeatures: const [FontFeature.tabularFigures()], color: VC.sub)),
+                            ]),
+                    ),
                 ]),
                 if (x.off)
                   Positioned(right: 12, top: 11, child: Icon(Icons.lock_rounded, size: 17, color: VC.sub))
@@ -934,6 +998,33 @@ class _AppTileState extends State<_AppTile> {
       ),
     );
   }
+}
+
+/// A small light that breathes beside a number that is measured now.
+class _Blink extends StatefulWidget {
+  final bool good;
+  const _Blink({required this.good});
+  @override
+  State<_Blink> createState() => _BlinkState();
+}
+
+class _BlinkState extends State<_Blink> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    MediaQuery.disableAnimationsOf(context) ? _c.value = 1 : _c.repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(opacity: Tween(begin: .35, end: 1.0).animate(_c), child: Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: widget.good ? const Color(0xFF63C77F) : const Color(0xFFE0A15F))));
 }
 
 /// The pearl card on top: how many new messages there are and from whom.

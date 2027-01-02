@@ -56,6 +56,23 @@ class _SoundPageState extends State<SoundPage> with SingleTickerProviderStateMix
                       ]),
                     ),
                     Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+                      child: Wrap(spacing: 9, runSpacing: 9, children: [
+                        for (final m in Music.I.mySounds)
+                          _Mine('${m['name']}', s.on && s.preset == m['name'], () => Music.I.useSound(m), hold: () async {
+                            final yes = await showDialog<bool>(
+                              context: context,
+                              builder: (c) => AlertDialog(content: Text('${m['name']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)), actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('cancel'))), TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tx('Delete'), style: TextStyle(color: VC.red)))]),
+                            );
+                            if (yes == true) Music.I.dropSound('${m['name']}');
+                          }),
+                        _Mine('+ ${tx('Save my sound')}', false, () async {
+                          final n = await _ask(context, tx('Name'), max: 14);
+                          if (n != null && n.trim().isNotEmpty) Music.I.keepSound(n.trim());
+                        }),
+                      ]),
+                    ),
+                    Padding(
                       padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                       child: Column(children: [
                         if (s.orbit) _line(tx('Spin'), s.rpm, 2, 24, '${s.rpm.round()}', (x, v) => x.rpm = v),
@@ -94,6 +111,20 @@ class _SoundPageState extends State<SoundPage> with SingleTickerProviderStateMix
             ),
           );
         },
+      );
+}
+
+class _Mine extends StatelessWidget {
+  final String t;
+  final bool on;
+  final VoidCallback f;
+  final VoidCallback? hold;
+  const _Mine(this.t, this.on, this.f, {this.hold});
+  @override
+  Widget build(BuildContext context) => Material(
+        color: on ? Look.pearl : _white.withAlpha(26),
+        borderRadius: BorderRadius.circular(17),
+        child: InkWell(borderRadius: BorderRadius.circular(17), onTap: f, onLongPress: hold, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), child: Text(t, style: TextStyle(fontWeight: FontWeight.w700, color: on ? Look.ink : _white)))),
       );
 }
 

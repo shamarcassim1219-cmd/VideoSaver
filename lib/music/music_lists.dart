@@ -538,8 +538,8 @@ class _WrappedPageState extends State<WrappedPage> {
           child: SafeArea(
             child: ListView(children: [
               _BackHead('Wrapped', ink: _white, end: [
-                if (w.minutes > 0)
-                  _Round(Icons.ios_share_rounded, tx('Share'), () => const MethodChannel('zane/media').invokeMethod('shareText', {'text': '🎧 Zonara Music\n${w.minutes} min${best == null ? '' : '\n🎵 ${best.$1.title} – ${best.$1.artist}'}${w.streak > 1 ? '\n🔥 ${w.streak} days' : ''}\nhttps://zanebot.online'}).catchError((_) => null), deep: true, size: 21),
+                if (w.minutes > 0 && w.songs.isNotEmpty)
+                  _Round(Icons.ios_share_rounded, tx('Share'), () => _open(context, PicturePage('Wrapped', _WrappedCard(w, switch (_days) { 7 => tx('Week'), 30 => tx('Month'), 365 => tx('Year'), _ => tx('All') }))), bare: true, color: _white),
               ]),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),

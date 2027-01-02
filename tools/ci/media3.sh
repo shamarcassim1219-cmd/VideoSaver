@@ -16,6 +16,10 @@ printf '\ndependencies {\n' >> $f
 for m in transformer effect common exoplayer exoplayer-hls session datasource datasource-okhttp database; do
   if [[ $f == *.kts ]]; then echo "    implementation(\"androidx.media3:media3-$m:$v\")"; else echo "    implementation 'androidx.media3:media3-$m:$v'"; fi
 done >> $f
+# Game Mode: Shizuku's own small library, and the reader of the line icons
+for m in dev.rikka.shizuku:api:13.1.5 dev.rikka.shizuku:provider:13.1.5 androidx.core:core:1.13.1; do
+  if [[ $f == *.kts ]]; then echo "    implementation(\"$m\")"; else echo "    implementation '$m'"; fi
+done >> $f
 echo '}' >> $f
 
 # Zane Music finds the sound of a song with NewPipeExtractor (GPL-3.0). It is on JitPack, and uses parts of Java that

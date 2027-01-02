@@ -277,7 +277,16 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
     final me = (Social.I.me?['name'] ?? '').toString();
     final name = me.isEmpty ? Config.appName : '@$me';
     return Column(children: [
-      Padding(
+      InkWell(
+        key: const ValueKey('pf-edit'),
+        borderRadius: BorderRadius.circular(24),
+        onTap: AccountApi.I.loggedIn
+            ? () async {
+                await accountCard(context);
+                if (mounted) setState(() {}); // a new photo or name
+              }
+            : null,
+        child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(children: [
             MyFace(size: 62),
@@ -291,14 +300,10 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
                 Text(AccountApi.I.email.isNotEmpty ? AccountApi.I.email : pro ? '${Config.appName} Premium' : (parts.isNotEmpty ? parts : tr('accFree')), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: VC.sub)),
               ]),
             ),
-            // only this button opens the profile
-            if (AccountApi.I.loggedIn)
-              GlassRound(Icons.edit_rounded, tx('Profile'), () async {
-                await accountCard(context);
-                if (mounted) setState(() {}); // a new photo or name
-              }, size: 42, key: const ValueKey('pf-edit')),
+            Icon(Icons.chevron_right_rounded, color: VC.chevron),
           ]),
         ),
+      ),
       const SizedBox(height: 10),
       // one pearl card: the days that are left on one side, the wallet on the other
       DecoratedBox(
