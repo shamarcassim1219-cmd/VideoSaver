@@ -159,15 +159,15 @@ class WaPush extends ChangeNotifier {
 
   /// The way of the last new message to this phone, as the server saw it: where the first cross stands, it stopped there.
   static List<({String name, bool ok, String why})> steps(Map way) {
-    int num(Object? v) => v is int ? v : v is num ? v.toInt() : 0;
-    final now = num(way['now']), msg = num(way['msg']), woke = num(way['woke']), asked = num(way['asked']), left = way['left'];
+    int asInt(Object? v) => v is int ? v : v is num ? v.toInt() : 0;
+    final now = asInt(way['now']), msg = asInt(way['msg']), woke = asInt(way['woke']), asked = asInt(way['asked']), left = way['left'];
     String ago(int at) {
       if (at <= 0) return tx('not yet');
       final s = (now - at) ~/ 1000;
       return s < 60 ? '${s}s' : s < 3600 ? '${s ~/ 60}m' : '${s ~/ 3600}h';
     }
 
-    final why = left is Map && num(left['at']) > msg
+    final why = left is Map && asInt(left['at']) > msg
         ? switch ('${left['why']}') { 'plan' => tx('plan'), 'muted' => tx('muted'), 'archived' => tx('archived'), 'locked' => tx('locked'), _ => '' }
         : '';
     return [
