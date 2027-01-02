@@ -188,10 +188,7 @@ class _PlanRingState extends State<PlanRing> with SingleTickerProviderStateMixin
         child: IgnorePointer(
           child: Transform.rotate(
             angle: p ? .42 : .2,
-            child: DecoratedBox(
-              decoration: BoxDecoration(boxShadow: [BoxShadow(color: Colors.black.withAlpha(90), blurRadius: s * .07)]),
-              child: PlanIcon(premium: p, size: s * (p ? .42 : .33)),
-            ),
+            child: PlanIcon(premium: p, size: s * (p ? .42 : .33)),
           ),
         ),
       ),

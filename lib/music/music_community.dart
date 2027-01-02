@@ -35,7 +35,7 @@ class _Role extends StatelessWidget {
           margin: const EdgeInsets.only(left: 7),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           decoration: BoxDecoration(color: role == 'team' ? VC.green : const Color(0xFFD8F3E4), borderRadius: BorderRadius.circular(9)),
-          child: Text(tx(role == 'team' ? 'Team' : 'Helper'), style: TextStyle(fontSize: 11.5, height: 1.2, fontWeight: FontWeight.w700, color: role == 'team' ? _white : const Color(0xFF0F5A3C))),
+          child: Text(tx(role == 'team' ? 'Team' : 'Helper'), style: TextStyle(fontSize: 11.5, height: 1.2, fontWeight: FontWeight.w700, color: role == 'team' ? VC.on : const Color(0xFF0F5A3C))),
         );
 }
 
