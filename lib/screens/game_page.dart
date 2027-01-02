@@ -409,7 +409,7 @@ class GameReport extends StatelessWidget {
                 ]),
               ),
               const SizedBox(height: 12),
-              Text('${tx('Lost answers')}: ${lost < 0 ? '-' : '$lost%'}   ·   ${stuck == 0 ? tx('Never stuck') : tx('Stuck {n} times', {'n': '$stuck'})}', style: TextStyle(fontSize: 14, color: VC.sub)),
+              Text('${tx('Lost answers')}: ${lost < 0 ? '-' : '$lost%'}   ·   ${stuck == 0 ? tx('Never stuck') : tx('Stuck: {n}', {'n': '$stuck'})}', style: TextStyle(fontSize: 14, color: VC.sub)),
             ]),
           ),
         ],
