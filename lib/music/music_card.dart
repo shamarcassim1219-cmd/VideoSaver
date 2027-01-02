@@ -52,7 +52,7 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final m = Music.I, f = widget.fold, s = m.now ?? (m.recent.isEmpty ? null : m.recent.first);
+    final m = Music.I, f = widget.fold, s = m.now ?? SongStage.pick ?? (m.recent.isEmpty ? null : m.recent.first);
     double mix(double a, double b) => a + (b - a) * f;
     final r = BorderRadius.circular(mix(32, 26)), here = m.now != null;
     return _calm(context, LayoutBuilder(
@@ -117,6 +117,9 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
 class SongStage extends StatefulWidget {
   final double over; // how far it goes up behind the clock
   const SongStage({super.key, this.over = 0});
+
+  /// Nothing plays: the song that stands on top now (null = the last one). The small card shows the same.
+  static Song? pick;
   @override
   State<SongStage> createState() => _SongStageState();
 }
@@ -129,11 +132,29 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
     super.initState();
     Music.I.start();
     Music.I.addListener(_set);
+    activeTab.addListener(_back);
+  }
+
+  /// Nothing plays: every time somebody comes back here another one of the own songs stands on top.
+  bool _away = false;
+  List<Song> get _own => {...Music.I.recent.take(30), ...Music.I.liked.take(30)}.toList();
+  void _other() {
+    final l = [for (final s in _own) if (s != (SongStage.pick ?? Music.I.recent.firstOrNull) && !s.isLocal) s];
+    if (l.isNotEmpty) SongStage.pick = l[math.Random().nextInt(l.length)];
+  }
+
+  void _back() {
+    final here = activeTab.value == 'home' && (ModalRoute.of(context)?.isCurrent ?? true);
+    if (here && _away && Music.I.now == null) setState(_other);
+    _away = !here;
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final here = activeTab.value == 'home' && (ModalRoute.of(context)?.isCurrent ?? true);
+    if (here && _away && Music.I.now == null) _other();
+    _away = !here;
     _set();
   }
 
@@ -148,6 +169,7 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
   @override
   void dispose() {
     Music.I.removeListener(_set);
+    activeTab.removeListener(_back);
     _c.dispose();
     super.dispose();
   }
@@ -163,7 +185,7 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
-    final m = Music.I, here = m.now != null, s = m.now ?? (m.recent.isEmpty ? null : m.recent.first);
+    final m = Music.I, here = m.now != null, s = m.now ?? SongStage.pick ?? (m.recent.isEmpty ? null : m.recent.first);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: barsFor(true), // the clock stands on the dark picture, also in the light look
       child: _calm(
@@ -209,7 +231,7 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
                 right: 16,
                 bottom: VC.dark ? 6 : 16,
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(here && m.playing ? tx('Now playing') : s == null ? '' : tx('Last played'), style: TextStyle(color: _white.withAlpha(190), fontSize: 13.5, height: 1.2)),
+                  Text(here && m.playing ? tx('Now playing') : s == null ? '' : tx(here || SongStage.pick == null || s == m.recent.firstOrNull ? 'Last played' : 'For you'), style: TextStyle(color: _white.withAlpha(190), fontSize: 13.5, height: 1.2)),
                   const SizedBox(height: 2),
                   Text(s?.title ?? tx('Music'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 28, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -.9)),
                   if (here && b.maxHeight - widget.over > 235) Padding(padding: const EdgeInsets.only(top: 7, right: 6), child: SizedBox(height: 24, width: double.infinity, child: _Wave(s, bars: 46))),
@@ -222,7 +244,7 @@ class _SongStageState extends State<SongStage> with SingleTickerProviderStateMix
                       decoration: const BoxDecoration(shape: BoxShape.circle, gradient: _pearl),
                       child: here
                           ? _PlayIcon(size: 30, box: 54, color: Look.ink)
-                          : Tooltip(message: tx('Play'), child: InkResponse(onTap: () => m.recent.isEmpty ? musicAsk.value++ : m.play(m.recent, 0), child: const SizedBox(width: 54, height: 54, child: Icon(Icons.play_arrow_rounded, color: Look.ink, size: 30)))),
+                          : Tooltip(message: tx('Play'), child: InkResponse(onTap: () => s == null ? musicAsk.value++ : m.play([s, for (final x in _own) if (x != s) x], 0), child: const SizedBox(width: 54, height: 54, child: Icon(Icons.play_arrow_rounded, color: Look.ink, size: 30)))),
                     ),
                     const SizedBox(width: 4),
                     if (here) _Round(Icons.skip_next_rounded, tx('Next'), m.skip, bare: true, size: 30, box: 46, color: _white),

@@ -8,11 +8,15 @@ import 'package:flutter/services.dart';
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/chat_keep.dart';
+import '../core/game_mode.dart';
 import '../core/lang.dart';
+import '../core/native.dart';
 import '../core/packages.dart';
 import '../core/plan_badge.dart';
 import '../core/look.dart';
+import '../core/steady.dart';
 import '../core/theme.dart';
+import '../core/v2ray_state.dart';
 import 'pro_page.dart';
 import 'days_card.dart';
 import 'pay_parts.dart';
@@ -124,9 +128,112 @@ class _BuyScreenState extends State<BuyScreen> {
     return have.contains(own) ? own : have.contains('both') ? 'both' : have.isEmpty ? 'both' : have.first;
   }
 
+  /// Pro or Premium: '' = nothing is chosen yet, both stand there as two cards.
+  String _side = '';
+  bool get _two => _have.contains('both') && _have.length > 1;
+  bool get _choosing => _two && _side.isEmpty;
+
+  void _choose(String side) {
+    HapticFeedback.selectionClick();
+    final f = widget.feature;
+    setState(() {
+      _side = side;
+      _open = -1;
+      _shown = side != 'pro' ? 'both' : f == 'tg' && _have.contains('tg') || !_have.contains('wa') ? 'tg' : 'wa';
+    });
+  }
+
+  /// What a package of this kind opens ('wa', 'tg', 'both'); 'pro' = before one of the two apps is chosen.
+  List<(IconData, String)> _items(String kind) {
+    final extra = [
+      if (Steady.here && !isIos) (Icons.network_check_rounded, 'SteadyNet Pro'),
+      if (GameMode.here && const ['data', 'wifi', 'stuck'].any((t) => GameMode.rule(t) == 'pro')) (Icons.sports_esports_rounded, 'Game Mode Pro'),
+    ];
+    if (kind == 'pro') return [(Icons.touch_app_rounded, tx('WhatsApp or Telegram')), (Icons.handyman_rounded, tx('All tools of that app')), ...extra];
+    final mine = [for (var i = 0; i < _offers.length; i++) if (_kind(i) == kind) i];
+    bool has(String k) => proTools.contains(k) && !toolsOff.contains(k) && !(isIos && k == 'callrec') && mine.every((i) => _has(i, k));
+    final more = [for (final k in proKnown) if (has(k) && !const {'chats', 'statuses', 'voice', 'vcall'}.contains(k)) k].length;
+    return [
+      if (kind != 'tg') (Icons.chat_rounded, kind == 'both' ? tx('All of WhatsApp') : tx('WhatsApp bot')),
+      if (kind != 'wa') (Icons.send_rounded, tx('All of Telegram')),
+      if (kind != 'tg') ...[
+        if (has('chats')) ...[(Icons.visibility_off_rounded, tx('Read without blue ticks')), (Icons.delete_rounded, tx('Deleted messages'))],
+        if (has('statuses')) (Icons.donut_large_rounded, tx('See and save statuses')),
+        if (has('voice')) (Icons.record_voice_over_rounded, tx('Voice changer')),
+        if (has('vcall')) (Icons.video_call_rounded, tx('Video call')),
+        if (more > 0) (Icons.handyman_rounded, tx('{n} more tools', {'n': '$more'})),
+      ] else ...[
+        (Icons.delete_rounded, tx('Deleted messages')),
+        (Icons.visibility_off_rounded, tx('Ghost mode')),
+        (Icons.amp_stories_rounded, tx('Stories')),
+      ],
+      ...extra,
+      if (kind == 'both' && !isIos && V2RayState.on.value) (Icons.vpn_lock_rounded, tx('More V2Ray data')),
+    ];
+  }
+
+  /// One of the two, in its own colour. [onTap] = it is to be chosen; without it only says what is inside.
+  Widget _card(String kind, {VoidCallback? onTap}) {
+    final gold = kind == 'both', dark = VC.dark;
+    final line = gold ? const Color(0xFFE2B04A) : const Color(0xFF9DBDE2);
+    final back = gold ? (dark ? const [Color(0xFF42321A), Color(0xFF1C1914)] : const [Color(0xFFFFF1D0), Color(0xFFFFFBF2)]) : (dark ? const [Color(0xFF26364A), Color(0xFF181A20)] : const [Color(0xFFE4EFFC), Color(0xFFFAFCFF)]);
+    final from = [for (var i = 0; i < _offers.length; i++) if (kind == 'pro' ? _kind(i) != 'both' : _kind(i) == kind) i]..sort((a, b) => _finalOf(a).compareTo(_finalOf(b)));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(30),
+        clipBehavior: Clip.antiAlias,
+        child: Ink(
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), border: Border.all(color: line.withAlpha(onTap == null ? 110 : 200), width: 1.5), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: back)),
+          child: InkWell(
+            key: ValueKey('side-$kind'),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  PlanBadge(premium: gold, size: 30),
+                  const SizedBox(width: 12),
+                  if (onTap != null && from.isNotEmpty) Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerEnd, child: Text(tx('from {a}', {'a': _priceText(from.first)}), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: VC.text)))),
+                ]),
+                const SizedBox(height: 15),
+                LayoutBuilder(
+                  builder: (_, b) {
+                    final two = onTap == null && b.maxWidth > 300;
+                    return Wrap(spacing: 10, runSpacing: 11, children: [
+                      for (final (icon, t) in _items(kind))
+                        SizedBox(
+                          width: two ? (b.maxWidth - 10) / 2 : b.maxWidth,
+                          child: Row(children: [
+                            Icon(icon, size: onTap == null ? 18 : 20, color: line),
+                            SizedBox(width: onTap == null ? 8 : 12),
+                            Expanded(child: Text(t, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: onTap == null ? 13 : 15.5, height: 1.25, fontWeight: FontWeight.w500, color: VC.text))),
+                          ]),
+                        ),
+                    ]);
+                  },
+                ),
+                if (onTap != null) ...[
+                  const SizedBox(height: 17),
+                  Container(
+                    height: 50,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(25), gradient: LinearGradient(colors: gold ? const [Color(0xFFFFE3A3), Color(0xFFE0A93A)] : const [Color(0xFFF4F9FF), Color(0xFFAECBEB)])),
+                    child: Text(tx(gold ? 'Choose Premium' : 'Choose Pro'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: gold ? const Color(0xFF3A2605) : const Color(0xFF17283B))),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _tabs() {
-    final have = _have, now = _now;
-    if (have.length < 2) return const SizedBox.shrink();
+    final have = [for (final k in _have) if (!_two || k != 'both') k], now = _now;
+    if (have.length < 2 || _two && _side != 'pro') return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Row(children: [
@@ -215,6 +322,7 @@ class _BuyScreenState extends State<BuyScreen> {
   void initState() {
     super.initState();
     _first = _load();
+    loadProTools().then((_) => mounted ? setState(() {}) : null); // which tools are Pro now
     // the packages as they were the last time; nobody gets to the payment with them (see _go)
     PageKeep.get('packages').then((d) {
       if (!mounted || d == null || _step != _Step.loading) return;
@@ -446,10 +554,11 @@ class _BuyScreenState extends State<BuyScreen> {
         builder: (context) => PopScope(
           // after Pro was turned on, the phone's back button reports it too
           // and on the Pay step it goes back to the packages
-          canPop: _step != _Step.approved && _step != _Step.pay,
+          canPop: _step != _Step.approved && _step != _Step.pay && !(_step == _Step.plans && _side.isNotEmpty),
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
             if (_step == _Step.pay) return setState(() => _step = _Step.plans);
+            if (_step == _Step.plans && _side.isNotEmpty) return setState(() => _side = ''); // back to the two cards
             Navigator.of(context).pop(true);
           },
           child: Scaffold(
@@ -490,13 +599,15 @@ class _BuyScreenState extends State<BuyScreen> {
           ),
         _promoCard(),
         const SizedBox(height: 10),
-        _tabs(),
+        if (_choosing)
+          // who has Pro already is shown the bigger one first
+          for (final k in planKind == 'pro' ? const ['both', 'pro'] : const ['pro', 'both']) _card(k == 'pro' && !(_have.contains('wa') && _have.contains('tg')) ? _have.firstWhere((x) => x != 'both') : k, onTap: () => _choose(k)),
+        if (!_choosing) _tabs(),
+        if (!_choosing && _offers.isNotEmpty) _card(_now),
         if (_err == null && _offers.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text(tx('No package has this right now.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
-        for (var i = 0; i < _offers.length; i++)
-          if (_kind(i) == _now) _package(i),
-        // what is in it
-        if (_offers.isNotEmpty && _now != 'tg') const Padding(padding: EdgeInsets.only(bottom: 10), child: FeatureCard(pro: true, small: true)),
-        if (_offers.isNotEmpty && _now != 'wa') const Padding(padding: EdgeInsets.only(bottom: 16), child: FeatureCard(pro: true, small: true, tg: true)),
+        if (!_choosing)
+          for (var i = 0; i < _offers.length; i++)
+            if (_kind(i) == _now) _package(i),
       ]);
 
   /// A ticket (to claim, or the code this phone has), and a way to type a code.
@@ -586,10 +697,9 @@ class _BuyScreenState extends State<BuyScreen> {
                   _tag(i, color: accent),
                 ]),
               ]),
-              const SizedBox(height: 6),
-              if (all)
-                line(true, tx('Everything: WhatsApp, Telegram and all tools'))
-              else ...[
+              // the table above says what the usual ones hold; only a package with some of the tools says it itself
+              if (!all && !(_kind(i) == 'tg' || proKnown.every((k) => !proTools.contains(k) || toolsOff.contains(k) || tools.contains(k)))) ...[
+                const SizedBox(height: 6),
                 for (final b in packageBots) if (_has(i, b.$1)) line(true, b.$1 == 'tg' ? tx('Telegram and all its tools') : b.$2),
                 if (tools.isNotEmpty) line(true, tools.length > 9 && !proKnown.any((k) => proTools.contains(k) && !toolsOff.contains(k) && !tools.contains(k)) ? tx('All WhatsApp tools') : tools.map(featureName).join(', ')) else if (_has(i, 'wa')) line(false, tx('WhatsApp Pro tools')),
               ],
