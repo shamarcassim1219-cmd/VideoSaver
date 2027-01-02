@@ -780,7 +780,10 @@ async function adminRoute(req, res, url, clientIp) {
     }
     // a gift of free days for everybody at a chosen time
     if (url.pathname === '/admin/drops') {
-      const out = dropAdmin(req.method === 'POST' ? await readBody(req) : null)
+      const b = req.method === 'POST' ? await readBody(req) : null
+      if (b && Array.isArray(b.emails)) b.who = b.emails.slice(0, 50).map((e) => String(e || '').trim().toLowerCase()).filter((e) => findAccounts(e).some((a) => a.email === e)).map(accId)
+      const out = dropAdmin(b)
+      for (const x of out.drops || []) if (x.who) x.who = x.who.map((p) => ({ email: accountEmail(p.acc) || '', got: p.got }))
       return send(res, out.error ? 400 : 200, out)
     }
     if (url.pathname === '/admin/poll') {
@@ -3104,7 +3107,7 @@ function noteAccount(acc, title, text, keyed = []) {
 // Premium = everything, Pro = a package with one of the two apps
 const planKind = (acc) => !acc ? '' : hasProDevice(acc) || emailPro(accountEmail(acc)) ? 'premium' : Object.keys(packageOfDevice(acc)).some((k) => k === 'wa' || k === 'tg') ? 'pro' : ''
 initZen(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAccount, tellAdmins, musicOpen, planKind })
-initMusic(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAccount }, zenPeople)
+initMusic(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAccount, planKind }, zenPeople)
 startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))
@@ -3159,7 +3162,13 @@ function tellAdmins(text, title = 'Shamar', open = '') {
   if (ADMIN_KEY) sendFcmTopic(adminTopic(ADMIN_KEY), data).catch(() => {})
 }
 // a gift that starts now is told to everybody once
-setInterval(() => { for (const x of dropsToTell()) sendFcmTopic('msbot', { type: 'notice', title: '🎁 ' + x.title, body: x.text || `${x.days} free days for you. Open Zonara.`, open: '', at: Date.now() }).catch(() => {}) }, 15_000).unref()
+setInterval(() => {
+  for (const x of dropsToTell()) {
+    if (!x.who) { tellDrop(x); continue }
+    if (fcmReady()) for (const d of new Set(x.who.flatMap((a) => accountPhones(a)))) if (d) sendFcmTopic(`dev_${d}`, { type: 'notice', title: '🎁 ' + x.title, body: x.text || `${x.days} free days for you. Open Zonara.`, open: '', at: Date.now() }).catch(() => {})
+  }
+}, 15_000).unref()
+const tellDrop = (x) => sendFcmTopic('msbot', { type: 'notice', title: '🎁 ' + x.title, body: x.text || `${x.days} free days for you. Open Zonara.`, open: '', at: Date.now() }).catch(() => {})
 // Plan-ending reminders: an app notification 1 day and 1 hour before a plan (or the free trial) ends.
 setInterval(() => {
   if (!fcmReady()) return
