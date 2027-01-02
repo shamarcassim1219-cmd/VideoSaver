@@ -402,6 +402,8 @@ const there = (ip, script, o = {}) => run('ssh', ['-i', KEYF, '-o', 'BatchMode=y
 const sync = (ip, from, to, more = [], minutes = 120) => run('rsync', ['-a', '--delete', ...more, '-e', ['ssh', '-i', KEYF, '-o', 'BatchMode=yes', ...SSHO].join(' '), from, `root@${ip}:${to}`], { minutes, ok: [0, 24] })   // 24 = a file was gone before it was copied
 const putFile = (ip, file, text, mode = '600') => run('ssh', ['-i', KEYF, '-o', 'BatchMode=yes', ...SSHO, 'root@' + ip, `umask 077; cat > ${file}.tmp && chmod ${mode} ${file}.tmp && mv ${file}.tmp ${file}`], { input: text })
 let checked = null
+/** Each one is looked for alone: one question for both says yes when only one of them is there (a VPS that was moved to has no sshpass). */
+const tools = () => sh('command -v sshpass >/dev/null && command -v rsync >/dev/null || { apt-get -o DPkg::Lock::Timeout=300 update -q; apt-get -o DPkg::Lock::Timeout=300 install -yq sshpass rsync; command -v sshpass >/dev/null; }', { minutes: 12 })
 /** Can the bots live there? The password is used once, to put a key of our own on it; it is never written down. */
 async function check(ip, password) {
   if (net.isIP(ip) !== 4 || /^(0|127)\./.test(ip)) throw new Stop('IP එක හරි නෑ.')
@@ -410,7 +412,7 @@ async function check(ip, password) {
   secrets.add(password); checked = null
   try {
     step('අලුත් VPS එකට login වෙනවා', 15)
-    await sh('command -v sshpass rsync >/dev/null || { apt-get update -q; apt-get install -yq sshpass rsync; }', { minutes: 10 })
+    await tools()
     fs.rmSync(MV, { recursive: true, force: true }); fs.mkdirSync(MV, { mode: 0o700 })
     await run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'zanebot-move', '-f', KEYF])
     const r = await run('sshpass', ['-e', 'ssh', '-o', 'PubkeyAuthentication=no', '-o', 'NumberOfPasswordPrompts=1', ...SSHO, 'root@' + ip, 'umask 077; mkdir -p ~/.ssh; sed -i "/ zanebot-move$/d" ~/.ssh/authorized_keys 2>/dev/null; cat >> ~/.ssh/authorized_keys'], { env: { SSHPASS: password }, input: fs.readFileSync(KEYF + '.pub', 'utf8'), quiet: true, minutes: 2 })
@@ -558,7 +560,7 @@ async function nodeAdd(ip, password, name) {
   let inside = false, unit = false
   try {
     step('අලුත් server එකට login වෙනවා', 5)
-    await sh('command -v sshpass rsync >/dev/null || { apt-get update -q; apt-get install -yq sshpass rsync; }', { minutes: 10 })
+    await tools()
     fs.mkdirSync(l.d, { recursive: true, mode: 0o700 })
     const mark = 'zanora-node-' + nd.id
     await run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', mark, '-f', l.d + '/key'])
