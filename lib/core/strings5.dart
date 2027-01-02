@@ -1664,4 +1664,10 @@ const Map<String, List<String>> kUi = {
   'For you': ['ඔයාට', 'உங்களுக்காக'],
   'What you get': ['මොනවද ලැබෙන්නේ', 'என்ன கிடைக்கும்'],
   'More V2Ray data': ['V2Ray data වැඩියෙන්', 'அதிக V2Ray data'],
+  'WhatsApp or Telegram': ['WhatsApp හෝ Telegram', 'WhatsApp அல்லது Telegram'],
+  'All tools of that app': ['ඒ app එකේ tools ඔක්කොම', 'அந்த app-இன் எல்லா tools'],
+  'All of WhatsApp': ['WhatsApp ඔක්කොම', 'முழு WhatsApp'],
+  'from {a}': ['{a} සිට', '{a} முதல்'],
+  'Choose Premium': ['Premium තෝරන්න', 'Premium தேர்வு செய்'],
+  'Choose Pro': ['Pro තෝරන්න', 'Pro தேர்வு செய்'],
 };

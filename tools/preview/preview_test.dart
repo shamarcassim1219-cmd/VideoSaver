@@ -1188,12 +1188,28 @@ void main() {
     await t.runAsync(() => BotApi.I.clearTgu());
     await _wait(t, 2);
   });
+  for (final l in const ['si', 'light']) {
+    shot('p4_two_$l', () { _kinds3 = true; if (l == 'si') Lang.I.code = 'si'; else VC.apply(false); return const BuyScreen(); }, then: (t) async => addTearDown(() { _kinds3 = false; Lang.I.code = 'en'; }));
+  }
   shot('p4_kinds', () {
     _kinds3 = true;
     return const BuyScreen();
   }, then: (t) async {
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p4_two.png'));
+    expect(find.textContaining('Rs. 500'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kind-wa')), findsNothing);
     for (final k in const ['wa', 'tg', 'both']) {
-      await t.tap(find.byKey(ValueKey('kind-$k')));
+      if (k == 'wa') {
+        await t.tap(find.byKey(const ValueKey('side-pro')));
+        await _wait(t, 4);
+      } else if (k == 'both') {
+        await t.binding.handlePopRoute(); // back: the two cards again, the page stays
+        await _wait(t, 4);
+        await t.ensureVisible(find.byKey(const ValueKey('side-both')));
+        await t.tap(find.byKey(const ValueKey('side-both')));
+        await _wait(t, 4);
+      }
+      if (k != 'both') await t.tap(find.byKey(ValueKey('kind-$k')));
       await _wait(t, 4);
       expect(find.byType(PlanBadge), findsWidgets);
       expect(find.text(k == 'wa' ? 'Rs. 350' : k == 'tg' ? 'Rs. 300' : 'Rs. 500'), findsOneWidget);
@@ -1612,7 +1628,7 @@ void main() {
   for (final l in const ['en', 'si', 'ta']) {
     shot('p3_buy_$l', () { Lang.I.code = l; return const BuyScreen(); }, then: (t) async {
       addTearDown(() => Lang.I.code = 'en');
-      expect(find.byKey(const ValueKey('included')), findsOneWidget); // what is in Pro and in Premium
+      expect(find.byKey(const ValueKey('side-both')), findsOneWidget); // only Premium is sold here: what is in it
       expect(find.byType(PlanBadge), findsWidgets);
       if (l != 'en') expect(find.text('No double tick'), findsNothing);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p3_buy_${l}_1.png'));
